@@ -62,6 +62,7 @@ import {
   type PrintSurfaceMode,
 } from '../three/fabricTextures';
 import { buildGarmentModel, type BuiltGarment } from '../three/garmentBuilder';
+import { isModelReady, isModelled, loadModel, sleeveTone } from '../three/modelledGarments';
 
 export type GarmentCameraPreset = DesignSide | 'collar';
 
@@ -659,6 +660,13 @@ function GarmentStageScene({
   const [builtGarment, setBuiltGarment] = useState<BuiltGarment | null>(null);
   const [customGltfRoot, setCustomGltfRoot] = useState<THREE.Group | null>(null);
   const builtRef = useRef<BuiltGarment | null>(null);
+
+  // Rebuild once this garment's model has arrived
+  const [, setLoadedModels] = useState(0);
+  useEffect(() => {
+    if (isModelled(garment)) void loadModel(garment).then(() => setLoadedModels((n) => n + 1));
+  }, [garment]);
+  const modelReady = isModelReady(garment);
   const prewarmedRef = useRef(false);
   const isDraggingGraphicRef = useRef(false);
   const isOrbitingRef = useRef(false);
@@ -1107,6 +1115,7 @@ function GarmentStageScene({
     stageResources,
     viewportSize.width,
     viewportSize.height,
+    modelReady,
   ]);
 
   // Load optional owner-uploaded GLB/GLTF model and gracefully fall back to built-in PBR garment
@@ -1210,22 +1219,13 @@ function GarmentStageScene({
     const toneOverride =
       fabricToneHex || (isDenimGarment(garment) ? (color === 'black' ? '#1E2D45' : '#A9BDD8') : undefined);
 
-    stageResources.frontCanvas.update(color, frontLayers, surfaceMode, toneOverride, printTechnique, {
-      garment,
-      side: 'front',
-    });
-    stageResources.backCanvas.update(color, backLayers, surfaceMode, toneOverride, printTechnique, {
-      garment,
-      side: 'back',
-    });
-    stageResources.leftSleeveCanvas.update(color, leftLayers, surfaceMode, toneOverride, printTechnique, {
-      garment,
-      side: 'left_sleeve',
-    });
-    stageResources.rightSleeveCanvas.update(color, rightLayers, surfaceMode, toneOverride, printTechnique, {
-      garment,
-      side: 'right_sleeve',
-    });
+    // Modelled garments have real folds; fold detail cut from the flat mockup photo
+    // would sit in the wrong places on it (and drags the photo's edge onto the sleeves).
+    const photo = (side: DesignSide) => (modelReady ? undefined : { garment, side });
+    stageResources.frontCanvas.update(color, frontLayers, surfaceMode, toneOverride, printTechnique, photo('front'));
+    stageResources.backCanvas.update(color, backLayers, surfaceMode, toneOverride, printTechnique, photo('back'));
+    stageResources.leftSleeveCanvas.update(color, leftLayers, surfaceMode, sleeveTone(garment, color, toneOverride), printTechnique, photo('left_sleeve'));
+    stageResources.rightSleeveCanvas.update(color, rightLayers, surfaceMode, sleeveTone(garment, color, toneOverride), printTechnique, photo('right_sleeve'));
 
     // Dynamically modulate PBR physical surface response per print technique without mesh rebuilds
     const tech = getPrintTechnique(printTechnique);
@@ -1319,6 +1319,7 @@ function GarmentStageScene({
     builtGarment,
     stageResources,
     invalidate,
+    modelReady,
   ]);
 
   // Expose focusSide / focusPreset / resetCamera / triggerShake / captureSnapshot
@@ -1346,14 +1347,14 @@ function GarmentStageScene({
         p.color,
         p.layers.filter((l) => l.side === 'left_sleeve'),
         surfaceMode,
-        toneOverride,
+        sleeveTone(p.garment, p.color, toneOverride),
         p.printTechnique,
       );
       stageResources.rightSleeveCanvas.update(
         p.color,
         p.layers.filter((l) => l.side === 'right_sleeve'),
         surfaceMode,
-        toneOverride,
+        sleeveTone(p.garment, p.color, toneOverride),
         p.printTechnique,
       );
     };

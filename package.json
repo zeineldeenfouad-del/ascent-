@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "compress:3d": "node scripts/compress-models.mjs",
     "validate:3d": "tsx scripts/validate-3d-assets.ts",
     "test:e2e": "playwright test tests/e2e/customization.spec.ts"
   },
@@ -43,6 +44,7 @@
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
+    "meshoptimizer": "~1.1.1",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",

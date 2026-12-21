@@ -12,6 +12,7 @@ import {
   TRIM_HEX,
 } from './fabricTextures';
 import { attachClothSwayShader, type ClothSwayUniforms } from './clothShader';
+import { buildModelledGarment } from './modelledGarments';
 import {
   buildExtendedGarmentModel,
   hasExtended3DBuilder,
@@ -1050,6 +1051,22 @@ export function buildGarmentModel(
 
   const sizeScale = SIZE_SPECS[size]?.scale ?? 1.0;
   const armLenScale = 1.0;
+
+  {
+    // the tee family is modelled; null until its file has loaded, or for other garments
+    const modelled = buildModelledGarment({
+      garment,
+      scale: sizeScale,
+      clothHex: extraAssets?.fabricToneHex || (color === 'black' ? '#15161A' : '#F3F2EC'),
+      frontMaterial,
+      backMaterial,
+      leftSleeveMaterial: extraAssets?.leftSleeveMat ?? frontMaterial,
+      rightSleeveMaterial: extraAssets?.rightSleeveMat ?? frontMaterial,
+      normalMap: cottonNormalMap,
+      clothUniforms,
+    });
+    if (modelled) return modelled;
+  }
 
   if (hasExtended3DBuilder(garment)) {
     buildExtendedGarmentModel({
