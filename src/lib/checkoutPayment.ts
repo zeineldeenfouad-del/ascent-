@@ -128,11 +128,13 @@ export interface ServerValidatedCheckout extends RecomputedOrderValidation {
 
 export async function validateCheckoutWithServer(
   items: CartItem[],
+  promoCode?: string,
 ): Promise<ServerValidatedCheckout> {
   const res = await fetch('/api/orders/validate-checkout', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      ...(promoCode ? { promoCode } : {}),
       items: items.map((item) => ({
         id: item.id,
         quantity: item.quantity,
@@ -141,7 +143,6 @@ export async function validateCheckoutWithServer(
           color: item.config.color,
           size: item.config.size,
           layers: item.config.layers,
-          lighterColorHex: item.config.lighterColorHex,
         },
       })),
     }),
@@ -161,6 +162,10 @@ export function buildWhatsAppOrderText(order: OrderRecord, customNote?: string):
   const pricingLines = order.pricingBreakdownText
     ? [``, `Price Breakdown:`, order.pricingBreakdownText]
     : [];
+  const promoLine =
+    order.promoCode && order.discountAmount && order.discountAmount > 0
+      ? [`Promo (${order.promoCode}): -$${order.discountAmount.toFixed(2)}`]
+      : [];
   const lines = [
     isCard
       ? `*ASCENT SHOP — PAID ORDER (${order.orderNumber})*`
@@ -173,6 +178,7 @@ export function buildWhatsAppOrderText(order: OrderRecord, customNote?: string):
     `Items:`,
     order.itemsSummary,
     ...pricingLines,
+    ...promoLine,
     ``,
     isCard
       ? `Total Paid: $${order.totalAmount.toFixed(2)}`
@@ -469,8 +475,8 @@ export function renderCustomNameTypographyDataUrl(
   if (!ctx) return '';
 
   ctx.clearRect(0, 0, size, size);
-  const ink = clothColor === 'black' ? '#F5F4EE' : '#111216';
-  const accent = '#D4AF37';
+  const ink = clothColor === 'black' ? '#F3F1FF' : '#0B1130';
+  const accent = '#A855F7';
 
   // Subtle heritage framing rule
   ctx.strokeStyle = accent;

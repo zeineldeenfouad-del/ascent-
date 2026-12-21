@@ -1,18 +1,59 @@
 import type { GarmentColor, GarmentType } from '../types/studio';
 
 export const PHOTO_MOCKUP_GRID_URL =
-  '/assets/aistudio/Minimal_Apparel_Mockup_Grid_4a0521fb.png';
+  '/assets/aistudio/Monochrome_Apparel_Mockup_Grid_1f716e9c.png';
 export const PHOTO_SLEEVE_REF_URL =
   '/assets/aistudio/Image_November_23__2026_-_6_17PM_84fc92f8';
 export const PHOTO_CHEST_REF_URL =
   '/assets/aistudio/Image_November_23__2026_-_6_18PM_3eb602e9';
 
-export type PhotoMockupGarment = 'tshirt' | 'hoodie';
+export type PhotoMockupGarment =
+  | 'tshirt'
+  | 'tank_top'
+  | 'football_jersey'
+  | 'basketball_jersey'
+  | 'polo'
+  | 'shirt'
+  | 'sweatshirt'
+  | 'sweater'
+  | 'hoodie'
+  | 'zip_hoodie'
+  | 'jacket'
+  | 'puffer_jacket'
+  | 'cardigan'
+  | 'overcoat'
+  | 'cargo_pants'
+  | 'joggers'
+  | 'sweatpants'
+  | 'shorts';
 
-const ROW_INDEX_BY_GARMENT: Record<PhotoMockupGarment, number> = {
-  tshirt: 0,
-  hoodie: 2,
+interface GridCell {
+  row: number;
+  col: number;
+}
+
+const CELL_BY_GARMENT: Record<PhotoMockupGarment, GridCell> = {
+  hoodie: { row: 0, col: 0 },
+  tshirt: { row: 2, col: 2 },
+  sweatshirt: { row: 0, col: 2 },
+  zip_hoodie: { row: 0, col: 3 },
+  puffer_jacket: { row: 0, col: 4 },
+  jacket: { row: 1, col: 0 },
+  joggers: { row: 1, col: 1 },
+  sweatpants: { row: 1, col: 2 },
+  cargo_pants: { row: 1, col: 3 },
+  shorts: { row: 1, col: 4 },
+  basketball_jersey: { row: 2, col: 0 },
+  football_jersey: { row: 2, col: 1 },
+  tank_top: { row: 2, col: 4 },
+  polo: { row: 3, col: 0 },
+  shirt: { row: 3, col: 1 },
+  sweater: { row: 3, col: 2 },
+  cardigan: { row: 3, col: 3 },
+  overcoat: { row: 3, col: 4 },
 };
+
+const PHOTO_MOCKUP_SET = new Set<string>(Object.keys(CELL_BY_GARMENT));
 
 let gridImage: HTMLImageElement | null = null;
 let gridLoaded = false;
@@ -24,7 +65,7 @@ const readyListeners = new Set<() => void>();
 export function hasPhotoClothMockup(
   garment: GarmentType,
 ): garment is PhotoMockupGarment {
-  return garment === 'tshirt' || garment === 'hoodie';
+  return PHOTO_MOCKUP_SET.has(garment);
 }
 
 export function subscribePhotoMockupsReady(cb: () => void): () => void {
@@ -55,13 +96,13 @@ if (typeof window !== 'undefined') {
 }
 
 /**
- * Slices the user's 3x4 studio apparel mockup sheet into an individual square garment card
- * for Hoodie, T-Shirt, or Shirt in Black or White (front or back view).
+ * Slices the user's 5x5 Monochrome Apparel Mockup Grid (rows 0..3 only; accessories on row 4 excluded)
+ * into an individual square garment card.
  */
 export function getClothMockupSliceUrl(
   garment: PhotoMockupGarment,
   color: GarmentColor,
-  side: 'front' | 'back' = 'front',
+  _side: 'front' | 'back' = 'front',
   size = 240,
 ): string | null {
   if (typeof document === 'undefined') return null;
@@ -70,23 +111,26 @@ export function getClothMockupSliceUrl(
     return null;
   }
 
-  const key = `${garment}-${color}-${side}-${size}`;
+  const key = `${garment}-${color}-${size}`;
   const cached = sliceCache.get(key);
   if (cached) return cached;
 
-  const row = ROW_INDEX_BY_GARMENT[garment];
-  const col = (color === 'black' ? 0 : 2) + (side === 'back' ? 1 : 0);
+  const cell =
+    garment === 'tshirt' && color === 'white'
+      ? { row: 0, col: 1 }
+      : garment === 'tank_top' && color === 'white'
+        ? { row: 2, col: 3 }
+        : CELL_BY_GARMENT[garment];
 
   const imgW = gridImage.naturalWidth;
   const imgH = gridImage.naturalHeight;
-  const cellW = imgW / 4;
-  const cellH = imgH / 3;
+  const cellW = imgW / 5;
+  const cellH = imgH / 5;
 
-  // Small inset avoids cross-column sleeve artifacts while preserving full drop shoulders
-  const padX = cellW * 0.012;
-  const padY = cellH * 0.018;
-  const sx = col * cellW + padX;
-  const sy = row * cellH + padY;
+  const padX = cellW * 0.015;
+  const padY = cellH * 0.015;
+  const sx = cell.col * cellW + padX;
+  const sy = cell.row * cellH + padY;
   const sw = cellW - padX * 2;
   const sh = cellH - padY * 2;
 
@@ -96,8 +140,7 @@ export function getClothMockupSliceUrl(
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  // Studio neutral slate ground matches the backdrop behind every garment cell
-  ctx.fillStyle = color === 'black' ? '#5F6166' : '#585A5F';
+  ctx.fillStyle = '#050712';
   ctx.fillRect(0, 0, size, size);
 
   const aspect = sw / sh;
@@ -116,3 +159,4 @@ export function getClothMockupSliceUrl(
   sliceCache.set(key, url);
   return url;
 }
+

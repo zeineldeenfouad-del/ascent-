@@ -1,0 +1,706 @@
+import { useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  Flame,
+  Heart,
+  Loader2,
+  Share2,
+  Sparkles,
+  Star,
+  TrendingUp,
+} from 'lucide-react';
+import { ClothProductThumbnail } from '../ClothProductThumbnail';
+import {
+  computeTrendScore,
+  filterAndSortProducts,
+  getAverageRating,
+  MARKETPLACE_CATEGORIES,
+} from '../../lib/marketplace';
+import { runAiTrendDiscoveryApi } from '../../lib/marketplaceApi';
+import type {
+  CurrencyCode,
+  FxRateSnapshot,
+  MarketplaceCategoryId,
+  MarketplaceProduct,
+  ReviewRecord,
+} from '../../types/marketplace';
+import { MARKETPLACE_MEDIA } from './marketplaceMedia';
+import { ProductCard } from './ProductCard';
+
+interface SharedListProps {
+  products: MarketplaceProduct[];
+  currency: CurrencyCode;
+  fx?: FxRateSnapshot | null;
+  wishlistIds: Set<string>;
+  onViewProduct: (p: MarketplaceProduct) => void;
+  onAddToCart: (p: MarketplaceProduct) => void;
+  onToggleWishlist: (p: MarketplaceProduct) => void;
+  onCustomize: (p: MarketplaceProduct) => void;
+}
+
+export function RisingProductsPage({
+  products,
+  currency,
+  fx,
+  wishlistIds,
+  onViewProduct,
+  onAddToCart,
+  onToggleWishlist,
+  onCustomize,
+}: SharedListProps) {
+  const [category, setCategory] = useState<MarketplaceCategoryId | 'all'>('all');
+  const [maxPrice, setMaxPrice] = useState<number>(200);
+  const [minRating, setMinRating] = useState<number>(0);
+  const [sortBy, setSortBy] = useState<'popularity' | 'price_asc' | 'price_desc' | 'rating'>('popularity');
+
+  const hasAnyActivity = products.some((p) => computeTrendScore(p.stats) > 0);
+  const filtered = useMemo(
+    () =>
+      filterAndSortProducts(products, {
+        category,
+        maxPrice,
+        minRating,
+        sortBy,
+      }),
+    [products, category, maxPrice, minRating, sortBy],
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 rounded-3xl bg-[#0B122E] p-6 text-white sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.18em] text-[#60A5FA] uppercase">
+            <TrendingUp className="h-3.5 w-3.5" />
+            Live Activity Signal
+          </div>
+          <h1 className="mt-1.5 text-[26px] font-extrabold tracking-tight sm:text-[32px]">
+            Rising Products
+          </h1>
+          <p className="mt-1 max-w-xl text-[13.5px] text-[#CBD5E1]">
+            {hasAnyActivity
+              ? 'Ranked transparently by real views, searches, wishlist saves, cart additions, and completed purchases.'
+              : 'No fabricated popularity stats are shown. Interact with products to generate live rising signals.'}
+          </p>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="grid grid-cols-2 gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-4 sm:grid-cols-4 dark:border-[#232E66] dark:bg-[#0B1130]">
+        <div>
+          <label className="text-[11px] font-semibold text-[#64748B] uppercase dark:text-[#94A3B8]">
+            Category
+          </label>
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value as MarketplaceCategoryId | 'all')}
+            className="mt-1 h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
+          >
+            <option value="all">All Categories</option>
+            {MARKETPLACE_CATEGORIES.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="text-[11px] font-semibold text-[#64748B] uppercase dark:text-[#94A3B8]">
+            Max Price (${maxPrice})
+          </label>
+          <input
+            type="range"
+            min={10}
+            max={500}
+            step={5}
+            value={maxPrice}
+            onChange={(e) => setMaxPrice(Number(e.target.value))}
+            className="mt-3 w-full accent-[#2563EB]"
+          />
+        </div>
+        <div>
+          <label className="text-[11px] font-semibold text-[#64748B] uppercase dark:text-[#94A3B8]">
+            Min Rating
+          </label>
+          <select
+            value={minRating}
+            onChange={(e) => setMinRating(Number(e.target.value))}
+            className="mt-1 h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
+          >
+            <option value={0}>Any rating</option>
+            <option value={3}>3+ stars</option>
+            <option value={4}>4+ stars</option>
+            <option value={5}>5 stars only</option>
+          </select>
+        </div>
+        <div>
+          <label className="text-[11px] font-semibold text-[#64748B] uppercase dark:text-[#94A3B8]">
+            Sort By
+          </label>
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+            className="mt-1 h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
+          >
+            <option value="popularity">Activity Momentum</option>
+            <option value="price_asc">Price: Low to High</option>
+            <option value="price_desc">Price: High to Low</option>
+            <option value="rating">Highest Rated</option>
+          </select>
+        </div>
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-10 text-center dark:border-[#232E66] dark:bg-[#0B1130]">
+          <p className="text-[14px] font-semibold">No products match your current filters.</p>
+          <p className="mt-1 text-[12.5px] text-[#64748B] dark:text-[#94A3B8]">
+            Try raising the max price or selecting &ldquo;Any rating&rdquo;.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          {filtered.map((p) => (
+            <ProductCard
+              key={p.id}
+              product={p}
+              currency={currency}
+              fx={fx}
+              isWishlisted={wishlistIds.has(p.id)}
+              onView={onViewProduct}
+              onAddToCart={onAddToCart}
+              onToggleWishlist={onToggleWishlist}
+              onCustomize={onCustomize}
+              showTrendSignal
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function TrendingNowPage({
+  products,
+  currency,
+  fx,
+  wishlistIds,
+  onViewProduct,
+  onAddToCart,
+  onToggleWishlist,
+  onCustomize,
+  onToast,
+}: SharedListProps & { onToast: (msg: string) => void }) {
+  const [segment, setSegment] = useState<'all' | 'clothing' | 'electronics' | 'accessories' | 'sports' | 'home'>('all');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResult, setAiResult] = useState<{
+    summary: string;
+    signals: Array<{ productTitle: string; reason: string; momentum: string }>;
+    dataBasis: string;
+  } | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  const segmentCategories: Record<typeof segment, MarketplaceCategoryId[]> = {
+    all: [],
+    clothing: ['mens-clothing', 'womens-clothing', 'kids-clothing'],
+    electronics: ['electronics', 'gaming'],
+    accessories: ['accessories', 'watches', 'bags'],
+    sports: ['sportswear', 'basketball', 'football', 'shoes'],
+    home: ['home-living', 'lifestyle', 'beauty'],
+  };
+
+  const filtered = useMemo(() => {
+    const allowed = segmentCategories[segment];
+    const base =
+      allowed.length === 0
+        ? products
+        : products.filter((p) => p.categories.some((c) => allowed.includes(c)));
+    return [...base].sort(
+      (a, b) => computeTrendScore(b.stats) - computeTrendScore(a.stats) || b.createdAt - a.createdAt,
+    );
+  }, [products, segment]);
+
+  const brands = Array.from(new Set(products.map((p) => p.brand))).slice(0, 6);
+
+  const handleRunAiTrends = async () => {
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const data = await runAiTrendDiscoveryApi();
+      setAiResult(data);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Unable to run AI Trend Discovery.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleShare = async () => {
+    const url = window.location.href;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'Trending Now — Ascent Shop', url });
+      } else {
+        await navigator.clipboard.writeText(url);
+        onToast('Trending page link copied.');
+      }
+    } catch {
+      onToast('Share cancelled.');
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-4 rounded-3xl bg-gradient-to-br from-[#070C24] via-[#0B122E] to-[#1E1B4B] p-6 text-white sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.18em] text-[#C084FC] uppercase">
+            <Flame className="h-3.5 w-3.5" />
+            AI Trend Discovery
+          </div>
+          <h1 className="mt-1.5 text-[26px] font-extrabold tracking-tight sm:text-[32px]">
+            Trending Now
+          </h1>
+          <p className="mt-1 max-w-xl text-[13.5px] text-[#CBD5E1]">
+            Explore emerging categories and run live AI Trend Discovery grounded strictly in recorded sales, searches, views, and engagement.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleRunAiTrends}
+            disabled={aiLoading}
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#2563EB] px-4 text-[13px] font-semibold text-white transition-colors hover:bg-[#1D4ED8] disabled:opacity-60"
+          >
+            {aiLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            <span>Analyze Live Trends</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleShare}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3.5 text-[13px] font-semibold text-white hover:bg-white/20"
+          >
+            <Share2 className="h-4 w-4" />
+            <span>Share</span>
+          </button>
+        </div>
+      </div>
+
+      {/* AI Trend Discovery Panel */}
+      {(aiResult || aiError) && (
+        <div className="rounded-2xl border border-[#7C3AED]/30 bg-white p-5 dark:border-[#7C3AED]/50 dark:bg-[#0B1130]">
+          {aiError ? (
+            <p className="text-[13px] font-medium text-red-600 dark:text-red-400">{aiError}</p>
+          ) : aiResult ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-[15px] font-bold text-[#0F172A] dark:text-white">
+                  Live AI Trend Report
+                </h3>
+                <span className="text-[11.5px] text-[#64748B] dark:text-[#94A3B8]">
+                  Basis: {aiResult.dataBasis}
+                </span>
+              </div>
+              <p className="text-[13.5px] leading-relaxed text-[#334155] dark:text-[#CBD5E1]">
+                {aiResult.summary}
+              </p>
+              {aiResult.signals.length > 0 && (
+                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {aiResult.signals.map((sig, i) => (
+                    <div
+                      key={`${sig.productTitle}-${i}`}
+                      className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 dark:border-[#232E66] dark:bg-[#121A44]"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-[13px] font-bold">{sig.productTitle}</span>
+                        <span className="text-[11px] font-semibold text-[#7C3AED] dark:text-[#C084FC]">
+                          {sig.momentum}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[12px] text-[#64748B] dark:text-[#A7B0D6]">
+                        {sig.reason}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {/* Segment Tabs */}
+      <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+        {[
+          { id: 'all', label: 'All Trending' },
+          { id: 'clothing', label: 'Trending Clothing' },
+          { id: 'sports', label: 'Trending Sports' },
+          { id: 'accessories', label: 'Accessories & Watches' },
+          { id: 'electronics', label: 'Electronics & Gaming' },
+          { id: 'home', label: 'Home & Lifestyle' },
+        ].map((seg) => (
+          <button
+            key={seg.id}
+            type="button"
+            onClick={() => setSegment(seg.id as typeof segment)}
+            className={`h-9 shrink-0 rounded-xl px-3.5 text-[12.5px] font-semibold transition-colors whitespace-nowrap ${
+              segment === seg.id
+                ? 'bg-[#2563EB] text-white'
+                : 'border border-[#E2E8F0] bg-white text-[#475569] hover:border-[#2563EB] dark:border-[#232E66] dark:bg-[#0B1130] dark:text-[#CBD5E1]'
+            }`}
+          >
+            {seg.label}
+          </button>
+        ))}
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-10 text-center dark:border-[#232E66] dark:bg-[#0B1130]">
+          <p className="text-[14px] font-semibold">No listings in this segment yet.</p>
+          <p className="mt-1 text-[12.5px] text-[#64748B] dark:text-[#94A3B8]">
+            New official Ascent Shop releases will appear here as they launch.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          {filtered.map((p) => (
+            <ProductCard
+              key={p.id}
+              product={p}
+              currency={currency}
+              fx={fx}
+              isWishlisted={wishlistIds.has(p.id)}
+              onView={onViewProduct}
+              onAddToCart={onAddToCart}
+              onToggleWishlist={onToggleWishlist}
+              onCustomize={onCustomize}
+              showTrendSignal
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Popular Brands */}
+      <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
+        <h2 className="text-[16px] font-bold">Popular Brands</h2>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {brands.map((brand) => (
+            <span
+              key={brand}
+              className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-2 text-[12.5px] font-bold tracking-wider dark:border-[#232E66] dark:bg-[#121A44]"
+            >
+              {brand}
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function CustomerFavoritesPage({
+  products,
+  reviews,
+  currency,
+  fx,
+  wishlistIds,
+  onViewProduct,
+  onAddToCart,
+  onToggleWishlist,
+  onCustomize,
+}: SharedListProps & { reviews: ReviewRecord[] }) {
+  const [sortBy, setSortBy] = useState<'rating' | 'purchases' | 'price_asc' | 'price_desc'>('rating');
+
+  const sorted = useMemo(
+    () => filterAndSortProducts(products, { sortBy }),
+    [products, sortBy],
+  );
+  const verifiedReviews = reviews.filter((r) => r.verifiedPurchase && r.status === 'published');
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 rounded-3xl bg-[#0B122E] p-6 text-white sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.18em] text-[#60A5FA] uppercase">
+            <Heart className="h-3.5 w-3.5" />
+            Community Rated
+          </div>
+          <h1 className="mt-1.5 text-[26px] font-extrabold tracking-tight sm:text-[32px]">
+            Customer Favorites
+          </h1>
+          <p className="mt-1 max-w-xl text-[13.5px] text-[#CBD5E1]">
+            Highest-rated, most-loved, and most-purchased products based exclusively on verified customer activity and reviews.
+          </p>
+        </div>
+        <select
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+          aria-label="Sort customer favorites"
+          className="h-10 rounded-xl border border-white/20 bg-white/10 px-3 text-[13px] font-semibold text-white"
+        >
+          <option value="rating" className="text-[#0F172A]">Sort: Highest Rated</option>
+          <option value="purchases" className="text-[#0F172A]">Sort: Most Purchased</option>
+          <option value="price_asc" className="text-[#0F172A]">Sort: Price Low → High</option>
+          <option value="price_desc" className="text-[#0F172A]">Sort: Price High → Low</option>
+        </select>
+      </div>
+
+      {/* Verified Customer Reviews Preview */}
+      <section className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
+        <h2 className="text-[16px] font-bold">Verified Customer Reviews</h2>
+        {verifiedReviews.length === 0 ? (
+          <p className="mt-2 text-[13px] text-[#64748B] dark:text-[#94A3B8]">
+            No verified-purchase reviews submitted yet. After ordering any product, leave a review on its detail page to earn Ascent Rewards points.
+          </p>
+        ) : (
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {verifiedReviews.slice(0, 6).map((rev) => {
+              const prod = products.find((p) => p.id === rev.productId);
+              return (
+                <div
+                  key={rev.id}
+                  className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 dark:border-[#232E66] dark:bg-[#121A44]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-0.5 text-[#2563EB] dark:text-[#60A5FA]">
+                      {Array.from({ length: 5 }).map((_, i) => (
+                        <Star
+                          key={i}
+                          className={`h-3.5 w-3.5 ${i < rev.rating ? 'fill-current' : 'opacity-25'}`}
+                        />
+                      ))}
+                    </div>
+                    <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      Verified Purchase
+                    </span>
+                  </div>
+                  <div className="mt-2 text-[13.5px] font-bold">{rev.title}</div>
+                  <p className="mt-1 text-[12.5px] text-[#475569] dark:text-[#CBD5E1]">{rev.body}</p>
+                  <div className="mt-2 text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                    {rev.authorName} {prod ? `· ${prod.title}` : ''}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        {sorted.map((p) => (
+          <ProductCard
+            key={p.id}
+            product={p}
+            currency={currency}
+            fx={fx}
+            isWishlisted={wishlistIds.has(p.id)}
+            onView={onViewProduct}
+            onAddToCart={onAddToCart}
+            onToggleWishlist={onToggleWishlist}
+            onCustomize={onCustomize}
+          />
+        ))}
+      </div>
+      {products.every((p) => getAverageRating(p.stats) === 0) && (
+        <p className="text-center text-[12px] text-[#64748B] dark:text-[#94A3B8]">
+          All ratings start empty and reflect genuine customer reviews only.
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function CategoriesPage({
+  products,
+  onOpenCategory,
+}: {
+  products: MarketplaceProduct[];
+  onOpenCategory: (id: MarketplaceCategoryId) => void;
+}) {
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-[26px] font-extrabold tracking-tight text-[#0F172A] sm:text-[32px] dark:text-white">
+          Explore Categories
+        </h1>
+        <p className="mt-1 text-[13.5px] text-[#64748B] dark:text-[#A7B0D6]">
+          Browse all 16 international departments across fashion, sports kits, electronics, home, and lifestyle.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
+        {MARKETPLACE_CATEGORIES.map((cat) => {
+          const count = products.filter(
+            (p) => p.status === 'active' && p.categories.includes(cat.id),
+          ).length;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => onOpenCategory(cat.id)}
+              className="group overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white text-left transition-all hover:-translate-y-0.5 hover:border-[#2563EB] hover:shadow-lg dark:border-[#232E66] dark:bg-[#0B1130]"
+            >
+              <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#0B122E]">
+                {cat.imageKey ? (
+                  <img
+                    src={MARKETPLACE_MEDIA[cat.imageKey]}
+                    alt={cat.label}
+                    loading="lazy"
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  />
+                ) : cat.previewGarment ? (
+                  <ClothProductThumbnail
+                    garment={cat.previewGarment}
+                    color="black"
+                    alt={cat.label}
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  />
+                ) : (
+                  <div
+                    className="flex h-full w-full items-end p-4 text-[18px] font-extrabold tracking-tight text-white"
+                    style={{
+                      background: `linear-gradient(135deg, #060A1F 0%, ${cat.accentHex} 100%)`,
+                    }}
+                  >
+                    {cat.label}
+                  </div>
+                )}
+              </div>
+              <div className="p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="truncate text-[14.5px] font-bold text-[#0F172A] group-hover:text-[#2563EB] dark:text-white dark:group-hover:text-[#60A5FA]">
+                    {cat.label}
+                  </h2>
+                  <span className="font-mono-tabular shrink-0 text-[11.5px] text-[#64748B] dark:text-[#94A3B8]">
+                    {count}
+                  </span>
+                </div>
+                <p className="mt-1 line-clamp-2 text-[12px] text-[#64748B] dark:text-[#A7B0D6]">
+                  {cat.subcategories.join(' · ')}
+                </p>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function CategoryDetailView({
+  categoryId,
+  products,
+  currency,
+  fx,
+  wishlistIds,
+  onBack,
+  onViewProduct,
+  onAddToCart,
+  onToggleWishlist,
+  onCustomize,
+}: SharedListProps & {
+  categoryId: MarketplaceCategoryId;
+  onBack: () => void;
+}) {
+  const meta = MARKETPLACE_CATEGORIES.find((c) => c.id === categoryId) ?? MARKETPLACE_CATEGORIES[0];
+  const [sub, setSub] = useState<string>('all');
+  const [sortBy, setSortBy] = useState<'relevance' | 'price_asc' | 'price_desc' | 'newest' | 'rating'>('relevance');
+
+  const items = useMemo(() => {
+    const base = filterAndSortProducts(products, { category: categoryId, sortBy });
+    if (sub === 'all') return base;
+    return base.filter((p) => p.subcategory.toLowerCase() === sub.toLowerCase());
+  }, [products, categoryId, sub, sortBy]);
+
+  return (
+    <div className="space-y-6">
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#2563EB] hover:underline dark:text-[#60A5FA]"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        <span>All Categories</span>
+      </button>
+
+      <div className="flex flex-col gap-3 rounded-3xl bg-[#0B122E] p-6 text-white sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-[26px] font-extrabold tracking-tight sm:text-[32px]">
+            {meta.label}
+          </h1>
+          <p className="mt-1 max-w-xl text-[13.5px] text-[#CBD5E1]">{meta.description}</p>
+        </div>
+        <select
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+          aria-label="Sort category products"
+          className="h-10 rounded-xl border border-white/20 bg-white/10 px-3 text-[13px] font-semibold text-white"
+        >
+          <option value="relevance" className="text-[#0F172A]">Sort: Featured</option>
+          <option value="newest" className="text-[#0F172A]">Sort: Newest</option>
+          <option value="price_asc" className="text-[#0F172A]">Price: Low → High</option>
+          <option value="price_desc" className="text-[#0F172A]">Price: High → Low</option>
+          <option value="rating" className="text-[#0F172A]">Highest Rated</option>
+        </select>
+      </div>
+
+      {/* Subcategories */}
+      <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+        <button
+          type="button"
+          onClick={() => setSub('all')}
+          className={`h-9 shrink-0 rounded-xl px-3.5 text-[12.5px] font-semibold whitespace-nowrap ${
+            sub === 'all'
+              ? 'bg-[#2563EB] text-white'
+              : 'border border-[#E2E8F0] bg-white dark:border-[#232E66] dark:bg-[#0B1130]'
+          }`}
+        >
+          All {meta.shortLabel}
+        </button>
+        {meta.subcategories.map((sc) => (
+          <button
+            key={sc}
+            type="button"
+            onClick={() => setSub(sc)}
+            className={`h-9 shrink-0 rounded-xl px-3.5 text-[12.5px] font-semibold whitespace-nowrap ${
+              sub === sc
+                ? 'bg-[#2563EB] text-white'
+                : 'border border-[#E2E8F0] bg-white dark:border-[#232E66] dark:bg-[#0B1130]'
+            }`}
+          >
+            {sc}
+          </button>
+        ))}
+      </div>
+
+      {items.length === 0 ? (
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-10 text-center dark:border-[#232E66] dark:bg-[#0B1130]">
+          <h3 className="text-[16px] font-bold">No listings in {meta.label} yet</h3>
+          <p className="mx-auto mt-1.5 max-w-md text-[13px] text-[#64748B] dark:text-[#94A3B8]">
+            We never display fake products. Official {meta.label.toLowerCase()} drops from Ascent Shop will appear here soon.
+          </p>
+          <button
+            type="button"
+            onClick={onBack}
+            className="mt-4 inline-flex h-10 items-center rounded-xl bg-[#2563EB] px-5 text-[13px] font-semibold text-white hover:bg-[#1D4ED8]"
+          >
+            Browse All Categories
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          {items.map((p) => (
+            <ProductCard
+              key={p.id}
+              product={p}
+              currency={currency}
+              fx={fx}
+              isWishlisted={wishlistIds.has(p.id)}
+              onView={onViewProduct}
+              onAddToCart={onAddToCart}
+              onToggleWishlist={onToggleWishlist}
+              onCustomize={onCustomize}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

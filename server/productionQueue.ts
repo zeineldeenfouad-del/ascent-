@@ -1,0 +1,257 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { getPrintZoneForGarment } from '../src/lib/garmentManifest.ts';
+import type { PrintTechniqueId } from '../src/lib/printTechniques.ts';
+import type { DesignSide, GarmentSize, GarmentType, OrderRecord } from '../src/types/studio.ts';
+import type { AscentStoreData, ProductionJobRecord } from './marketplaceStore.ts';
+import { readActiveIccProfile } from './iccProfiles.ts';
+import { generateProductionBundle, type ProductionLayerInput } from './productionEngine.ts';
+
+export const PRODUCTION_ARTIFACT_DIR = path.resolve(process.cwd(), '.data', 'production-artifacts');
+export const PRODUCTION_SOURCE_DIR = path.resolve(process.cwd(), '.data', 'production-sources');
+
+export interface TransientLayerArtwork {
+  dataUrl?: string;
+  svgText?: string;
+  mirrored?: boolean;
+  customText?: string;
+  textColor?: string;
+}
+
+export function resolveSafeArtifactPath(filename: string): string | null {
+  const safeBase = path.resolve(PRODUCTION_ARTIFACT_DIR);
+  const cleanName = path.basename(filename).replace(/[^a-zA-Z0-9._-]/g, '');
+  if (!cleanName) return null;
+  const resolved = path.resolve(safeBase, cleanName);
+  if (!resolved.startsWith(safeBase + path.sep)) return null;
+  return resolved;
+}
+
+export function resolveSafeSourcePath(filename: string): string | null {
+  const safeBase = path.resolve(PRODUCTION_SOURCE_DIR);
+  const cleanName = path.basename(filename).replace(/[^a-zA-Z0-9._-]/g, '');
+  if (!cleanName) return null;
+  const resolved = path.resolve(safeBase, cleanName);
+  if (!resolved.startsWith(safeBase + path.sep)) return null;
+  return resolved;
+}
+
+export function saveSourceArtwork(
+  jobId: string,
+  layerId: string,
+  payload: { dataUrl?: string; svgText?: string },
+): string | undefined {
+  if (!payload.dataUrl && !payload.svgText) return undefined;
+  if (!fs.existsSync(PRODUCTION_SOURCE_DIR)) {
+    fs.mkdirSync(PRODUCTION_SOURCE_DIR, { recursive: true });
+  }
+  const safeJob = jobId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+  const safeLayer = layerId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'layer';
+  const ref = `${safeJob}_${safeLayer}_${crypto.randomBytes(2).toString('hex')}.json`;
+  const dest = resolveSafeSourcePath(ref);
+  if (!dest) return undefined;
+  fs.writeFileSync(
+    dest,
+    JSON.stringify({
+      dataUrl: payload.dataUrl,
+      svgText: payload.svgText,
+    }),
+  );
+  return ref;
+}
+
+function loadSourceArtwork(ref?: string): { dataUrl?: string; svgText?: string } {
+  if (!ref) return {};
+  const file = resolveSafeSourcePath(ref);
+  if (!file || !fs.existsSync(file)) return {};
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+      dataUrl?: string;
+      svgText?: string;
+    };
+    return {
+      ...(typeof raw.dataUrl === 'string' ? { dataUrl: raw.dataUrl } : {}),
+      ...(typeof raw.svgText === 'string' ? { svgText: raw.svgText } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+export async function runProductionJob(
+  jobId: string,
+  readStore: () => AscentStoreData,
+  writeStore: (next: AscentStoreData) => void,
+): Promise<ProductionJobRecord | null> {
+  const storeStart = readStore();
+  const jobIdx = storeStart.productionJobs.findIndex((j) => j.id === jobId);
+  if (jobIdx < 0) return null;
+  const job = storeStart.productionJobs[jobIdx];
+  job.status = 'processing';
+  job.updatedAt = Date.now();
+  writeStore(storeStart);
+
+  try {
+    const zone = getPrintZoneForGarment(storeStart.garmentManifests, job.garmentType, job.zoneSide);
+    const layers: ProductionLayerInput[] = (job.sourceLayers ?? []).map((l) => {
+      const savedArt = loadSourceArtwork(l.artworkRef);
+      return {
+        id: l.id,
+        label: l.label,
+        side: l.side,
+        x: l.x,
+        y: l.y,
+        scale: l.scale,
+        rotation: l.rotation,
+        mirrored: Boolean(l.mirrored),
+        opacity: typeof l.opacity === 'number' ? l.opacity : 1,
+        ...(savedArt.dataUrl ? { dataUrl: savedArt.dataUrl } : {}),
+        ...(savedArt.svgText ? { svgText: savedArt.svgText } : {}),
+        customText: l.customText,
+        textColor: l.textColor,
+      };
+    });
+
+    const activeIcc = readActiveIccProfile();
+    const bundle = await generateProductionBundle({
+      jobId: job.id,
+      orderId: job.orderId,
+      garmentType: job.garmentType,
+      garmentLabel: job.garmentLabel,
+      garmentColorHex: job.garmentColorHex,
+      size: job.size,
+      manifestId: job.manifestId,
+      manifestVersion: job.manifestVersion,
+      technique: job.technique,
+      zone,
+      layers,
+      ...(activeIcc ? { customIccProfilePath: activeIcc.filePath } : {}),
+    });
+
+    if (!fs.existsSync(PRODUCTION_ARTIFACT_DIR)) {
+      fs.mkdirSync(PRODUCTION_ARTIFACT_DIR, { recursive: true });
+    }
+    for (const art of bundle.artifacts) {
+      const safePath = resolveSafeArtifactPath(art.filename);
+      const buf = bundle.buffers[art.id];
+      if (safePath && buf) {
+        fs.writeFileSync(safePath, buf);
+      }
+    }
+
+    const storeDone = readStore();
+    const target = storeDone.productionJobs.find((j) => j.id === jobId);
+    if (!target) return null;
+    target.status = 'completed';
+    target.artifacts = bundle.artifacts;
+    target.dpiWarnings = bundle.dpiWarnings;
+    target.errorMessage = undefined;
+    target.updatedAt = Date.now();
+    writeStore(storeDone);
+    return target;
+  } catch (err) {
+    const storeErr = readStore();
+    const target = storeErr.productionJobs.find((j) => j.id === jobId);
+    if (!target) return null;
+    target.status = 'failed';
+    target.errorMessage = err instanceof Error ? err.message : 'Production bundle generation failed.';
+    target.updatedAt = Date.now();
+    writeStore(storeErr);
+    return target;
+  }
+}
+
+export function enqueueOrderProductionJobs(
+  order: OrderRecord,
+  store: AscentStoreData,
+  readStore: () => AscentStoreData,
+  writeStore: (next: AscentStoreData) => void,
+  options?: {
+    runAsync?: boolean;
+    transientArtworkByLayerId?: Record<string, TransientLayerArtwork>;
+  },
+): string[] {
+  const snap = order.customizationSnapshot;
+  if (!snap || !Array.isArray(snap.items) || snap.items.length === 0) return [];
+  const createdIds: string[] = [];
+  const now = Date.now();
+  const transientMap = options?.transientArtworkByLayerId ?? {};
+
+  for (let idx = 0; idx < snap.items.length; idx++) {
+    const item = snap.items[idx];
+    if (!item.layers || item.layers.length === 0) continue;
+
+    // Group layers by side so each print zone produces its own printer-ready sheet
+    const sides = Array.from(new Set(item.layers.map((l) => l.side)));
+    for (const side of sides) {
+      const zoneLayers = item.layers.filter((l) => l.side === side);
+      const jobId = `prod_${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+      const record: ProductionJobRecord = {
+        id: jobId,
+        orderId: order.id,
+        orderItemIndex: idx,
+        garmentType: item.garment as GarmentType,
+        garmentLabel: `${item.garment.replace(/_/g, ' ')}`.replace(/\b\w/g, (c) => c.toUpperCase()),
+        garmentColorHex:
+          item.fabricToneHex && /^#[0-9a-fA-F]{6}$/.test(item.fabricToneHex)
+            ? item.fabricToneHex
+            : item.color === 'white'
+              ? '#F3F2EC'
+              : '#15161A',
+        size: (item.size || 'M') as GarmentSize,
+        manifestId: item.manifestId || `manifest_${item.garment}_v1`,
+        manifestVersion: item.manifestVersion || '1.0.0',
+        technique: (item.printTechnique || 'dtg') as PrintTechniqueId,
+        zoneSide: side as DesignSide,
+        status: 'queued',
+        artifacts: [],
+        dpiWarnings: [],
+        retries: 0,
+        sourceLayers: zoneLayers.map((l) => {
+          const transient = transientMap[l.id];
+          const artworkRef =
+            transient && (transient.dataUrl || transient.svgText)
+              ? saveSourceArtwork(jobId, l.id, {
+                  dataUrl: transient.dataUrl,
+                  svgText: transient.svgText,
+                })
+              : undefined;
+          return {
+            id: l.id,
+            label: l.label,
+            side: l.side,
+            x: l.x,
+            y: l.y,
+            scale: l.scale,
+            rotation: l.rotation,
+            mirrored: Boolean(transient?.mirrored),
+            opacity: typeof l.opacity === 'number' ? l.opacity : 1,
+            ...(artworkRef ? { artworkRef } : {}),
+            customText:
+              transient?.customText ??
+              (l.kind === 'custom_name' || l.kind === 'jersey_number' ? l.label : undefined),
+            textColor:
+              transient?.textColor ?? (item.color === 'white' ? '#0F172A' : '#FFFFFF'),
+          };
+        }),
+        createdAt: now,
+        updatedAt: now,
+      };
+      store.productionJobs = [record, ...store.productionJobs].slice(0, 250);
+      createdIds.push(jobId);
+    }
+  }
+
+  if (createdIds.length > 0 && options?.runAsync !== false) {
+    setImmediate(() => {
+      void (async () => {
+        for (const id of createdIds) {
+          await runProductionJob(id, readStore, writeStore);
+        }
+      })();
+    });
+  }
+
+  return createdIds;
+}

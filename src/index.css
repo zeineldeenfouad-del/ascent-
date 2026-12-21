@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
@@ -6,23 +7,46 @@
     --font-editorial: 'Cormorant Garamond', Georgia, serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
-    --bg-canvas: #090A0E;
-    --surface-card: #12141C;
-    --border-hairline: #212532;
-    --accent-cobalt: #2563EB;
-    --accent-gold: #D4AF37;
-    --accent-amber: #F59E0B;
+    /* Light theme shopping surfaces */
+    --bg-canvas: #F8FAFC;
+    --surface-card: #FFFFFF;
+    --surface-elevated: #F1F5F9;
+    --surface-navy: #0B122E;
+    --border-hairline: #E2E8F0;
+    --accent-electric: #2563EB;
+    --accent-electric-hover: #1D4ED8;
+    --accent-neon: #7C3AED;
+    --accent-neon-bright: #A855F7;
+    --accent-neon-deep: #6D28D9;
+    --text-primary: #0F172A;
+    --text-muted: #64748B;
+  }
+
+  .dark {
+    /* Dark theme midnight navy & electric blue/violet */
+    --bg-canvas: #060A1F;
+    --surface-card: #0B1130;
+    --surface-elevated: #121A44;
+    --surface-navy: #040716;
+    --border-hairline: #232E66;
+    --accent-electric: #3B82F6;
+    --accent-electric-hover: #60A5FA;
+    --accent-neon: #A855F7;
+    --accent-neon-bright: #C084FC;
+    --accent-neon-deep: #7E22CE;
+    --text-primary: #F3F1FF;
+    --text-muted: #A7B0D6;
   }
 
   html,
   body,
   #root {
-    height: 100%;
+    min-height: 100%;
     font-family: var(--font-sans);
     background-color: var(--bg-canvas);
-    color: #F5F4EE;
-    overscroll-behavior: none;
+    color: var(--text-primary);
     -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
   }
 }
 
@@ -39,7 +63,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Silky compositor-only UI transitions (<= 200ms) */
+/* Silky compositor-only UI & intro transitions */
 @keyframes ascentSheetIn {
   from {
     opacity: 0;
@@ -62,6 +86,93 @@
   }
 }
 
+@keyframes ascentIntroCrest {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes ascentIntroFadeUp {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ascentIntroGlow {
+  0%,
+  100% {
+    opacity: 0.48;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.82;
+    transform: scale(1.05);
+  }
+}
+
+@keyframes ascentStitchDraw {
+  0% {
+    stroke-dashoffset: 240;
+    opacity: 0.35;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes ascentOrbitalSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ascentPulseRing {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes ascentSkeletonShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.ascent-skeleton {
+  background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+  background-size: 200% 100%;
+  animation: ascentSkeletonShimmer 1.4s ease-in-out infinite;
+}
+
+.dark .ascent-skeleton {
+  background: linear-gradient(90deg, #0f1738 25%, #1a2657 50%, #0f1738 75%);
+  background-size: 200% 100%;
+  animation: ascentSkeletonShimmer 1.4s ease-in-out infinite;
+}
+
 .ascent-sheet-in {
   animation: ascentSheetIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -70,21 +181,65 @@
   animation: ascentDrawerIn 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+.ascent-intro-crest {
+  animation: ascentIntroCrest 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ascent-intro-title {
+  animation: ascentIntroFadeUp 460ms cubic-bezier(0.16, 1, 0.3, 1) 110ms both;
+}
+
+.ascent-intro-subtitle {
+  animation: ascentIntroFadeUp 460ms cubic-bezier(0.16, 1, 0.3, 1) 190ms both;
+}
+
+.ascent-intro-cta {
+  animation: ascentIntroFadeUp 440ms cubic-bezier(0.16, 1, 0.3, 1) 260ms both;
+}
+
+.ascent-intro-glow {
+  animation: ascentIntroGlow 2.4s ease-in-out infinite;
+}
+
+.ascent-stitch-draw {
+  stroke-dasharray: 240;
+  stroke-dashoffset: 240;
+  animation: ascentStitchDraw 850ms cubic-bezier(0.22, 1, 0.36, 1) 80ms forwards;
+}
+
+.ascent-orbital-ring {
+  animation: ascentOrbitalSpin 5.5s linear infinite;
+}
+
+.ascent-pulse-ring {
+  animation: ascentPulseRing 2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ascent-sheet-in,
-  .ascent-drawer-in {
+  .ascent-drawer-in,
+  .ascent-intro-crest,
+  .ascent-intro-title,
+  .ascent-intro-subtitle,
+  .ascent-intro-cta,
+  .ascent-intro-glow,
+  .ascent-stitch-draw,
+  .ascent-orbital-ring,
+  .ascent-pulse-ring,
+  .ascent-skeleton {
     animation: none;
+    stroke-dashoffset: 0;
   }
 }
 
 /* Transparency checkerboard for cut-out artwork & background removal previews */
 .checkerboard-alpha {
-  background-color: #1A1D26;
+  background-color: #0D1438;
   background-image:
-    linear-gradient(45deg, #252936 25%, transparent 25%),
-    linear-gradient(-45deg, #252936 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #252936 75%),
-    linear-gradient(-45deg, transparent 75%, #252936 75%);
+    linear-gradient(45deg, #162052 25%, transparent 25%),
+    linear-gradient(-45deg, #162052 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #162052 75%),
+    linear-gradient(-45deg, transparent 75%, #162052 75%);
   background-size: 14px 14px;
   background-position: 0 0, 0 7px, 7px -7px, -7px 0;
 }
@@ -94,7 +249,7 @@ input[type='range'].ascent-slider {
   -webkit-appearance: none;
   appearance: none;
   height: 4px;
-  background: #282C3A;
+  background: #1B2559;
   border-radius: 999px;
   outline: none;
 }
@@ -105,20 +260,20 @@ input[type='range'].ascent-slider::-webkit-slider-thumb {
   width: 15px;
   height: 15px;
   border-radius: 50%;
-  background: #2563EB;
+  background: #A855F7;
   cursor: pointer;
-  border: 2px solid #F5F4EE;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  border: 2px solid #C084FC;
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.55);
 }
 
 input[type='range'].ascent-slider::-moz-range-thumb {
   width: 15px;
   height: 15px;
   border-radius: 50%;
-  background: #2563EB;
+  background: #A855F7;
   cursor: pointer;
-  border: 2px solid #F5F4EE;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  border: 2px solid #C084FC;
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.55);
 }
 
 /* Thin subtle scrollbars for horizontal lookbook strips */
@@ -128,4 +283,9 @@ input[type='range'].ascent-slider::-moz-range-thumb {
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Safe area padding for fixed mobile bottom navigation */
+.safe-pb {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }

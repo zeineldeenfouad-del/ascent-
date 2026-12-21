@@ -287,6 +287,7 @@ export function registerAiSvgDesign(params: {
 export function registerCustomGalleryDesign(params: {
   name: string;
   dataUrl: string;
+  pairedDataUrl?: string;
   activeColor: GarmentColor;
   finish?: PrintFinish;
   styleTitle?: string;
@@ -295,7 +296,20 @@ export function registerCustomGalleryDesign(params: {
   const stamp = `${Date.now().toString(36)}-${customUploadCounter}`;
   const cleanName = params.name.trim().slice(0, 48) || `Custom Design ${customUploadCounter}`;
   const finish: PrintFinish = params.finish ?? 'satin';
-  getOrLoadCustomImage(params.dataUrl);
+
+  const blackUrl =
+    params.activeColor === 'black'
+      ? params.dataUrl
+      : params.pairedDataUrl || params.dataUrl;
+  const whiteUrl =
+    params.activeColor === 'white'
+      ? params.dataUrl
+      : params.pairedDataUrl || params.dataUrl;
+
+  getOrLoadCustomImage(blackUrl);
+  if (whiteUrl !== blackUrl) {
+    getOrLoadCustomImage(whiteUrl);
+  }
 
   const blackId = `custom-black-${stamp}`;
   const whiteId = `custom-white-${stamp}`;
@@ -309,9 +323,9 @@ export function registerCustomGalleryDesign(params: {
     edition: 'black',
     pairedDesignId: whiteId,
     finish,
-    imageSrc: params.dataUrl,
+    imageSrc: blackUrl,
     isCustomUpload: true,
-    render: (ctx, s, cloth) => drawCustomImagePrint(ctx, s, params.dataUrl, cloth),
+    render: (ctx, s, cloth) => drawCustomImagePrint(ctx, s, blackUrl, cloth),
   };
 
   const whiteEntry: GraphicDesign = {
@@ -323,9 +337,9 @@ export function registerCustomGalleryDesign(params: {
     edition: 'white',
     pairedDesignId: blackId,
     finish,
-    imageSrc: params.dataUrl,
+    imageSrc: whiteUrl,
     isCustomUpload: true,
-    render: (ctx, s, cloth) => drawCustomImagePrint(ctx, s, params.dataUrl, cloth),
+    render: (ctx, s, cloth) => drawCustomImagePrint(ctx, s, whiteUrl, cloth),
   };
 
   GRAPHIC_DESIGNS.unshift(whiteEntry, blackEntry);

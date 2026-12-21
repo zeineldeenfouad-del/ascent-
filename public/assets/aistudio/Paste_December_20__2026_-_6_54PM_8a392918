@@ -1,0 +1,923 @@
+
+# MASTER IMPLEMENTATION DIRECTIVE
+## Open-Source 3D Clothing Customization, Augmented Reality & AI Virtual Try-On
+
+### 1. Role and responsibility
+
+Act as a principal software architect, senior full-stack engineer, 3D graphics engineer, computer vision engineer, e-commerce specialist, and QA lead.
+
+Your assignment is to design, integrate, implement, test, and operationalize a production-grade, photorealistic 3D clothing customization system within our existing e-commerce platform.
+
+The system must be built primarily using open-source technologies, minimize vendor dependency, and maximize ownership, scalability, maintainability, security, and visual quality.
+
+This is not a standalone demonstration or a replacement for our existing website. It must become a fully integrated subsystem of our existing platform.
+
+### 2. Mandatory repository discovery and architecture assessment
+
+Before installing dependencies, modifying code, creating database tables, or making architectural decisions, conduct a comprehensive assessment of the existing repository.
+
+Inspect:
+
+- Repository structure, codebase size, and architectural boundaries.
+- Frontend framework and exact versions.
+- Backend framework, APIs, and services.
+- Existing database schemas, migrations, functions, and access policies.
+- Authentication, authorization, and user management.
+- Product catalogue and product variant architecture.
+- Shopping cart, checkout, payments, and order management.
+- Existing pricing and discount engines.
+- Existing product customization capabilities.
+- Media upload, image processing, and storage infrastructure.
+- Existing 3D rendering, graphics, or canvas dependencies.
+- State management architecture.
+- UI components and design system.
+- Internationalization and RTL support.
+- Administration panel.
+- Testing infrastructure and CI/CD pipelines.
+- Build process and deployment environment.
+- Hosting limitations and available computing resources.
+- Security architecture and dependency vulnerabilities.
+- Performance and bundle-size constraints.
+
+Identify any existing functionality that can be reused or extended.
+
+Do not introduce a second framework, competing state-management system, duplicate business logic, redundant database entities, or incompatible technology without a documented architectural justification.
+
+The existing platform must remain the single source of truth for products, variants, prices, customers, inventory, orders, and payments.
+
+### 3. Technology evaluation and compatibility matrix
+
+Evaluate the following proposed open-source technologies against the actual repository.
+
+These are candidate technologies, not mandatory dependencies. Select only the tools that provide clear value and are compatible with the existing architecture.
+
+| Technology | Proposed purpose |
+|---|---|
+| Blender | Central garment modeling pipeline |
+| GarmentCode | Parametric garment pattern generation |
+| Seamly2D | Manufacturing pattern preparation |
+| Material Maker | Procedural fabric materials |
+| Three.js | Real-time photorealistic 3D rendering |
+| React Three Fiber | React-based 3D integration, where compatible |
+| Drei | 3D rendering utilities |
+| React Three Postprocessing | Advanced rendering effects |
+| Fabric.js | Interactive artwork editor |
+| Konva.js | Alternative artwork editor |
+| Zustand | Customization state management, if needed |
+| glTF Transform | Automated 3D asset processing |
+| Meshoptimizer | Geometry optimization |
+| Draco | Geometry compression |
+| Basis Universal / KTX2 | Texture compression |
+| glTF Validator | 3D asset integrity validation |
+| Google Model Viewer | Standard browser-based AR |
+| WebXR | Browser-native augmented reality |
+| MediaPipe | Body tracking and segmentation |
+| ONNX Runtime Web | Browser-side AI inference |
+| OpenCV | Computer vision and image processing |
+| FASHN VTON | Self-hosted AI virtual try-on candidate |
+| PyTorch | Server-side AI inference |
+| Sharp | High-resolution artwork processing |
+| Little CMS | Color management |
+| PDF-lib | Production PDF generation |
+| Inkscape | Vector artwork processing |
+| HarfBuzz | Arabic and Kurdish typography shaping |
+| rembg | Background removal, subject to model licensing |
+
+For every candidate, assess:
+
+1. Compatibility with the existing stack.
+2. Supported and stable version.
+3. Functional necessity.
+4. Commercial licensing.
+5. Transitive dependency licenses.
+6. Maintenance status.
+7. Security risks.
+8. Performance impact.
+9. Bundle-size impact.
+10. Deployment requirements.
+11. Existing alternatives already present in the repository.
+12. Recommended adoption or rejection.
+
+Do not install every tool automatically.
+
+Do not migrate the existing frontend framework simply to accommodate a proposed library.
+
+Produce a technology compatibility matrix containing the recommended final stack and the justification for each decision.
+
+### 4. Open-source and commercial licensing requirements
+
+Prioritize commercially usable open-source software and permissively licensed assets.
+
+Accept appropriate MIT, Apache 2.0, BSD, CC0, LGPL, or GPL components where their integration and distribution obligations are compatible with our commercial architecture.
+
+Verify licenses directly from authoritative repositories and official documentation.
+
+Evaluate AI model weights, training-derived assets, dependencies, pre-processing models, and post-processing models separately.
+
+Specifically:
+
+- Do not assume that open-weight AI models are unrestricted for commercial use.
+- FASHN VTON's main model is Apache 2.0, but its default human-parsing dependency requires separate licensing assessment.
+- Replace restricted dependencies only with genuinely commercially permitted and technically validated alternatives.
+- Do not deploy non-commercially licensed CatVTON, IDM-VTON, FitDiT, or similar models without appropriate permission.
+- Verify all fabric textures, HDRIs, fonts, garment assets, and third-party artwork licenses.
+- Maintain a software bill of materials and third-party license register.
+
+Do not proceed with commercially restricted components in the production environment.
+
+### 5. Target product vision
+
+Build a premium online garment customization experience allowing customers to design their own clothing, preview it realistically in 3D, virtually try it on, and purchase it.
+
+The customer experience should operate directly through desktop and mobile browsers without requiring a dedicated application.
+
+The target experience must support:
+
+- Photorealistic garment models.
+- Interactive 360-degree rotation.
+- Real-time artwork customization.
+- Realistic fabric and printing materials.
+- Live augmented reality where supported.
+- AI-generated photo-based virtual try-on.
+- Accurate product variant selection.
+- Real-time pricing.
+- Seamless cart and checkout integration.
+- Production-ready print artwork.
+
+The system must be extensible across different customizable products without requiring product-specific code changes.
+
+### 6. Reusable garment asset architecture
+
+Design a reusable digital garment standard for the following initial product categories:
+
+- Regular-fit T-shirts.
+- Oversized T-shirts.
+- Slim-fit T-shirts.
+- Hoodies.
+- Sweatshirts.
+- Polo shirts.
+- Sports jerseys.
+- Jackets.
+- Caps.
+- Trousers.
+- Tote bags.
+
+Each garment definition should support:
+
+- Unique model identifier and version.
+- Product and variant associations.
+- GLB/glTF asset.
+- Optional USDZ asset.
+- Correct real-world dimensions and units.
+- Garment measurements.
+- Size-specific geometry or validated morph targets.
+- Separate printing zones.
+- UV mapping.
+- Material slots.
+- Fabric definitions.
+- Color definitions.
+- Normal maps.
+- Roughness maps.
+- Ambient occlusion maps.
+- Optional height maps.
+- Optional skeletal rig.
+- Optional animations.
+- Multiple levels of detail.
+- Thumbnail and preview images.
+- Supported printing technologies.
+- Production constraints.
+
+Create a documented garment asset contract and machine-readable manifest, aligned with the existing repository architecture.
+
+Separate garment geometry from material configurations and customer artwork wherever practical.
+
+New garment models must be configurable through the administration system without requiring frontend source-code changes.
+
+### 7. Photorealistic rendering engine
+
+Implement a production-grade physically based rendering system.
+
+The rendering engine must support:
+
+- PBR materials.
+- Image-based lighting.
+- HDRI environments.
+- Physically appropriate lighting.
+- Dynamic garment colors.
+- Realistic fabric surface properties.
+- Fabric weave and fiber detail.
+- Normal and roughness maps.
+- Fabric sheen.
+- Realistic shadows.
+- Ambient occlusion.
+- Natural garment folds and wrinkles.
+- High-quality antialiasing.
+- Correct color-space management.
+- Adjustable camera angles.
+- Smooth orbit, pan, and zoom controls.
+- Front, back, side, and detail views.
+- Mobile-responsive rendering.
+
+Include studio lighting presets that preserve accurate product appearance.
+
+Do not use excessive cinematic effects that distort garment colors or misrepresent the actual printed product.
+
+Prioritize genuine material realism rather than hiding poor garment geometry with visual effects.
+
+The final production rendering must not rely on primitive procedural T-shirt geometry or generic low-quality placeholder meshes.
+
+If accurate garment assets are unavailable, clearly identify them as pending production assets. Do not claim photorealistic completion based on placeholder models.
+
+### 8. Interactive design and customization editor
+
+Implement a professional artwork editor connected to the live 3D garment.
+
+Required capabilities:
+
+- Upload images and logos.
+- Add editable text.
+- Add multiple design layers.
+- Move, rotate, resize, and delete artwork.
+- Duplicate layers.
+- Change colors.
+- Change fonts.
+- Adjust opacity.
+- Layer ordering.
+- Undo and redo.
+- Zoom and pan.
+- Alignment guides.
+- Grid snapping.
+- Print-safe boundaries.
+- Artwork templates.
+- Front and back editing.
+- Left and right sleeve editing.
+- Chest printing.
+- Other configurable product-specific print zones.
+- Automatic background removal where supported.
+- Image resolution warnings.
+- Automatic design saving.
+- Save and resume previous designs.
+- Generate shareable design previews.
+- Support Arabic, Kurdish, and English.
+- Correct RTL and bidirectional text rendering.
+
+Use Fabric.js, Konva.js, or the existing editor architecture based on the compatibility assessment.
+
+Do not install two competing canvas editors unless justified.
+
+Maintain real-time synchronization between the 2D artwork editor and the 3D garment.
+
+Customers must be able to manipulate their designs without rebuilding the garment mesh.
+
+### 9. Printing technology simulation
+
+Implement a configurable rendering profile for different actual printing techniques:
+
+- Direct-to-garment printing (DTG).
+- Direct-to-film printing (DTF).
+- Sublimation.
+- Screen printing.
+- Heat-transfer vinyl.
+- Embroidery.
+- Puff printing.
+- Metallic foil.
+- Reflective printing.
+- Other techniques supported by the business.
+
+Each printing method should support configurable visual properties, including:
+
+- Surface roughness.
+- Reflectivity.
+- Thickness.
+- Raised texture.
+- Ink appearance.
+- Surface sheen.
+- Fabric interaction.
+- Normal-map effects.
+- Printing restrictions.
+- Supported garment materials.
+
+Embroidery and puff printing should visually differ from conventional flat printing.
+
+These visual simulations must be distinguished from manufacturing instructions. If embroidery requires machine-specific stitch digitization, implement or document that separate production workflow.
+
+Do not claim manufacturing compatibility for unsupported printer or embroidery formats.
+
+### 10. Printing coordinate system and production accuracy
+
+Create a deterministic mapping between:
+
+1. Original customer artwork.
+2. Two-dimensional customization coordinates.
+3. Real-world artwork dimensions.
+4. Garment UV coordinates.
+5. Three-dimensional garment surface.
+6. AR representation.
+7. Final manufacturing artwork.
+
+The exact same saved customization specification must drive all representations.
+
+Store artwork location and dimensions in physical units, such as millimeters, alongside normalized coordinates.
+
+Support:
+
+- Accurate artwork scaling.
+- Garment-size-dependent print zones.
+- Printing machine limitations.
+- Rotation.
+- Mirroring.
+- Bleed.
+- Safe margins.
+- Artwork clipping.
+- Transparency.
+- Maximum print dimensions.
+- Minimum print resolution.
+- Printable region validation.
+
+Never generate production artwork from a screenshot of the 3D preview.
+
+The production engine must use the original high-resolution artwork and deterministic design transformations.
+
+### 11. Production file generation engine
+
+Develop a backend production pipeline that automatically generates printer-ready assets.
+
+Depending on the actual printing equipment and manufacturing requirements, support:
+
+- High-resolution transparent PNG.
+- SVG.
+- PDF.
+- TIFF where required.
+- RGB or CMYK color profiles where supported.
+- Appropriate ICC color management.
+- Printer-specific output profiles.
+- Separate artwork files for each print area.
+- Order production sheets.
+- Artwork placement guides.
+- Garment preview images.
+- Customer-approved proof.
+- Production metadata.
+- Artwork dimensions.
+- Effective DPI validation.
+
+Use open-source tools such as Sharp, Little CMS, ImageMagick, Inkscape, and PDF-lib where appropriate.
+
+Production files should be generated and validated server-side.
+
+Ensure that the original artwork is preserved and linked to an immutable version of the approved customization.
+
+All generated outputs must be reproducible.
+
+### 12. Augmented reality implementation
+
+Implement AR in progressive capability levels.
+
+#### Level A — Standard 3D product AR
+
+Use WebXR, Google Model Viewer, or the most appropriate compatible solution.
+
+Support:
+
+- Android and iOS where supported.
+- GLB and USDZ assets.
+- Real-world scale.
+- Device capability detection.
+- QR-code handoff from desktop to mobile where useful.
+- Graceful fallback on unsupported devices.
+
+The displayed AR garment must include the customer's selected color and customized artwork.
+
+A generic, uncustomized AR model is not acceptable.
+
+Account for platform-specific restrictions around dynamic materials and textures. Generate configuration-specific AR assets where necessary.
+
+#### Level B — Live body-tracking AR
+
+Evaluate and implement an open-source computer vision architecture using MediaPipe, ONNX Runtime, TensorFlow.js, OpenCV, or other compatible technologies.
+
+Develop the necessary garment-specific tracking and rendering pipeline.
+
+Required functionality:
+
+- Camera permission management.
+- Real-time body landmark detection.
+- Body orientation tracking.
+- Shoulder and torso tracking.
+- Garment alignment.
+- Garment scaling.
+- Garment deformation.
+- Body and garment occlusion.
+- Temporal stabilization.
+- Smooth motion handling.
+- Dynamic customized texture application.
+- Confidence-based tracking.
+- Device performance adaptation.
+
+Research and prototype this subsystem before integrating it into production.
+
+MediaPipe provides tracking primitives; do not treat it as a complete apparel try-on solution.
+
+Do not market AR as an accurate sizing or fitting service unless independently validated.
+
+### 13. AI virtual try-on subsystem
+
+Evaluate the feasibility of adding self-hosted, photorealistic AI virtual try-on to the existing platform.
+
+The customer should be able to:
+
+1. Complete a customized garment design.
+2. Upload or capture a personal photograph.
+3. Request a realistic visualization.
+4. Receive an image showing the customized garment on their body.
+5. Save or discard the generated result.
+6. Continue to checkout without losing the customization.
+
+Investigate commercially deployable open-source AI models and inference architectures.
+
+Evaluate:
+
+- Image quality.
+- Face identity preservation.
+- Garment color preservation.
+- Artwork and logo preservation.
+- Text fidelity.
+- Body shape consistency.
+- Processing latency.
+- GPU memory requirements.
+- Infrastructure cost.
+- Model licensing.
+- Dependency licensing.
+
+FASHN VTON may be considered as a technical candidate, subject to a complete licensing review and dependency remediation.
+
+Use an isolated AI inference service if the current deployment architecture cannot handle GPU workloads.
+
+Do not place GPU-heavy inference inside ordinary frontend or database services.
+
+Include:
+
+- Asynchronous inference jobs.
+- Progress feedback.
+- Retry policies.
+- Rate limiting.
+- Resource quotas.
+- Failure handling.
+- Image retention policies.
+- Explicit customer consent.
+- Secure image deletion.
+
+Clearly distinguish AI visualization from the deterministic 3D preview.
+
+AI-generated images are not authoritative manufacturing proofs because generative AI may alter typography, graphics, colors, and placement.
+
+### 14. E-commerce integration
+
+Integrate the customization subsystem with the existing:
+
+- Product catalogue.
+- Product variants.
+- Inventory.
+- Customer accounts.
+- Prices.
+- Discounts.
+- Shopping cart.
+- Checkout.
+- Payment processing.
+- Order management.
+- Fulfillment.
+- Administration.
+- Notifications.
+
+Reuse existing services and business logic wherever possible.
+
+Implement customizable pricing rules for:
+
+- Base garment price.
+- Garment size.
+- Material.
+- Printing technology.
+- Number of print areas.
+- Printing dimensions.
+- Additional printing colors where applicable.
+- Embroidery complexity where applicable.
+- Quantity discounts.
+- Bulk orders.
+- Optional services.
+
+All final prices must be calculated or verified server-side.
+
+Do not trust frontend pricing calculations.
+
+Each customized cart item must contain a versioned configuration identifier linked to the exact approved design.
+
+Multiple different designs of the same product variant must remain separate cart items.
+
+Order creation must preserve an immutable snapshot of the approved design, pricing, garment version, artwork references, and manufacturing specification.
+
+Existing checkout and order guarantees must not be weakened.
+
+### 15. Administration and asset management
+
+Extend the existing administration panel with a dedicated clothing customization module.
+
+Authorized administrators should be able to:
+
+- Upload 3D garments.
+- Register garment asset manifests.
+- Associate garments with existing catalogue products.
+- Configure garment variants.
+- Assign sizes and colors.
+- Configure materials.
+- Define printing zones.
+- Set maximum printing dimensions.
+- Configure supported print techniques.
+- Configure pricing rules.
+- Manage design templates.
+- Preview configurations before publication.
+- Validate garment assets.
+- Publish or disable customizable products.
+- Manage asset versions.
+- Review customer artwork.
+- Inspect customized orders.
+- Download production files.
+- Review failed processing jobs.
+- Regenerate production assets.
+- Monitor AR and AI service health.
+
+Include appropriate authorization, audit trails, and version controls.
+
+Do not require an engineer or source-code deployment whenever a new garment is added.
+
+### 16. Customer interface and user experience
+
+Preserve the existing website's brand identity, design tokens, navigation, visual language, and responsive layout.
+
+Create a premium customization interface with:
+
+- Large central garment preview.
+- Intuitive artwork controls.
+- Color and material selection.
+- Printing technique selection.
+- Garment view controls.
+- Size selection.
+- Design layer management.
+- Live pricing.
+- Save design functionality.
+- AR launch functionality.
+- AI try-on functionality.
+- Add-to-cart functionality.
+
+On mobile, use an optimized touch-first interface with appropriately sized controls and minimal obstruction of the garment preview.
+
+Ensure keyboard accessibility and accessible alternatives for essential actions.
+
+Do not introduce unrelated visual styles or redesign the entire website without justification.
+
+Do not display non-functional buttons, fake AR demonstrations, simulated production completion, or placeholder AI results as working features.
+
+### 17. Database and storage architecture
+
+Assess the existing database model before proposing new entities.
+
+Extend existing tables where appropriate and introduce new entities only when necessary.
+
+Potential domain concepts include:
+
+- Garment model versions.
+- Garment materials.
+- Garment print zones.
+- Product customization configurations.
+- Artwork assets.
+- Design layers.
+- Design templates.
+- Pricing rules.
+- Approved design snapshots.
+- Production artifacts.
+- AR assets.
+- Virtual try-on jobs.
+
+These are conceptual entities, not mandatory table names.
+
+Maintain:
+
+- Referential integrity.
+- Appropriate indexes.
+- Transactional consistency.
+- Data ownership.
+- Authorization policies.
+- Version control.
+- Immutable approved designs.
+- Auditability.
+- Safe migrations.
+- Backup and rollback support.
+
+Use the existing storage infrastructure where suitable.
+
+Separate original artwork, previews, garment assets, generated production files, and private customer photographs through appropriate storage policies.
+
+Do not unnecessarily duplicate large media assets.
+
+### 18. Security, privacy and reliability
+
+Implement production-grade safeguards:
+
+- Authorization and ownership checks.
+- Server-side input validation.
+- Secure file upload validation.
+- File size and resolution limits.
+- SVG sanitization.
+- Protection against malicious image payloads.
+- Protection against decompression bombs.
+- Rate limits.
+- Resource quotas.
+- Private customer photo storage.
+- Short-lived signed access URLs.
+- Secure processing job execution.
+- Customer photo deletion.
+- Data retention policies.
+- Dependency vulnerability monitoring.
+- Audit logging.
+- Error monitoring.
+
+Never expose private customer photographs, original artwork, service credentials, or internal production files through unsecured public URLs.
+
+Maintain backward compatibility with existing platform security controls.
+
+### 19. Performance engineering
+
+The system must be optimized for mobile devices, including mid-range Android phones.
+
+Use appropriate optimization techniques:
+
+- Lazy loading.
+- Route-level code splitting.
+- Progressive model loading.
+- Geometry compression.
+- KTX2 texture compression.
+- Multiple levels of detail.
+- Adaptive rendering resolution.
+- GPU capability detection.
+- Dynamic performance scaling.
+- Texture caching.
+- CDN integration where appropriate.
+- GPU memory cleanup.
+- Worker-based processing where appropriate.
+- Efficient artwork texture updates.
+
+Initial engineering targets:
+
+- Optimized garment asset: approximately 2–6 MB where achievable.
+- Mobile 3D rendering: target 30 FPS or better.
+- Desktop 3D rendering: target 60 FPS on suitable hardware.
+- Responsive artwork interactions.
+- No unnecessary full scene re-rendering.
+- No measurable material regression to unrelated existing website pages.
+- Graceful fallback for unsupported WebGL or AR devices.
+
+Validate performance on representative physical Android and iOS devices where available.
+
+These targets must be adjusted according to actual garment complexity, network conditions, and measured device capabilities.
+
+### 20. Testing and quality assurance
+
+Implement and execute comprehensive testing using the repository's existing testing architecture.
+
+Include:
+
+- Unit tests.
+- Component tests.
+- Integration tests.
+- End-to-end tests.
+- Database policy tests.
+- Authorization tests.
+- Pricing integrity tests.
+- Artwork coordinate mapping tests.
+- Print dimension accuracy tests.
+- Design serialization tests.
+- Save and resume tests.
+- Cart integration tests.
+- Checkout tests.
+- Order snapshot integrity tests.
+- Production file generation tests.
+- Visual regression tests.
+- Mobile rendering tests.
+- GPU memory tests.
+- AR compatibility tests.
+- AI output quality tests.
+- Privacy and deletion tests.
+- Performance benchmarks.
+
+Test the complete lifecycle:
+
+Product selection → customization → preview → save → cart → checkout → order → production files.
+
+Verify that the generated production artwork matches the customer-approved customization.
+
+Run existing repository tests before and after implementation.
+
+Investigate and resolve regressions introduced by the new subsystem.
+
+Never declare a feature complete unless supported by working implementation and appropriate validation.
+
+### 21. Mandatory implementation phases
+
+#### Phase 0 — Repository audit
+
+Inspect the complete repository.
+
+Deliver:
+
+- Architecture assessment.
+- Existing stack inventory.
+- Compatibility matrix.
+- Licensing assessment.
+- Existing functionality reuse map.
+- Identified technical gaps.
+- Integration risks.
+- Final architecture recommendation.
+
+#### Phase 1 — Architectural foundation
+
+Implement:
+
+- Reusable garment asset contract.
+- Garment versioning.
+- Customization data contract.
+- Artwork coordinate system.
+- Storage integration.
+- Required database changes.
+- Rendering architecture.
+- Security foundations.
+
+#### Phase 2 — Production-quality proof of concept
+
+Implement three initial garment categories:
+
+- T-shirt.
+- Hoodie.
+- Polo shirt.
+
+Demonstrate:
+
+- High-quality garment rendering.
+- Color switching.
+- Live artwork placement.
+- Multiple print zones.
+- Design editing.
+- Correct physical artwork dimensions.
+- Mobile compatibility.
+
+Use actual garment references or properly licensed high-quality assets.
+
+#### Phase 3 — Commerce and production integration
+
+Complete:
+
+- Catalogue integration.
+- Variant compatibility.
+- Pricing.
+- Shopping cart.
+- Checkout.
+- Order snapshots.
+- Production file generation.
+- Administration module.
+
+#### Phase 4 — Standard AR
+
+Implement:
+
+- Customized GLB assets.
+- USDZ workflow.
+- Android compatibility.
+- iOS compatibility.
+- Device detection.
+- Fallback experiences.
+
+#### Phase 5 — Live body-tracking AR and AI try-on
+
+Implement these as independently validated subsystems.
+
+Perform technical feasibility, licensing, performance, privacy, and quality gates before production deployment.
+
+#### Phase 6 — Operational hardening and release
+
+Complete:
+
+- Performance optimization.
+- Security hardening.
+- Regression testing.
+- Production readiness testing.
+- Monitoring.
+- Documentation.
+- Deployment procedures.
+- Backup and rollback procedures.
+
+### 22. Governance and implementation rules
+
+You must:
+
+- Follow the existing repository's engineering instructions and coding standards.
+- Inspect and follow AGENTS.md and other project governance documents.
+- Preserve existing architectural contracts.
+- Preserve existing functionality.
+- Apply incremental, reviewable changes.
+- Avoid unnecessary framework migrations.
+- Avoid redundant state management.
+- Avoid duplicate pricing engines.
+- Avoid duplicate authentication systems.
+- Avoid bypassing existing authorization mechanisms.
+- Avoid introducing unvalidated dependencies.
+- Avoid destructive database modifications.
+- Avoid hardcoded product configurations.
+- Maintain strict typing where supported.
+- Use testable, reusable modules.
+- Use feature flags where appropriate.
+- Provide safe migration and rollback procedures.
+- Do not deploy to production or execute irreversible operations without required authorization.
+
+Where the repository already has established architectural patterns, extend those patterns instead of introducing competing ones.
+
+If requirements conflict with existing architecture, document the conflict and select the least disruptive technically sound solution.
+
+Raise blockers only when information, permissions, assets, or business decisions genuinely prevent safe implementation.
+
+Do not stop unnecessarily after completing the planning document.
+
+Proceed through approved, safe development phases and maintain a continuously updated implementation tracker.
+
+### 23. Mandatory project documentation
+
+Create the following documents in the repository's appropriate documentation directory, adapting filenames to existing naming conventions:
+
+1. 3D_CUSTOMIZATION_REPOSITORY_ASSESSMENT.md
+2. 3D_CUSTOMIZATION_TECHNOLOGY_COMPATIBILITY_MATRIX.md
+3. 3D_CUSTOMIZATION_MASTER_ARCHITECTURE.md
+4. GARMENT_ASSET_STANDARD.md
+5. PRINTING_PRODUCTION_SPECIFICATION.md
+6. AR_AND_VIRTUAL_TRYON_ARCHITECTURE.md
+7. OPEN_SOURCE_LICENSE_REGISTER.md
+8. 3D_CUSTOMIZATION_IMPLEMENTATION_PROGRAM.md
+9. 3D_CUSTOMIZATION_TEST_AND_VALIDATION_REPORT.md
+10. 3D_CUSTOMIZATION_PRODUCTION_READINESS_REPORT.md
+11. 3D_CUSTOMIZATION_ADMINISTRATION_GUIDE.md
+
+Maintain a single implementation tracker containing:
+
+- Task identifier.
+- Requirement.
+- Priority.
+- Dependency.
+- Acceptance criteria.
+- Implementation status.
+- Test status.
+- Evidence.
+- Outstanding issues.
+- Production readiness status.
+
+Avoid duplicating documentation that already exists.
+
+### 24. Definition of done
+
+The project is considered complete only when:
+
+- The technology stack is validated against the actual repository.
+- Existing functionality remains operational.
+- Realistic production-quality garment assets are available.
+- Customers can customize clothing interactively.
+- The 3D preview accurately reflects the saved design.
+- Printing methods have appropriate visual representations.
+- Product and variant data are integrated.
+- Prices are accurate and server-validated.
+- Designs can be saved and resumed.
+- Customized items can be purchased through the existing checkout.
+- Approved artwork is preserved in the order.
+- Production-ready files are generated and validated.
+- Administrators can configure new garments without source-code changes.
+- Supported AR experiences display the customized garment.
+- AI virtual try-on, if released, passes commercial licensing and quality requirements.
+- Customer photographs and artwork are securely handled.
+- Tests pass.
+- Performance targets are measured.
+- Licensing obligations are documented.
+- Deployment and rollback procedures are available.
+- Remaining limitations are transparently documented.
+
+Do not report readiness percentages without objective evidence.
+
+Do not mark requirements as complete based solely on documentation, design concepts, mockups, or generated code that has not been tested.
+
+### 25. Immediate execution instruction
+
+Start by inspecting the actual repository.
+
+Identify what already exists, what can be reused, what must be extended, and what must be developed.
+
+Select the final technology stack based on real repository evidence, rather than blindly implementing every proposed technology.
+
+Produce the architecture assessment, compatibility matrix, licensing assessment, implementation roadmap, and measurable acceptance criteria.
+
+Then proceed with implementation in the existing repository, following safe architectural and engineering practices.
+
+The final result must be a commercially deployable, scalable, maintainable, mobile-responsive, and visually premium clothing customization subsystem integrated into our existing e-commerce platform.
+
+**Prioritize actual functionality, photorealistic quality, production accuracy, architectural integrity, and long-term ownership over speed of superficial implementation.**

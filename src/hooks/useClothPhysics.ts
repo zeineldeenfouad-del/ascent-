@@ -56,14 +56,16 @@ function stepSpringAxis(
 
 export function getGarmentFlexibility(garment: GarmentType): number {
   switch (garment) {
-    case 'scarf':
-      return 1.06;
     case 'dress':
       return 1.04;
     case 'skirt':
       return 1.02;
     case 'tshirt':
+    case 'tank_top':
       return 1.0;
+    case 'football_jersey':
+    case 'basketball_jersey':
+      return 0.98;
     case 'polo':
       return 0.95;
     case 'longsleeve':
@@ -74,6 +76,7 @@ export function getGarmentFlexibility(garment: GarmentType): number {
       return 0.84;
     case 'sweater':
     case 'fleece':
+    case 'cardigan':
     case 'joggers':
     case 'sweatpants':
       return 0.82;
@@ -91,27 +94,23 @@ export function getGarmentFlexibility(garment: GarmentType): number {
       return 0.68;
     case 'puffer_jacket':
       return 0.62;
-    case 'cap':
-    case 'beanie':
-      return 0.24;
-    case 'purse':
-    case 'tote':
-      return 0.16;
     default:
-      return 0.1;
+      return 0.8;
   }
 }
 
 export function getFabricStiffness(garment: GarmentType): number {
   switch (garment) {
-    case 'scarf':
-      return 0.24;
     case 'dress':
       return 0.28;
     case 'skirt':
       return 0.30;
     case 'tshirt':
+    case 'football_jersey':
+    case 'basketball_jersey':
       return 0.34;
+    case 'tank_top':
+      return 0.36;
     case 'polo':
     case 'longsleeve':
       return 0.38;
@@ -124,6 +123,8 @@ export function getFabricStiffness(garment: GarmentType): number {
       return 0.48;
     case 'pant':
     case 'shorts':
+      return 0.52;
+    case 'cardigan':
       return 0.52;
     case 'sweater':
     case 'fleece':
@@ -140,7 +141,7 @@ export function getFabricStiffness(garment: GarmentType): number {
     case 'puffer_jacket':
       return 0.74;
     default:
-      return 0.88;
+      return 0.5;
   }
 }
 

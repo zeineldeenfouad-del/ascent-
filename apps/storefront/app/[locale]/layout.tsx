@@ -11,7 +11,6 @@ import type { ReactNode } from 'react';
 import '../globals.css';
 import { routing, type Locale } from '../../i18n/routing';
 import { CartProvider } from '../../components/CartProvider';
-import { AscentIntroSplash } from '../../components/AscentIntroSplash';
 
 const jakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -65,12 +64,9 @@ export default async function LocaleLayout({
       dir={direction}
       className={`${jakarta.variable} ${cormorant.variable} ${jetbrains.variable} ${notoArabic.variable}`}
     >
-      <body className="min-h-screen bg-[#070812] text-slate-100 antialiased">
+      <body className="min-h-screen bg-[#F7F5F0] text-[#211F1B] antialiased">
         <NextIntlClientProvider messages={messages}>
-          <CartProvider>
-            <AscentIntroSplash />
-            {children}
-          </CartProvider>
+          <CartProvider>{children}</CartProvider>
         </NextIntlClientProvider>
       </body>
     </html>

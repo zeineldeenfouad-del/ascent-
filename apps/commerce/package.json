@@ -8,7 +8,9 @@
     "start": "medusa start",
     "typecheck": "tsc --noEmit",
     "db:migrate": "medusa db:migrate",
-    "db:ascent-schema": "node --experimental-strip-types src/scripts/apply-ascent-schema.ts"
+    "db:ascent-schema": "node --experimental-strip-types src/scripts/apply-ascent-schema.ts",
+    "db:seed": "medusa exec ./src/scripts/seed-phase3-commerce.ts",
+    "test": "node --experimental-strip-types --test src/lib/phase3-commerce.test.ts"
   },
   "dependencies": {
     "@ascent/garment-engine": "workspace:*",

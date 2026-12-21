@@ -1,57 +1,52 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
-  ChevronLeft,
-  Flame,
-  Grid2x2,
-  Loader2,
-  Palette,
-  ShieldCheck,
+  Layers,
+  Ruler,
   Sparkles,
   UserCheck,
 } from 'lucide-react';
-import lookbookAtelierHeroImg from '../assets/images/lookbook_atelier_hero_1795290434173.jpg';
+import lookbookAtelierHeroImg from '../assets/images/atelier_cloth_hero_1796991615235.jpg';
 import {
   GRAPHIC_DESIGNS,
   getDesignPreviewUrl,
   padDesignNumber,
   subscribeDesignImagesReady,
 } from '../data/designs';
+import { hasPhotoClothMockup } from '../data/photoClothAssets';
 import {
   APP_OWNER_EMAIL,
+  formatSideLabel,
   GARMENT_CATALOG,
-  LIGHTER_VARIANTS,
+  GARMENT_COLOR_PRESETS,
+  getGarmentMeta,
+  getToneLabel,
+  isJerseyOnlyGarment,
+  SIZE_SPECS,
   type GarmentCategory,
   type GarmentColor,
+  type GarmentSize,
   type GarmentType,
   type UserAccount,
 } from '../types/studio';
-import { hasPhotoClothMockup } from '../data/photoClothAssets';
-import { getPhoneCaseModel } from '../data/phoneCatalog';
 import { ClothProductThumbnail } from './ClothProductThumbnail';
-import { GarmentSilhouetteIcon } from './GarmentSilhouetteIcon';
-import { PhoneModelPicker } from './PhoneModelPicker';
 
 export type OnboardingStep = 1 | 2;
 
-type PhoneFolder = 'home' | Exclude<GarmentCategory, 'all'>;
-
 interface OnboardingFlowProps {
   step: OnboardingStep;
-  garment: GarmentType | null;
-  color: GarmentColor | null;
-  lighterColorHex?: string;
-  phoneModelId?: string;
+  garment: GarmentType;
+  color: GarmentColor;
+  fabricToneHex?: string;
+  size: GarmentSize;
   account: UserAccount | null;
   onSelectGarment: (g: GarmentType) => void;
-  onSelectColor: (c: GarmentColor) => void;
-  onSelectLighterColor?: (hex: string, trimHex: string, edition: GarmentColor) => void;
-  onSelectPhoneModel?: (modelId: string) => void;
+  onSelectColor: (c: GarmentColor, fabricToneHex?: string) => void;
+  onSelectSize: (s: GarmentSize) => void;
+  onOpenSizeGuide: () => void;
   onSetStep: (s: OnboardingStep) => void;
   onEnterStudio: () => void;
-  onUploadRealGarment?: (file: File) => void;
-  realGarmentBusy?: boolean;
   onOpenCatalog: () => void;
   onOpenAccountModal: (options?: {
     mode?: 'register' | 'login';
@@ -60,65 +55,31 @@ interface OnboardingFlowProps {
   }) => void;
 }
 
-const FOLDER_META: Record<
-  Exclude<GarmentCategory, 'all'>,
-  { title: string; subtitle: string; countLabel: string }
-> = {
-  lighters: {
-    title: 'Lighters',
-    subtitle: '16 Metallic & Lacquer Colors',
-    countLabel: '16',
-  },
-  clothes: {
-    title: 'Clothes',
-    subtitle: 'Tees, Polos, Jeans, Cargos, Dresses & Caps',
-    countLabel: '13',
-  },
-  winter: {
-    title: 'Winter Stuff',
-    subtitle: 'Hoodies, Sweats, Varsity, Puffers & Coats',
-    countLabel: '11',
-  },
-  glass: {
-    title: 'Glass & Cups',
-    subtitle: 'Mugs, Coffee Cups & Clear Glass',
-    countLabel: '6',
-  },
-  tech_bags: {
-    title: 'Phone & Bags',
-    subtitle: '128 Phone Cases, Purse & Tote',
-    countLabel: '3',
-  },
-};
-
-const QUICK_LAUNCH_APPS: {
-  id: GarmentType | 'catalog';
-  shortLabel: string;
-  accentHex?: string;
-}[] = [
-  { id: 'tshirt', shortLabel: 'T-Shirt' },
-  { id: 'shirt', shortLabel: 'Shirt' },
-  { id: 'hoodie', shortLabel: 'Hoodie' },
-  { id: 'cap', shortLabel: 'Cap' },
-  { id: 'longsleeve', shortLabel: 'Long Sleeve' },
-  { id: 'jacket', shortLabel: 'Bomber' },
-  { id: 'puffer_jacket', shortLabel: 'Puffer' },
-  { id: 'beanie', shortLabel: 'Beanie' },
-  { id: 'phone', shortLabel: 'Phone Case' },
-  { id: 'iced_glass', shortLabel: 'Iced Glass' },
-  { id: 'tote', shortLabel: 'Tote Bag' },
-  { id: 'catalog', shortLabel: '173 Prints' },
+const CLOTH_CATEGORY_TABS: { id: GarmentCategory; label: string }[] = [
+  { id: 'all', label: 'All Clothes (65)' },
+  { id: 'tops', label: 'Tops (16)' },
+  { id: 'outerwear', label: 'Outerwear (11)' },
+  { id: 'bottoms', label: 'Bottoms (15)' },
+  { id: 'sportswear', label: 'Sportswear (9)' },
+  { id: 'accessories', label: 'Accessories (8)' },
+  { id: 'sleepwear', label: 'Sleepwear (5)' },
+  { id: 'dresses', label: 'Dresses (1)' },
 ];
 
-const BLACK_EDITION_SAMPLES = [
+const CATEGORY_LABELS: Record<Exclude<GarmentCategory, 'all'>, string> = {
+  tops: 'Tops',
+  outerwear: 'Outerwear',
+  bottoms: 'Bottoms',
+  sportswear: 'Sportswear',
+  accessories: 'Accessories',
+  sleepwear: 'Sleepwear',
+  dresses: 'Dresses',
+};
+
+const UNIFIED_ARTWORK_SAMPLES = [
   { num: 3, alt: '03 Crowned Lion Crest artwork' },
   { num: 55, alt: '55 Kinetic Tiger artwork' },
   { num: 82, alt: '82 Neural Lotus artwork' },
-];
-
-const WHITE_EDITION_SAMPLES = [
-  { num: 22, alt: '22 Pink Monarch Butterfly artwork' },
-  { num: 104, alt: '104 Crane Horizon artwork' },
   { num: 132, alt: '132 Obsidian Sun Dial artwork' },
 ];
 
@@ -126,114 +87,78 @@ export function OnboardingFlow({
   step,
   garment,
   color,
-  lighterColorHex,
-  phoneModelId,
+  fabricToneHex,
+  size,
   account,
   onSelectGarment,
   onSelectColor,
-  onSelectLighterColor,
-  onSelectPhoneModel,
+  onSelectSize,
+  onOpenSizeGuide,
   onSetStep,
   onEnterStudio,
-  onUploadRealGarment,
-  realGarmentBusy,
   onOpenCatalog,
   onOpenAccountModal,
 }: OnboardingFlowProps) {
-  const realGarmentInputRef = useRef<HTMLInputElement | null>(null);
-  const [activeFolder, setActiveFolder] = useState<PhoneFolder>('home');
+  const [activeCategory, setActiveCategory] = useState<GarmentCategory>('all');
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [, setLookbookTick] = useState(0);
-
-  const handleRealGarmentPick = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (file && onUploadRealGarment) {
-      onUploadRealGarment(file);
-    }
-  };
 
   useEffect(() => {
     const unsub = subscribeDesignImagesReady(() => setLookbookTick((n) => n + 1));
     return unsub;
   }, []);
 
-  const selectedGarmentMeta = GARMENT_CATALOG.find((item) => item.id === garment);
+  const selectedMeta = getGarmentMeta(garment);
   const isAppOwner = account?.email.toLowerCase() === APP_OWNER_EMAIL;
 
-  const folderItems =
-    activeFolder === 'home' || activeFolder === 'lighters'
-      ? []
-      : GARMENT_CATALOG.filter((item) => item.category === activeFolder);
+  const visibleGarments =
+    activeCategory === 'all'
+      ? GARMENT_CATALOG
+      : GARMENT_CATALOG.filter((item) => item.category === activeCategory);
 
-  const handleChooseLighterColor = (
-    hex: string,
-    trimHex: string,
-    edition: GarmentColor,
-  ) => {
-    if (onSelectLighterColor) {
-      onSelectLighterColor(hex, trimHex, edition);
-    } else {
-      onSelectGarment('lighter');
-      onSelectColor(edition);
-    }
+  const handleOpenGarment = (id: GarmentType) => {
+    onSelectGarment(id);
+    onSetStep(2);
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#090A0E] text-[#F5F4EE] flex flex-col">
-      <input
-        ref={realGarmentInputRef}
-        type="file"
-        accept="image/*"
-        onChange={handleRealGarmentPick}
-        className="hidden"
-      />
-      {/* Clean Architectural Header */}
-      <header className="w-full border-b border-[#1E222E] bg-[#090A0E]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 sm:py-3.5 flex items-center justify-between gap-3 sm:gap-8">
-          <span className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#F5F4EE] whitespace-nowrap shrink-0">
+    <div className="min-h-screen w-full bg-[#060A1F] text-[#F3F1FF] flex flex-col">
+      {/* 3-Zone Architectural Header */}
+      <header className="w-full border-b border-[#232E66] bg-[#060A1F]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4">
+          <span className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#F3F1FF] whitespace-nowrap shrink-0">
             Ascent Shop
           </span>
 
           <nav
-            aria-label="Design setup steps"
-            className="hidden md:flex items-center gap-6 text-sm text-[#8F93A2]"
+            aria-label="Catalog navigation"
+            className="hidden md:flex items-center gap-6 text-sm text-[#A7B0D6]"
           >
             <button
               type="button"
-              onClick={() => {
-                setActiveFolder('home');
-                onSetStep(1);
-              }}
+              onClick={() => onSetStep(1)}
               className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                step === 1 ? 'text-[#F5F4EE] font-semibold' : 'hover:text-[#F5F4EE]'
+                step === 1 ? 'text-[#C084FC] font-semibold' : 'hover:text-[#F3F1FF]'
               }`}
             >
-              01. 4×4 App Grid
+              01. Clothes Catalog
             </button>
             <button
               type="button"
-              disabled={!garment}
-              onClick={() => garment && onSetStep(2)}
-              className={`whitespace-nowrap shrink-0 transition-colors ${
-                !garment
-                  ? 'opacity-35 cursor-not-allowed'
-                  : step === 2
-                    ? 'text-[#F5F4EE] font-semibold cursor-pointer'
-                    : 'hover:text-[#F5F4EE] cursor-pointer'
+              onClick={() => onSetStep(2)}
+              className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                step === 2 ? 'text-[#C084FC] font-semibold' : 'hover:text-[#F3F1FF]'
               }`}
             >
-              02. Edition Finish
+              02. {selectedMeta.label} Details
             </button>
-
             <button
               type="button"
               onClick={onOpenCatalog}
-              className="whitespace-nowrap shrink-0 hover:text-[#D4AF37] transition-colors cursor-pointer text-[#C9CDD8]"
+              className="whitespace-nowrap shrink-0 hover:text-[#C084FC] transition-colors cursor-pointer"
             >
-              01–173 Catalog
+              01–173 Prints
             </button>
-
             <button
               type="button"
               onClick={() =>
@@ -242,9 +167,9 @@ export function OnboardingFlow({
                   tab: isAppOwner ? 'owner' : 'orders',
                 })
               }
-              className="whitespace-nowrap shrink-0 hover:text-[#F5F4EE] transition-colors cursor-pointer inline-flex items-center gap-1.5 text-[#C9CDD8]"
+              className="whitespace-nowrap shrink-0 hover:text-[#F3F1FF] transition-colors cursor-pointer inline-flex items-center gap-1.5"
             >
-              <UserCheck className="w-3.5 h-3.5 text-[#D4AF37]" />
+              <UserCheck className="w-3.5 h-3.5 text-[#A855F7]" />
               {account
                 ? isAppOwner
                   ? 'Owner Orders'
@@ -262,16 +187,16 @@ export function OnboardingFlow({
                   tab: isAppOwner ? 'owner' : 'orders',
                 })
               }
-              className="md:hidden px-3 py-2 min-h-[40px] text-xs font-semibold text-[#C9CDD8] bg-[#12141C] border border-[#222634] rounded-lg inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="md:hidden px-3 py-2 min-h-[40px] text-xs font-semibold text-[#F3F1FF] bg-[#0B1130] border border-[#232E66] hover:border-[#A855F7] rounded-lg inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <UserCheck className="w-3.5 h-3.5 text-[#D4AF37]" />
+              <UserCheck className="w-3.5 h-3.5 text-[#C084FC]" />
               {account ? (isAppOwner ? 'Owner' : 'Account') : 'Account'}
             </button>
 
             <button
               type="button"
               onClick={onEnterStudio}
-              className="px-3.5 sm:px-4 py-2 min-h-[40px] text-xs font-semibold bg-[#2563EB] text-white rounded-lg hover:bg-[#1D4ED8] transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5"
+              className="px-4 py-2 min-h-[40px] text-xs font-semibold bg-[#9333EA] hover:bg-[#A855F7] text-white border border-[#C084FC]/40 shadow-[0_0_20px_rgba(168,85,247,0.35)] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5"
             >
               <Sparkles className="w-3.5 h-3.5" />
               Open 3D Studio
@@ -280,555 +205,395 @@ export function OnboardingFlow({
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 flex flex-col justify-center max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {step === 1 ? (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-9 items-center">
-            {/* Editorial Overview + Lookbook Preview */}
-            <div className="lg:col-span-6 flex flex-col justify-between gap-5">
-              <div className="space-y-3">
-                <p className="text-xs font-mono-tabular text-[#D4AF37]">
-                  ASCENT ATELIER · 34 3D ITEMS · 128 PHONE MODELS · 173 CUTOUT PRINTS
+          <div className="space-y-8">
+            {/* Editorial Navy & Purple Neon Banner */}
+            <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+              <div className="lg:col-span-7 space-y-4">
+                <p className="text-xs font-mono-tabular tracking-[0.18em] uppercase text-[#C084FC]">
+                  Ascent Clothing Atelier · 25 Silhouettes · 173 Graphics
                 </p>
                 <h1
-                  className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-[#F5F4EE] leading-[1.03]"
+                  className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-[#F3F1FF] leading-[1.05]"
                   style={{ textWrap: 'balance' }}
                 >
-                  Tap an App Square. Sketch Your Face in 3D.
+                  Open Any Cloth. Customize It in Neon 3D.
                 </h1>
-                <p className="font-editorial italic text-lg sm:text-xl text-[#C8C3B8] leading-snug">
-                  All-category 3D clothing, 128 smartphone cases &amp; 16 lighter finishes
+                <p className="text-sm sm:text-base text-[#A7B0D6] max-w-2xl leading-relaxed">
+                  Explore twenty-five tailored apparel silhouettes across tops, outerwear, bottoms,
+                  and dresses. Select any garment below to read its fabric construction and fit guide,
+                  then sculpt graphics or custom team kits in real-time WebGL.
                 </p>
-                <p className="text-sm text-[#989DAC] max-w-xl leading-relaxed">
-                  Open any folder inside the 4×4 launcher: tap Clothes for T-Shirts, Polos, Jeans, Cargo Pants, Joggers, Dresses, Skirts &amp; Caps, Winter Stuff for Hoodies, Zip Hoodies, Sweatshirts, Varsity Jackets, Puffers &amp; Overcoats, Lighters for 16 finishes, Glass &amp; Cups for drinkware, or Phone &amp; Bags for 128 cases.
-                </p>
-              </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={onEnterStudio}
-                  className="px-5 py-3 min-h-[44px] text-sm font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-xl inline-flex items-center gap-2 transition-colors cursor-pointer"
-                >
-                  <span>Launch 3D Studio</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-                {onUploadRealGarment && (
+                <div className="flex flex-wrap items-center gap-3 pt-1">
                   <button
                     type="button"
-                    disabled={Boolean(realGarmentBusy)}
-                    onClick={() => realGarmentInputRef.current?.click()}
-                    className="px-5 py-3 min-h-[44px] text-sm font-semibold bg-[#D4AF37] hover:bg-[#E2BF4E] text-[#090A0E] rounded-xl inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    onClick={onEnterStudio}
+                    className="px-5 py-3 min-h-[44px] text-sm font-semibold bg-[#9333EA] hover:bg-[#A855F7] text-white border border-[#C084FC]/40 shadow-[0_0_24px_rgba(168,85,247,0.35)] rounded-xl inline-flex items-center gap-2 transition-colors cursor-pointer"
                   >
-                    {realGarmentBusy ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <ShieldCheck className="w-4 h-4" />
-                    )}
-                    <span>{realGarmentBusy ? 'Locking Garment...' : 'Preserve Real Garment'}</span>
+                    <span>Launch 3D Studio</span>
+                    <ArrowRight className="w-4 h-4" />
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={onOpenCatalog}
-                  className="px-5 py-3 min-h-[44px] text-sm font-semibold bg-[#12141C] hover:border-[#D4AF37] text-[#F5F4EE] border border-[#272C3B] rounded-xl transition-colors cursor-pointer"
-                >
-                  Browse 173 Prints
-                </button>
-              </div>
-
-              <div className="relative rounded-2xl overflow-hidden border border-[#232736] bg-[#12141C] h-44 sm:h-52">
-                {!heroImgFailed ? (
-                  <img
-                    src={lookbookAtelierHeroImg}
-                    alt="Ascent Shop studio collection on stone plinth"
-                    referrerPolicy="no-referrer"
-                    onError={() => setHeroImgFailed(true)}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-[#1C202C] via-[#12141B] to-[#090A0E]" />
-                )}
-                <div className="absolute inset-0 bg-gradient-to-t from-[#090A0E]/92 via-[#090A0E]/20 to-transparent" />
-                <div className="absolute bottom-3 left-4 right-4 flex items-baseline justify-between text-xs border-t border-white/10 pt-2.5">
-                  <span className="font-editorial italic text-base text-[#F5F4EE]">
-                    3D Sketch Face · Press-by-Hand Print Editor
-                  </span>
-                  <span className="font-mono-tabular text-[#D4AF37]">#01–#173</span>
+                  <button
+                    type="button"
+                    onClick={onOpenCatalog}
+                    className="px-5 py-3 min-h-[44px] text-sm font-semibold bg-[#0B1130] hover:border-[#A855F7] text-[#F3F1FF] border border-[#232E66] rounded-xl transition-colors cursor-pointer"
+                  >
+                    Browse 173 Prints
+                  </button>
                 </div>
               </div>
-            </div>
 
-            {/* PHONE-STYLE 4x4 SQUARE APP GRID LAUNCHER */}
-            <section
-              aria-labelledby="phone-grid-heading"
-              className="lg:col-span-6 flex justify-center"
-            >
-              <div className="w-full max-w-[440px] rounded-[2rem] border-2 border-[#272B38] bg-[#11131A] shadow-2xl p-4 sm:p-5 space-y-3.5">
-                {/* Smartphone Top Bar & Folder Navigation */}
-                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#202432]">
-                  {activeFolder === 'home' ? (
-                    <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded-lg bg-[#2563EB]/20 border border-[#2563EB]/50 flex items-center justify-center">
-                        <Grid2x2 className="w-3.5 h-3.5 text-[#60A5FA]" />
-                      </div>
-                      <div>
-                        <h2
-                          id="phone-grid-heading"
-                          className="font-display text-sm font-bold text-[#F5F4EE] leading-tight"
-                        >
-                          Ascent Apps · 4×4
-                        </h2>
-                        <p className="text-[10px] text-[#8F93A2]">
-                          Tap a folder or any square app tile
-                        </p>
-                      </div>
-                    </div>
+              <div className="lg:col-span-5">
+                <div className="relative rounded-2xl overflow-hidden border border-[#232E66] bg-[#0B1130] h-48 sm:h-56 shadow-[0_0_32px_rgba(126,34,206,0.18)]">
+                  {!heroImgFailed ? (
+                    <img
+                      src={lookbookAtelierHeroImg}
+                      alt="Ascent Shop luxury apparel showcase"
+                      referrerPolicy="no-referrer"
+                      onError={() => setHeroImgFailed(true)}
+                      className="w-full h-full object-cover"
+                    />
                   ) : (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setActiveFolder('home')}
-                        className="px-2.5 min-h-[34px] text-xs font-semibold rounded-lg bg-[#1A1E2A] border border-[#2B3144] text-[#F5F4EE] hover:border-[#D4AF37] inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <ChevronLeft className="w-3.5 h-3.5" />
-                        Home
-                      </button>
-                      <div>
-                        <h2
-                          id="phone-grid-heading"
-                          className="font-display text-sm font-bold text-[#D4AF37] leading-tight"
-                        >
-                          {FOLDER_META[activeFolder].title}
-                        </h2>
-                        <p className="text-[10px] text-[#8F93A2]">
-                          {FOLDER_META[activeFolder].subtitle}
-                        </p>
-                      </div>
-                    </div>
+                    <div className="w-full h-full bg-gradient-to-br from-[#121A44] via-[#0B1130] to-[#060A1F]" />
                   )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#060A1F]/90 via-transparent to-transparent" />
+                  <div className="absolute bottom-3 left-4 right-4 flex items-baseline justify-between text-xs border-t border-[#C084FC]/20 pt-2.5">
+                    <span className="font-editorial italic text-base text-[#F3F1FF]">
+                      25 Custom Garments · Direct Press Editor
+                    </span>
+                    <span className="font-mono-tabular text-[#C084FC]">#01–#173</span>
+                  </div>
+                </div>
+              </div>
+            </section>
 
-                  <span className="text-[10px] font-mono-tabular text-[#D4AF37] shrink-0">
-                    {activeFolder === 'home'
-                      ? '16 TILES'
-                      : `${FOLDER_META[activeFolder].countLabel} ITEMS`}
-                  </span>
+            {/* Clothes-Only Category Tabs + Grid */}
+            <section aria-labelledby="clothes-catalog-heading" className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-[#232E66]">
+                <div>
+                  <h2
+                    id="clothes-catalog-heading"
+                    className="font-display text-lg sm:text-xl font-semibold text-[#F3F1FF]"
+                  >
+                    Select a Garment to Inspect &amp; Customize
+                  </h2>
+                  <p className="text-xs text-[#A7B0D6]">
+                    Click any piece to open its description, fabric weight, and fit specification
+                  </p>
                 </div>
 
-                {/* Folder Quick-Switch Strip */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                  {(
-                    [
-                      { id: 'home', label: 'Home 4×4' },
-                      { id: 'lighters', label: 'Lighters' },
-                      { id: 'clothes', label: 'Clothes' },
-                      { id: 'winter', label: 'Winter' },
-                      { id: 'glass', label: 'Glass & Cups' },
-                      { id: 'tech_bags', label: 'Phone & Bags' },
-                    ] as { id: PhoneFolder; label: string }[]
-                  ).map((f) => (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  {CLOTH_CATEGORY_TABS.map((tab) => {
+                    const active = activeCategory === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setActiveCategory(tab.id)}
+                        className={`px-3 min-h-[38px] text-xs font-semibold rounded-xl border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#9333EA] text-white border-[#C084FC]/60 shadow-[0_0_16px_rgba(168,85,247,0.3)]'
+                            : 'bg-[#0B1130] text-[#A7B0D6] border-[#232E66] hover:text-[#F3F1FF] hover:border-[#A855F7]/60'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                {visibleGarments.map((item) => {
+                  const isSelected = garment === item.id;
+                  const hasPhoto = hasPhotoClothMockup(item.id);
+                  return (
                     <button
-                      key={f.id}
+                      key={item.id}
                       type="button"
-                      onClick={() => setActiveFolder(f.id)}
-                      className={`px-2.5 min-h-[30px] text-[11px] font-semibold rounded-lg border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                        activeFolder === f.id
-                          ? 'bg-[#2563EB] text-white border-[#2563EB]'
-                          : 'bg-[#0B0C10] text-[#9AA0B0] border-[#242836] hover:text-[#F5F4EE]'
+                      onClick={() => handleOpenGarment(item.id)}
+                      className={`group text-left rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-all cursor-pointer hover:-translate-y-0.5 ${
+                        isSelected
+                          ? 'bg-[#121A44] border-[#A855F7] shadow-[0_0_24px_rgba(168,85,247,0.25)]'
+                          : 'bg-[#0B1130] border-[#232E66] hover:border-[#A855F7]'
                       }`}
                     >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-
-                {/* VIEW A: HOME 4x4 APP GRID (4 Folder Tiles + 12 Direct Square App Tiles = 16) */}
-                {activeFolder === 'home' && (
-                  <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
-                    {/* 1. Lighters Folder (16 Colors) */}
-                    <button
-                      type="button"
-                      onClick={() => setActiveFolder('lighters')}
-                      className="group aspect-square rounded-2xl bg-[#181B25] border border-[#D4AF37]/45 hover:border-[#D4AF37] p-1.5 flex flex-col items-center justify-between cursor-pointer transition-transform active:scale-95"
-                    >
-                      <div className="grid grid-cols-2 gap-1 w-9 h-9 p-1 rounded-xl bg-[#0D0F15] border border-[#282D3C]">
-                        <span className="rounded-sm bg-[#16181F] border border-[#D4AF37]/40" />
-                        <span className="rounded-sm bg-[#C8A349]" />
-                        <span className="rounded-sm bg-[#991B24]" />
-                        <span className="rounded-sm bg-[#1D4ED8]" />
-                      </div>
-                      <span className="text-[10px] font-semibold text-[#F5F4EE] truncate w-full text-center">
-                        Lighters
-                      </span>
-                    </button>
-
-                    {/* 2. Clothes Folder (Tees, Shirts, Pants, Shorts, Cap — ZERO Hoodie/Jacket) */}
-                    <button
-                      type="button"
-                      onClick={() => setActiveFolder('clothes')}
-                      className="group aspect-square rounded-2xl bg-[#181B25] border border-[#2B3144] hover:border-[#60A5FA] p-1.5 flex flex-col items-center justify-between cursor-pointer transition-transform active:scale-95"
-                    >
-                      <div className="grid grid-cols-2 gap-0.5 w-9 h-9 p-1 rounded-xl bg-[#0D0F15] border border-[#282D3C] place-items-center text-[#E4E7F0]">
-                        <GarmentSilhouetteIcon garment="tshirt" className="w-3.5 h-3.5" />
-                        <GarmentSilhouetteIcon garment="shirt" className="w-3.5 h-3.5" />
-                        <GarmentSilhouetteIcon garment="pant" className="w-3.5 h-3.5" />
-                        <GarmentSilhouetteIcon garment="cap" className="w-3.5 h-3.5" />
-                      </div>
-                      <span className="text-[10px] font-semibold text-[#F5F4EE] truncate w-full text-center">
-                        Clothes
-                      </span>
-                    </button>
-
-                    {/* 3. Winter Stuff Folder (Hoodie, Bomber, Puffer, Sweater, Fleece, Overcoat, Beanie, Scarf) */}
-                    <button
-                      type="button"
-                      onClick={() => setActiveFolder('winter')}
-                      className="group aspect-square rounded-2xl bg-[#181B25] border border-[#2B3144] hover:border-[#60A5FA] p-1.5 flex flex-col items-center justify-between cursor-pointer transition-transform active:scale-95"
-                    >
-                      <div className="grid grid-cols-2 gap-0.5 w-9 h-9 p-1 rounded-xl bg-[#0D0F15] border border-[#282D3C] place-items-center text-[#93C5FD]">
-                        <GarmentSilhouetteIcon garment="hoodie" className="w-3.5 h-3.5" />
-                        <GarmentSilhouetteIcon garment="puffer_jacket" className="w-3.5 h-3.5" />
-                        <GarmentSilhouetteIcon garment="sweater" className="w-3.5 h-3.5" />
-                        <GarmentSilhouetteIcon garment="beanie" className="w-3.5 h-3.5" />
-                      </div>
-                      <span className="text-[10px] font-semibold text-[#F5F4EE] truncate w-full text-center">
-                        Winter
-                      </span>
-                    </button>
-
-                    {/* 4. Glass & Cups Folder (Mug, Coffee Cup, Crystal Glass, Iced Glass, Thermo, Wine) */}
-                    <button
-                      type="button"
-                      onClick={() => setActiveFolder('glass')}
-                      className="group aspect-square rounded-2xl bg-[#181B25] border border-[#2B3144] hover:border-[#60A5FA] p-1.5 flex flex-col items-center justify-between cursor-pointer transition-transform active:scale-95"
-                    >
-                      <div className="grid grid-cols-2 gap-0.5 w-9 h-9 p-1 rounded-xl bg-[#0D0F15] border border-[#282D3C] place-items-center text-[#A5F3FC]">
-                        <GarmentSilhouetteIcon garment="mug" className="w-3.5 h-3.5" />
-                        <GarmentSilhouetteIcon garment="coffee_cup" className="w-3.5 h-3.5" />
-                        <GarmentSilhouetteIcon garment="glass_tumbler" className="w-3.5 h-3.5" />
-                        <GarmentSilhouetteIcon garment="wine_glass" className="w-3.5 h-3.5" />
-                      </div>
-                      <span className="text-[10px] font-semibold text-[#F5F4EE] truncate w-full text-center">
-                        Glass
-                      </span>
-                    </button>
-
-                    {/* 5-16. Direct Square App Icons */}
-                    {QUICK_LAUNCH_APPS.map((app) => {
-                      if (app.id === 'catalog') {
-                        return (
-                          <button
-                            key="catalog"
-                            type="button"
-                            onClick={onOpenCatalog}
-                            className="aspect-square rounded-2xl bg-[#181B25] border border-[#D4AF37]/40 hover:border-[#D4AF37] p-1.5 flex flex-col items-center justify-between cursor-pointer transition-transform active:scale-95"
-                          >
-                            <div className="w-9 h-9 rounded-xl bg-[#0D0F15] border border-[#282D3C] flex items-center justify-center">
-                              <Palette className="w-4 h-4 text-[#D4AF37]" />
-                            </div>
-                            <span className="text-[10px] font-semibold text-[#D4AF37] truncate w-full text-center">
-                              {app.shortLabel}
-                            </span>
-                          </button>
-                        );
-                      }
-                      const meta = GARMENT_CATALOG.find((g) => g.id === app.id);
-                      if (!meta) return null;
-                      const isSelected = garment === meta.id;
-                      const hasPhoto = hasPhotoClothMockup(meta.id);
-                      return (
-                        <button
-                          key={meta.id}
-                          type="button"
-                          onClick={() => {
-                            onSelectGarment(meta.id);
-                            onSetStep(2);
-                          }}
-                          className={`aspect-square rounded-2xl border p-1.5 flex flex-col items-center justify-between cursor-pointer transition-transform active:scale-95 ${
-                            isSelected
-                              ? 'bg-[#2563EB] text-white border-[#2563EB]'
-                              : 'bg-[#181B25] text-[#F5F4EE] border-[#252A38] hover:border-[#F5F4EE]'
+                      <div className="flex items-start justify-between gap-3">
+                        <div
+                          className={`w-16 h-16 rounded-xl border border-[#232E66] flex items-center justify-center overflow-hidden shrink-0 ${
+                            hasPhoto ? 'bg-[#192358]' : 'bg-[#060A1F] text-[#C084FC]'
                           }`}
                         >
-                          <div
-                            className={`rounded-xl border border-white/10 flex items-center justify-center overflow-hidden ${
-                              hasPhoto ? 'w-11 h-11 bg-[#5F6166]' : 'w-9 h-9 bg-[#0D0F15]/80'
-                            }`}
-                          >
-                            <ClothProductThumbnail
-                              garment={meta.id}
-                              color={color ?? 'black'}
-                              className="w-full h-full object-cover"
-                              iconClassName="w-5 h-5"
-                            />
-                          </div>
-                          <span className="text-[10px] font-semibold truncate w-full text-center leading-tight">
-                            {app.shortLabel}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                          <ClothProductThumbnail
+                            garment={item.id}
+                            color={color}
+                            className="w-full h-full object-cover"
+                            iconClassName="w-9 h-9 text-[#C084FC]"
+                          />
+                        </div>
 
-                {/* VIEW B: LIGHTERS FOLDER (ONLY 16 LIGHTER COLORS IN 4x4 GRID) */}
-                {activeFolder === 'lighters' && (
-                  <div className="space-y-2.5">
-                    <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
-                      {LIGHTER_VARIANTS.map((variant) => {
-                        const isPicked =
-                          garment === 'lighter' &&
-                          lighterColorHex?.toLowerCase() === variant.hex.toLowerCase();
-                        return (
-                          <button
-                            key={variant.id}
-                            type="button"
-                            onClick={() =>
-                              handleChooseLighterColor(
-                                variant.hex,
-                                variant.trimHex,
-                                variant.edition,
-                              )
-                            }
-                            className={`aspect-square rounded-2xl border p-1.5 flex flex-col items-center justify-between cursor-pointer transition-transform active:scale-95 ${
-                              isPicked
-                                ? 'bg-[#2563EB]/25 border-[#D4AF37] ring-2 ring-[#D4AF37]/50'
-                                : 'bg-[#181B25] border-[#252A38] hover:border-[#D4AF37]'
-                            }`}
-                          >
-                            {/* Miniature flip-lighter icon tinted in exact metallic hex */}
-                            <div className="relative w-8 h-9 flex flex-col items-center justify-center">
-                              <Flame
-                                className="w-2.5 h-2.5 mb-0.5"
-                                style={{ color: variant.trimHex }}
-                              />
-                              <div
-                                className="w-5 h-6 rounded-sm border shadow-inner flex flex-col justify-between p-0.5"
-                                style={{
-                                  backgroundColor: variant.hex,
-                                  borderColor: variant.trimHex,
-                                }}
-                              >
-                                <span
-                                  className="block w-full h-0.5 rounded-full opacity-80"
-                                  style={{ backgroundColor: variant.trimHex }}
-                                />
-                              </div>
-                            </div>
-                            <span className="text-[9px] font-semibold text-[#E8E9EE] truncate w-full text-center leading-tight">
-                              {variant.label}
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <h3 className="font-display text-base font-bold text-[#F3F1FF] truncate">
+                              {item.label}
+                            </h3>
+                            <span className="font-mono-tabular text-sm font-bold text-[#C084FC] shrink-0">
+                              ${item.price}
                             </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <p className="text-[11px] text-center text-[#8F93A2]">
-                      Tap any of the 16 lighter finishes to open the 3D Lighter Customizer
-                    </p>
-                  </div>
-                )}
+                          </div>
+                          <p className="text-xs text-[#A7B0D6] truncate mt-0.5">
+                            {item.subtitle}
+                          </p>
+                          <p className="text-[11px] font-mono-tabular text-[#8D98C8] mt-1">
+                            {CATEGORY_LABELS[item.category]} · {item.printableSides.length} Zones
+                          </p>
+                          {isJerseyOnlyGarment(item.id) && (
+                            <span className="inline-block mt-1.5 px-2 py-0.5 text-[10px] font-mono-tabular uppercase tracking-wide rounded border border-[#A855F7]/50 bg-[#121A44] text-[#E9D5FF]">
+                              Name · Number · Club/Country Only
+                            </span>
+                          )}
+                        </div>
+                      </div>
 
-                {/* VIEW C: CATEGORY FOLDER GRID (CLOTHES, WINTER, GLASS, PHONE & BAGS) */}
-                {activeFolder !== 'home' && activeFolder !== 'lighters' && (
-                  <div className="space-y-2.5">
-                    <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
-                      {folderItems.map((item) => {
-                        const isSelected = garment === item.id;
-                        const hasPhoto = hasPhotoClothMockup(item.id);
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => {
-                              onSelectGarment(item.id);
-                              onSetStep(2);
-                            }}
-                            className={`aspect-square rounded-2xl border p-1.5 flex flex-col items-center justify-between cursor-pointer transition-transform active:scale-95 ${
-                              isSelected
-                                ? 'bg-[#2563EB] text-white border-[#2563EB]'
-                                : 'bg-[#181B25] text-[#F5F4EE] border-[#252A38] hover:border-[#D4AF37]'
-                            }`}
-                          >
-                            <div
-                              className={`rounded-xl border border-white/10 flex items-center justify-center overflow-hidden ${
-                                hasPhoto ? 'w-11 h-11 bg-[#5F6166]' : 'w-9 h-9 bg-[#0D0F15]/85'
-                              }`}
-                            >
-                              <ClothProductThumbnail
-                                garment={item.id}
-                                color={color ?? 'black'}
-                                className="w-full h-full object-cover"
-                                iconClassName="w-5 h-5"
-                              />
-                            </div>
-                            <div className="w-full text-center leading-tight">
-                              <span className="block text-[10px] font-semibold truncate">
-                                {item.label}
-                              </span>
-                              <span className="block text-[9px] font-mono-tabular text-[#D4AF37]">
-                                ${item.price}
-                              </span>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
+                      <p className="text-xs text-[#A7B0D6] leading-relaxed line-clamp-2">
+                        {item.description}
+                      </p>
 
-                    {/* 128-Model Brand Picker inside Phone & Bags folder */}
-                    {activeFolder === 'tech_bags' && (
-                      <PhoneModelPicker
-                        compact
-                        selectedModelId={phoneModelId}
-                        onSelectModel={(modelId) => {
-                          onSelectPhoneModel?.(modelId);
-                          onSelectGarment('phone');
-                        }}
-                      />
-                    )}
-
-                    {/* Quick Phone Dock Row */}
-                    <div className="pt-2 border-t border-[#202432] flex items-center justify-between text-[11px] text-[#8F93A2]">
-                      <span>
-                        {activeFolder === 'tech_bags'
-                          ? 'Pick any phone model, then tap Phone Case above'
-                          : 'Tap an item to choose Black / White edition'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setActiveFolder('home')}
-                        className="text-[#60A5FA] hover:underline cursor-pointer font-semibold"
-                      >
-                        All Folders
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Phone Home Indicator Bar */}
-                <div className="pt-1 flex justify-center">
-                  <button
-                    type="button"
-                    aria-label="Return to home 4x4 grid"
-                    onClick={() => setActiveFolder('home')}
-                    className="w-24 h-1.5 rounded-full bg-[#2E3446] hover:bg-[#D4AF37] transition-colors cursor-pointer"
-                  />
-                </div>
+                      <div className="pt-2 border-t border-[#232E66] flex items-center justify-between text-xs font-semibold">
+                        <span className="text-[#C084FC] group-hover:text-[#F3F1FF] transition-colors">
+                          Open Description &amp; Customize
+                        </span>
+                        <ArrowRight className="w-3.5 h-3.5 text-[#C084FC] transition-transform group-hover:translate-x-0.5" />
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </section>
           </div>
         ) : (
-          /* STEP 02: BLACK / WHITE MATERIAL EDITION */
-          <section aria-labelledby="step-color-heading" className="space-y-5 sm:space-y-6">
-            <div className="flex flex-wrap items-baseline justify-between gap-3">
+          /* STEP 02: OPENED CLOTH DESCRIPTION + EDITION FINISH */
+          <section aria-labelledby="step-color-heading" className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3 sm:gap-4">
                 <button
                   type="button"
                   onClick={() => onSetStep(1)}
-                  className="inline-flex items-center gap-1.5 min-h-[40px] text-sm font-medium text-[#A3A7B5] hover:text-[#F5F4EE] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-lg bg-[#0B1130] border border-[#232E66] hover:border-[#A855F7] text-xs font-semibold text-[#F3F1FF] cursor-pointer"
                 >
-                  <ArrowLeft className="w-4 h-4" />
-                  Back to 4×4 Apps
+                  <ArrowLeft className="w-3.5 h-3.5 text-[#C084FC]" />
+                  Back to Clothes
                 </button>
-                <h2 id="step-color-heading" className="font-display text-xl sm:text-2xl font-semibold">
-                  02. Choose edition finish &amp; open 3D studio
+                <h2
+                  id="step-color-heading"
+                  className="font-display text-xl sm:text-2xl font-semibold text-[#F3F1FF]"
+                >
+                  {selectedMeta.label} · Description &amp; Fit Specifications
                 </h2>
               </div>
-              <div className="text-xs text-[#8F93A2] flex items-center gap-2">
-                <span>
-                  {selectedGarmentMeta?.label ?? 'T-Shirt'}
-                  {selectedGarmentMeta?.id === 'phone'
-                    ? ` · ${getPhoneCaseModel(phoneModelId).name}`
-                    : ''}{' '}
-                  (${selectedGarmentMeta?.price ?? 10})
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono-tabular">Step 02 of 02</span>
+              <span className="text-xs font-mono-tabular text-[#C084FC]">
+                {CATEGORY_LABELS[selectedMeta.category]} · ${selectedMeta.price} Base
+              </span>
+            </div>
+
+            {/* Opened Garment Description Card */}
+            <div
+              data-testid="opened-cloth-description"
+              className="rounded-2xl border border-[#232E66] bg-[#0B1130] p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center shadow-[0_0_32px_rgba(126,34,206,0.16)]"
+            >
+              <div className="lg:col-span-4 flex items-center gap-4">
+                <div
+                  className={`w-24 h-24 sm:w-28 sm:h-28 rounded-2xl border border-[#A855F7]/50 flex items-center justify-center overflow-hidden shrink-0 ${
+                    hasPhotoClothMockup(selectedMeta.id)
+                      ? 'bg-[#192358]'
+                      : 'bg-[#060A1F] text-[#C084FC]'
+                  }`}
+                >
+                  <ClothProductThumbnail
+                    garment={selectedMeta.id}
+                    color={color}
+                    className="w-full h-full object-cover"
+                    iconClassName="w-14 h-14 text-[#C084FC]"
+                  />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <p className="text-[11px] font-mono-tabular uppercase tracking-wider text-[#C084FC]">
+                    {CATEGORY_LABELS[selectedMeta.category]}
+                  </p>
+                  <h3 className="font-display text-2xl font-bold text-[#F3F1FF]">
+                    {selectedMeta.label}
+                  </h3>
+                  <p className="text-xs text-[#A7B0D6]">{selectedMeta.subtitle}</p>
+                  <p className="font-mono-tabular text-sm font-bold text-[#F3F1FF] pt-1">
+                    ${selectedMeta.price.toFixed(2)} USD Base
+                  </p>
+                </div>
+              </div>
+
+              <div className="lg:col-span-8 space-y-4">
+                <div className="space-y-1">
+                  <h4 className="text-xs font-mono-tabular uppercase tracking-wider text-[#C084FC]">
+                    Garment Description
+                  </h4>
+                  <p className="text-sm text-[#F3F1FF] leading-relaxed">
+                    {selectedMeta.description}
+                  </p>
+                  {isJerseyOnlyGarment(selectedMeta.id) && (
+                    <div className="pt-1.5">
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-lg border border-[#A855F7]/50 bg-[#121A44] text-[11px] font-mono-tabular text-[#E9D5FF]">
+                        Kit Rule: Name · Number · Club/Country Only (No Graphic Vault Prints)
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-[#232E66] text-xs">
+                  <div className="p-3 rounded-xl bg-[#060A1F] border border-[#232E66] space-y-1">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#C084FC]">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Fabric &amp; Construction
+                    </span>
+                    <p className="text-[#F3F1FF] leading-snug">{selectedMeta.fabricSpec}</p>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-[#060A1F] border border-[#232E66] space-y-1">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#C084FC]">
+                      <Ruler className="w-3.5 h-3.5" />
+                      Fit Guide
+                    </span>
+                    <p className="text-[#F3F1FF] leading-snug">{selectedMeta.fitGuide}</p>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-[#060A1F] border border-[#232E66] space-y-1">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#C084FC]">
+                      <Layers className="w-3.5 h-3.5" />
+                      Printable Zones
+                    </span>
+                    <p className="text-[#F3F1FF] leading-snug">
+                      {selectedMeta.printableSides
+                        .map((s) => formatSideLabel(s, selectedMeta.id))
+                        .join(' · ')}
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
 
-            {selectedGarmentMeta?.id === 'phone' && (
-              <div className="max-w-4xl">
-                <PhoneModelPicker
-                  selectedModelId={phoneModelId}
-                  onSelectModel={(modelId) => onSelectPhoneModel?.(modelId)}
-                />
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6 max-w-4xl">
-              {(['black', 'white'] as GarmentColor[]).map((swatch) => {
-                const isSelected = color === swatch;
-                const isBlack = swatch === 'black';
-                const sampleTiles = isBlack ? BLACK_EDITION_SAMPLES : WHITE_EDITION_SAMPLES;
-                return (
-                  <button
-                    key={swatch}
-                    type="button"
-                    onClick={() => onSelectColor(swatch)}
-                    className={`group text-left p-5 sm:p-7 rounded-2xl border transition-transform duration-150 cursor-pointer flex flex-col justify-between min-h-[225px] sm:min-h-[255px] hover:-translate-y-0.5 ${
-                      isBlack
-                        ? 'bg-[#12141C] text-[#F5F4EE] border-[#222634] hover:border-[#D4AF37]'
-                        : 'bg-[#F5F3EE] text-[#090A0E] border-[#D4D1C7] hover:border-[#2563EB]'
-                    } ${isSelected ? 'ring-2 ring-[#2563EB]' : ''}`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div
-                        className={`w-11 h-11 rounded-lg border ${
-                          isBlack
-                            ? 'bg-[#090A0D] border-[#2E3038]'
-                            : 'bg-white border-[#D4D1C7]'
-                        }`}
-                      />
-                      <span
-                        className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
-                          isBlack ? 'text-[#D4AF37]' : 'text-[#2563EB]'
-                        }`}
-                      >
-                        {isBlack ? 'Unlock 173 Black Prints' : 'Unlock 173 White Prints'}
-                        <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+            {/* Unified Fabric Dye, Size & Studio Launch Panel (No Black/White Split) */}
+            <div className="p-5 sm:p-6 rounded-2xl bg-[#0B1130] border border-[#232E66] space-y-5">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+                <div className="lg:col-span-7 space-y-4">
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-xs font-mono-tabular uppercase tracking-wider text-[#C084FC]">
+                        Fabric Color · {getToneLabel(fabricToneHex, color)}
+                      </span>
+                      <span className="text-[11px] text-[#A7B0D6]">
+                        Auto-contrast print inks enabled
                       </span>
                     </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {GARMENT_COLOR_PRESETS.map((preset) => {
+                        const active =
+                          (fabricToneHex ?? (color === 'white' ? '#F3F2EC' : '#15161A')).toLowerCase() ===
+                          preset.hex.toLowerCase();
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => onSelectColor(preset.edition, preset.hex)}
+                            aria-label={`Select color ${preset.label}`}
+                            className={`px-2.5 py-1.5 rounded-xl border text-xs font-medium inline-flex items-center gap-2 cursor-pointer transition-all ${
+                              active
+                                ? 'bg-[#121A44] text-[#F3F1FF] border-[#A855F7] ring-1 ring-[#A855F7]/60'
+                                : 'bg-[#060A1F] text-[#A7B0D6] border-[#232E66] hover:border-[#A855F7] hover:text-[#F3F1FF]'
+                            }`}
+                          >
+                            <span
+                              className="w-4 h-4 rounded-full border border-white/25 shrink-0"
+                              style={{ backgroundColor: preset.hex }}
+                            />
+                            <span>{preset.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-                    <div className="grid grid-cols-3 gap-2 my-3">
-                      {(['tshirt', 'shirt', 'hoodie'] as const).map((gId) => (
-                        <div
-                          key={gId}
-                          className={`aspect-square rounded-lg overflow-hidden border border-[#2C303D] flex items-center justify-center ${
-                            hasPhotoClothMockup(gId)
-                              ? 'bg-[#5F6166]'
-                              : isBlack
-                                ? 'bg-[#181B25]'
-                                : 'bg-[#EAE7DF]'
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-xs font-mono-tabular uppercase tracking-wider text-[#C084FC]">
+                        Select Size · {SIZE_SPECS[size].fitNote}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={onOpenSizeGuide}
+                        className="text-xs font-semibold text-[#C084FC] hover:text-[#F3F1FF] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Ruler className="w-3.5 h-3.5" />
+                        <span>Size Chart (in / cm)</span>
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {selectedMeta.availableSizes.map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => onSelectSize(sz)}
+                          className={`px-4 min-h-[38px] text-xs font-semibold rounded-xl border cursor-pointer transition-colors ${
+                            size === sz
+                              ? 'bg-[#C084FC] text-[#060A1F] border-[#C084FC]'
+                              : 'bg-[#060A1F] text-[#E2DDFF] border-[#232E66] hover:border-[#A855F7]'
                           }`}
                         >
-                          <ClothProductThumbnail
-                            garment={gId}
-                            color={swatch}
-                            side="front"
-                            className="w-full h-full object-cover"
-                            iconClassName={`w-8 h-8 ${isBlack ? 'text-[#F5F4EE]' : 'text-[#12141C]'}`}
-                          />
+                          {sz}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5 flex flex-col justify-between gap-4 p-4 rounded-2xl bg-[#060A1F] border border-[#232E66]">
+                  {isJerseyOnlyGarment(selectedMeta.id) ? (
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        { label: 'PLAYER', sub: 'Name' },
+                        { label: '10', sub: 'Number' },
+                        { label: 'CLUB', sub: 'Country' },
+                      ].map((kitTile) => (
+                        <div
+                          key={kitTile.label}
+                          className="aspect-square rounded-xl border border-[#232E66] bg-[#0B1130] text-[#F3F1FF] p-2 flex flex-col items-center justify-center text-center"
+                        >
+                          <span className="font-display text-lg font-extrabold tracking-tight leading-none">
+                            {kitTile.label}
+                          </span>
+                          <span className="text-[10px] font-mono-tabular mt-1 text-[#C084FC]">
+                            {kitTile.sub}
+                          </span>
                         </div>
                       ))}
                     </div>
-
-                    <div className="grid grid-cols-3 gap-2 mb-3">
-                      {sampleTiles.map((tile) => {
+                  ) : (
+                    <div className="grid grid-cols-4 gap-2">
+                      {UNIFIED_ARTWORK_SAMPLES.map((tile) => {
                         const numStr = padDesignNumber(tile.num);
                         const designEntry = GRAPHIC_DESIGNS.find(
-                          (d) => d.id === `ascent-${numStr}-${swatch}`,
+                          (d) => d.id === `ascent-${numStr}-${color}`,
                         );
                         const previewSrc = designEntry
-                          ? getDesignPreviewUrl(designEntry, swatch, 180)
+                          ? getDesignPreviewUrl(designEntry, color, 160)
                           : '';
                         return (
                           <div
                             key={tile.alt}
-                            className={`aspect-square rounded-lg overflow-hidden border p-1.5 flex items-center justify-center ${
-                              isBlack
-                                ? 'border-[#252834] bg-[#090A0E]'
-                                : 'border-[#D4D1C7] bg-white'
-                            }`}
+                            className="aspect-square rounded-xl overflow-hidden border border-[#232E66] p-1.5 flex items-center justify-center"
+                            style={{
+                              backgroundColor:
+                                fabricToneHex || (color === 'white' ? '#ECEAF5' : '#0B1130'),
+                            }}
                           >
                             {previewSrc && (
                               <img
@@ -842,40 +607,33 @@ export function OnboardingFlow({
                         );
                       })}
                     </div>
+                  )}
 
-                    <div>
-                      <h3 className="font-display text-2xl sm:text-3xl font-bold capitalize">
-                        {swatch} Edition
-                      </h3>
-                      <p
-                        className={`text-sm mt-1 ${
-                          isBlack ? 'text-[#A3A7B5]' : 'text-[#3F4148]'
-                        }`}
-                      >
-                        {isBlack
-                          ? 'Deep Obsidian Matte · 173 zero-BG prints + 3D Body Sketch'
-                          : 'Chalk Optical Finish · 173 zero-BG prints + 3D Body Sketch'}
-                      </p>
-                    </div>
+                  <button
+                    type="button"
+                    data-testid="launch-3d-studio-btn"
+                    onClick={onEnterStudio}
+                    className="w-full min-h-[46px] px-5 py-3 text-sm font-semibold bg-[#9333EA] hover:bg-[#A855F7] text-white rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_24px_rgba(168,85,247,0.35)] transition-colors"
+                  >
+                    <span>Customize {selectedMeta.label} in 3D Studio</span>
+                    <ArrowRight className="w-4 h-4" />
                   </button>
-                );
-              })}
+                </div>
+              </div>
             </div>
           </section>
         )}
 
-        <footer className="mt-8 pt-5 border-t border-[#1C202B] flex flex-wrap items-center justify-between gap-3 text-xs text-[#7D8294]">
-          <span className="font-editorial italic text-sm text-[#A9AEB9]">
-            Ascent Shop Atelier · Crafted in Real-Time WebGL
+        <footer className="mt-10 pt-5 border-t border-[#232E66] flex flex-wrap items-center justify-between gap-3 text-xs text-[#A7B0D6]">
+          <span className="font-editorial italic text-sm text-[#F3F1FF]">
+            Ascent Shop Atelier · Crafted in Navy &amp; Purple Neon
           </span>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono-tabular">
-            <span>34 3D Products</span>
+            <span>25 Clothes</span>
             <span aria-hidden="true">·</span>
-            <span>128 Phone Cases</span>
+            <span>173 Graphics</span>
             <span aria-hidden="true">·</span>
-            <span>3D Face Sketch-to-Body</span>
-            <span aria-hidden="true">·</span>
-            <span>Zero-BG Cutouts</span>
+            <span>Real-Time 3D Studio</span>
           </div>
         </footer>
       </main>

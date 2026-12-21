@@ -79,14 +79,9 @@ function createLoftHalf(
       const cosA = Math.cos(angle);
       const centerWeight = Math.abs(cosA);
 
-      const drapeMask = THREE.MathUtils.smoothstep(-row.y, -0.1, 0.7);
-      const naturalFold =
-        Math.sin(t * Math.PI * 5.0 + row.y * 4.5) * 0.0075 * drapeMask +
-        Math.sin(t * Math.PI * 2.5 + row.y * 6.0) * 0.004;
       const x = sinA * row.rx;
-      const z =
-        cosA * row.rz * (isFront ? 1.04 : 0.92) +
-        (isFront ? 1 : -1) * naturalFold;
+      const z = cosA * row.rz * (isFront ? 1 : 0.92)
+        + (isFront ? 1 : -1) * Math.sin(t * Math.PI * 3.2 + row.y * 7) * 0.0035;
       let y = row.y;
       if (isFront && row.frontDip) y -= row.frontDip * Math.pow(centerWeight, 1.5);
       if (!isFront && row.backRise) y += row.backRise * Math.pow(centerWeight, 1.4);
@@ -126,54 +121,29 @@ function createTailoredSleeveMesh(
   isLong: boolean,
   mat: THREE.Material,
   printSide: PrintSideId,
-  wBoost = 1,
 ): THREE.Mesh {
-  const curve = isLong
-    ? new THREE.CatmullRomCurve3([
-        new THREE.Vector3(side * 0.34 * wBoost, 0.36, -0.01),
-        new THREE.Vector3(side * 0.54 * wBoost, 0.29, 0.01),
-        new THREE.Vector3(side * 0.69 * wBoost, -0.06, 0.025),
-        new THREE.Vector3(side * 0.77 * wBoost, -0.50, 0.04),
-      ])
-    : new THREE.CatmullRomCurve3([
-        new THREE.Vector3(side * 0.34 * wBoost, 0.37, -0.01),
-        new THREE.Vector3(side * 0.53 * wBoost, 0.31, 0.01),
-        new THREE.Vector3(side * 0.68 * wBoost, 0.16, 0.015),
-      ]);
-
-  const rings = 36;
-  const segments = 44;
+  const start = new THREE.Vector3(side * 0.43, 0.47, 0);
+  const end = new THREE.Vector3(side * (isLong ? 0.94 : 0.81), isLong ? -0.55 : 0.27, 0);
+  const axis = end.clone().sub(start);
+  const perpendicular = new THREE.Vector3(0, 0, 1);
+  const widthAxis = perpendicular.clone().cross(axis).normalize();
+  const rings = 32;
+  const segments = 40;
   const positions = new Float32Array((rings + 1) * (segments + 1) * 3);
   const uvs = new Float32Array((rings + 1) * (segments + 1) * 2);
   const indices: number[] = [];
 
   for (let ring = 0; ring <= rings; ring++) {
     const t = ring / rings;
-    const center = curve.getPoint(t);
-    const tangent = curve.getTangent(t).normalize();
-    const depthAxis = new THREE.Vector3(0, 0, 1);
-    const widthAxis = depthAxis.clone().cross(tangent).normalize();
-
-    const ease = THREE.MathUtils.smoothstep(t, 0.08, 1);
-    // Smoothly tuck the shoulder cap into the armhole so there is no sharp cylinder edge.
-    const armholeBlend = t < 0.14 ? Math.sin((t / 0.14) * Math.PI * 0.5) : 1;
-    const cuffTaper = isLong && t > 0.9 ? 1 - (t - 0.9) * 0.95 : 1;
-
-    const baseWidthR = THREE.MathUtils.lerp(0.162 * wBoost, isLong ? 0.102 : 0.128, ease);
-    const baseDepthR = THREE.MathUtils.lerp(0.155 * wBoost, isLong ? 0.100 : 0.124, ease);
-
+    const center = start.clone().lerp(end, t);
+    const ease = THREE.MathUtils.smoothstep(t, 0, 1);
+    const widthRadius = THREE.MathUtils.lerp(0.205, isLong ? 0.105 : 0.125, ease);
+    const depthRadius = THREE.MathUtils.lerp(0.17, isLong ? 0.105 : 0.12, ease);
     for (let segment = 0; segment <= segments; segment++) {
       const angle = (segment / segments) * Math.PI * 2;
-      const crease =
-        Math.sin(t * Math.PI * 6 + angle * 2) * 0.0045 * Math.sin(t * Math.PI);
-      const wr = (baseWidthR * cuffTaper + crease) * armholeBlend;
-      const dr = (baseDepthR * cuffTaper + crease) * armholeBlend;
-
-      const point = center
-        .clone()
-        .addScaledVector(widthAxis, Math.cos(angle) * wr)
-        .addScaledVector(depthAxis, Math.sin(angle) * dr);
-
+      const point = center.clone()
+        .addScaledVector(widthAxis, Math.cos(angle) * widthRadius)
+        .addScaledVector(perpendicular, Math.sin(angle) * depthRadius);
       const index = ring * (segments + 1) + segment;
       positions.set([point.x, point.y, point.z], index * 3);
       uvs.set([segment / segments, t], index * 2);
@@ -198,25 +168,6 @@ function createTailoredSleeveMesh(
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
-}
-
-function createCurvedPocketGeometry(width: number, height: number, curveZ: number): THREE.BufferGeometry {
-  const geo = new THREE.PlaneGeometry(width, height, 20, 10);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const nx = x / (width * 0.5);
-    const ny = y / (height * 0.5);
-    // Taper top corners into classic angled kangaroo pocket silhouette
-    if (y > 0) {
-      pos.setX(i, x * (1 - 0.16 * ny));
-    }
-    const zCurve = Math.cos(nx * Math.PI * 0.42) * curveZ;
-    pos.setZ(i, zCurve);
-  }
-  geo.computeVertexNormals();
-  return geo;
 }
 
 function createSeam(points: THREE.Vector3[], radius: number, material: THREE.Material): THREE.Mesh {
@@ -260,46 +211,21 @@ export function buildStudioGarment3D(params: {
   const bodyPivot = new THREE.Group();
   group.add(bodyPivot);
 
-  const isRigid =
-    garment === 'mug' ||
-    garment === 'lighter' ||
-    garment === 'glass' ||
-    garment === 'cap' ||
-    garment === 'snapback_cap' ||
-    garment === 'beanie';
-  const isHeavy =
-    garment === 'hoodie' ||
-    garment === 'sweatshirt' ||
-    garment === 'knit_sweater' ||
-    garment === 'jacket' ||
-    garment === 'puffer_jacket' ||
-    garment === 'overcoat';
+  const isHeavy = garment === 'hoodie' || garment === 'jacket';
   const roughness =
-    garment === 'glass'
-      ? 0.08
-      : garment === 'lighter'
-        ? 0.24
-        : garment === 'mug'
-          ? 0.2
-          : garment === 'jacket' || garment === 'puffer_jacket'
-            ? 0.56
-            : isHeavy
-              ? 0.94
-              : 0.88;
+    garment === 'mug' ? 0.2 : garment === 'jacket' ? 0.62 : isHeavy ? 0.94 : 0.88;
 
   const makeMat = (map: THREE.Texture, attachSway: boolean) => {
     const mat = new THREE.MeshPhysicalMaterial({
       map,
       color: color === 'black' ? '#D0D0D0' : '#FFFFFF',
       normalMap,
-      normalScale: new THREE.Vector2(garment === 'glass' ? 0.06 : 0.36, garment === 'glass' ? 0.06 : 0.36),
+      normalScale: new THREE.Vector2(0.18, 0.18),
       roughness,
-      metalness: garment === 'lighter' ? 0.78 : garment === 'mug' ? 0.08 : 0.02,
-      transparent: garment === 'glass',
-      opacity: garment === 'glass' ? 0.82 : 1,
-      envMapIntensity: garment === 'lighter' ? 1.25 : garment === 'glass' ? 1.2 : color === 'black' ? 0.78 : 0.92,
-      sheen: isRigid ? 0 : 0.48,
-      sheenRoughness: 0.76,
+      metalness: garment === 'mug' ? 0.08 : 0.02,
+      envMapIntensity: color === 'black' ? 0.55 : 0.85,
+      sheen: garment === 'mug' ? 0 : 0.32,
+      sheenRoughness: 0.92,
       side: THREE.DoubleSide,
     });
     if (attachSway && enableClothShader) {
@@ -308,8 +234,8 @@ export function buildStudioGarment3D(params: {
     return mat;
   };
 
-  const frontMat = makeMat(textures.front, !isRigid);
-  const backMat = makeMat(textures.back, !isRigid);
+  const frontMat = makeMat(textures.front, garment !== 'mug' && garment !== 'cap');
+  const backMat = makeMat(textures.back, garment !== 'mug' && garment !== 'cap');
   const trimMat = new THREE.MeshStandardMaterial({
     color: FABRIC_TRIM_HEX[color],
     normalMap,
@@ -340,91 +266,17 @@ export function buildStudioGarment3D(params: {
     bottom.position.y = -0.48;
     bodyPivot.add(frontMesh, backMesh, handle, top, bottom);
     disposables.push(cylFront, cylBack, handle.geometry, top.geometry, bottom.geometry);
-  } else if (garment === 'glass') {
-    const cylFront = new THREE.CylinderGeometry(0.37, 0.31, 0.98, 40, 1, true, -Math.PI * 0.5, Math.PI);
-    const cylBack = new THREE.CylinderGeometry(0.37, 0.31, 0.98, 40, 1, true, Math.PI * 0.5, Math.PI);
-    frontMesh = new THREE.Mesh(cylFront, frontMat);
-    backMesh = new THREE.Mesh(cylBack, backMat);
-    const glassMat = new THREE.MeshPhysicalMaterial({
-      color: color === 'neon_purple' ? '#C4B5FD' : color === 'neon_blue' ? '#BAE6FD' : '#E2E8F0',
-      roughness: 0.06,
-      metalness: 0.05,
-      transparent: true,
-      opacity: 0.42,
-    });
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.368, 0.014, 12, 48), glassMat);
-    rim.rotation.x = Math.PI * 0.5;
-    rim.position.y = 0.49;
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.30, 0.08, 40), glassMat);
-    base.position.y = -0.45;
-    bodyPivot.add(frontMesh, backMesh, rim, base);
-    disposables.push(cylFront, cylBack, glassMat, rim.geometry, base.geometry);
-  } else if (garment === 'lighter') {
-    const bodyGeo = roundedPanel(0.56, 0.84, 0.20);
-    const lidSeamGeo = new THREE.BoxGeometry(0.58, 0.015, 0.215);
-    const frontPlane = new THREE.PlaneGeometry(0.50, 0.74, 8, 8);
-    frontPlane.translate(0, -0.02, 0.106);
-    const backPlane = new THREE.PlaneGeometry(0.50, 0.74, 8, 8);
-    backPlane.rotateY(Math.PI);
-    backPlane.translate(0, -0.02, -0.106);
-    const metalShellMat = new THREE.MeshStandardMaterial({
-      color: color === 'white' ? '#E5E7EB' : color === 'neon_purple' ? '#6D28D9' : color === 'neon_blue' ? '#0284C7' : '#27272A',
-      metalness: 0.85,
-      roughness: 0.22,
-    });
-    const shell = new THREE.Mesh(bodyGeo, metalShellMat);
-    shell.position.z = -0.10;
-    const lidSeam = new THREE.Mesh(lidSeamGeo, new THREE.MeshStandardMaterial({ color: '#94A3B8', metalness: 0.9, roughness: 0.2 }));
-    lidSeam.position.set(0, 0.16, 0);
-    frontMesh = new THREE.Mesh(frontPlane, frontMat);
-    backMesh = new THREE.Mesh(backPlane, backMat);
-    bodyPivot.add(shell, lidSeam, frontMesh, backMesh);
-    disposables.push(bodyGeo, lidSeamGeo, frontPlane, backPlane, metalShellMat, lidSeam.material);
-  } else if (garment === 'beanie') {
-    const domeFront = new THREE.SphereGeometry(0.42, 32, 20, -Math.PI * 0.5, Math.PI, 0, Math.PI * 0.55);
-    const domeBack = new THREE.SphereGeometry(0.42, 32, 20, Math.PI * 0.5, Math.PI, 0, Math.PI * 0.55);
-    frontMesh = new THREE.Mesh(domeFront, frontMat);
-    backMesh = new THREE.Mesh(domeBack, backMat);
-    const cuffGeo = new THREE.CylinderGeometry(0.435, 0.44, 0.18, 40, 1, false);
-    const cuff = new THREE.Mesh(cuffGeo, trimMat);
-    cuff.position.y = -0.08;
-    bodyPivot.add(frontMesh, backMesh, cuff);
-    disposables.push(domeFront, domeBack, cuffGeo);
-  } else if (garment === 'cap' || garment === 'snapback_cap') {
-    const isSnapback = garment === 'snapback_cap';
+  } else if (garment === 'cap') {
     const domeFront = new THREE.SphereGeometry(0.46, 32, 18, -Math.PI * 0.5, Math.PI, 0, Math.PI * 0.52);
     const domeBack = new THREE.SphereGeometry(0.46, 32, 18, Math.PI * 0.5, Math.PI, 0, Math.PI * 0.52);
     frontMesh = new THREE.Mesh(domeFront, frontMat);
     backMesh = new THREE.Mesh(domeBack, backMat);
-    const visorGeo = isSnapback
-      ? new THREE.CylinderGeometry(0.48, 0.48, 0.035, 36, 1, false, -Math.PI * 0.45, Math.PI * 0.9)
-      : new THREE.SphereGeometry(0.48, 40, 20);
-    if (!isSnapback) {
-      visorGeo.scale(1.08, 0.12, 0.68);
-    }
+    const visorGeo = new THREE.SphereGeometry(0.48, 40, 20);
+    visorGeo.scale(1.08, 0.12, 0.68);
     const visor = new THREE.Mesh(visorGeo, trimMat);
-    visor.position.set(0, isSnapback ? -0.02 : -0.055, isSnapback ? 0.24 : 0.31);
-    const topButton = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 8), trimMat);
-    topButton.position.set(0, 0.46, 0);
-    bodyPivot.add(frontMesh, backMesh, visor, topButton);
-    disposables.push(domeFront, domeBack, visorGeo, topButton.geometry);
-  } else if (garment === 'shorts') {
-    const waistGeo = new THREE.CylinderGeometry(0.44, 0.45, 0.18, 36);
-    waistGeo.scale(1.05, 1, 0.62);
-    const waist = new THREE.Mesh(waistGeo, trimMat);
-    waist.position.y = 0.42;
-    const legGeoL = new THREE.CylinderGeometry(0.24, 0.26, 0.64, 28);
-    legGeoL.scale(1, 1, 0.85);
-    const legGeoR = new THREE.CylinderGeometry(0.24, 0.26, 0.64, 28);
-    legGeoR.scale(1, 1, 0.85);
-    frontMesh = new THREE.Mesh(legGeoL, frontMat);
-    frontMesh.position.set(-0.22, 0.04, 0);
-    frontMesh.rotation.z = -0.06;
-    backMesh = new THREE.Mesh(legGeoR, backMat);
-    backMesh.position.set(0.22, 0.04, 0);
-    backMesh.rotation.z = 0.06;
-    bodyPivot.add(waist, frontMesh, backMesh);
-    disposables.push(waistGeo, legGeoL, legGeoR);
+    visor.position.set(0, -0.055, 0.31);
+    bodyPivot.add(frontMesh, backMesh, visor);
+    disposables.push(domeFront, domeBack, visorGeo);
   } else if (garment === 'tote') {
     const boxGeo = roundedPanel(0.95, 1.05, 0.22);
     const frontPlane = new THREE.PlaneGeometry(0.88, 0.96, 12, 12);
@@ -441,17 +293,10 @@ export function buildStudioGarment3D(params: {
     bodyPivot.add(bagBody, frontMesh, backMesh, strap);
     disposables.push(boxGeo, frontPlane, backPlane, strap.geometry);
   } else {
-    const wBoost =
-      garment === 'hoodie' || garment === 'puffer_jacket'
-        ? 1.08
-        : garment === 'jacket' || garment === 'overcoat' || garment === 'sweatshirt' || garment === 'knit_sweater'
-          ? 1.04
-          : 1;
-    const isLongCoat = garment === 'overcoat';
-    const yBottom = isLongCoat ? -1.04 : -0.72;
+    const wBoost = garment === 'hoodie' ? 1.08 : garment === 'jacket' ? 1.04 : 1;
     const rows: LoftRow[] = [
-      { y: yBottom, rx: (isLongCoat ? 0.52 : 0.47) * wBoost, rz: 0.24 * wBoost },
-      { y: isLongCoat ? -0.82 : -0.68, rx: 0.49 * wBoost, rz: 0.245 * wBoost },
+      { y: -0.72, rx: 0.47 * wBoost, rz: 0.235 * wBoost },
+      { y: -0.68, rx: 0.49 * wBoost, rz: 0.245 * wBoost },
       { y: -0.57, rx: 0.485 * wBoost, rz: 0.25 * wBoost },
       { y: -0.34, rx: 0.465 * wBoost, rz: 0.255 * wBoost },
       { y: -0.08, rx: 0.48 * wBoost, rz: 0.265 * wBoost },
@@ -461,8 +306,8 @@ export function buildStudioGarment3D(params: {
       { y: 0.53, rx: 0.365 * wBoost, rz: 0.19 * wBoost },
       { y: 0.63, rx: 0.19 * wBoost, rz: 0.155 * wBoost, frontDip: 0.12, backRise: 0.025 },
     ];
-    const fGeo = createLoftHalf(rows, true, 0.52 * wBoost, yBottom, 0.62);
-    const bGeo = createLoftHalf(rows, false, 0.52 * wBoost, yBottom, 0.62);
+    const fGeo = createLoftHalf(rows, true, 0.52 * wBoost, -0.72, 0.62);
+    const bGeo = createLoftHalf(rows, false, 0.52 * wBoost, -0.72, 0.62);
     frontMesh = new THREE.Mesh(fGeo, frontMat);
     backMesh = new THREE.Mesh(bGeo, backMat);
     bodyPivot.add(frontMesh, backMesh);
@@ -497,121 +342,68 @@ export function buildStudioGarment3D(params: {
     disposables.push(stitchMat, hemSeamFront.geometry, hemSeamBack.geometry);
 
     if (garment === 'hoodie') {
-      const pocketGeo = createCurvedPocketGeometry(0.46, 0.22, 0.045);
-      const pocketMat = new THREE.MeshPhysicalMaterial({
-        color: FABRIC_TRIM_HEX[color],
-        normalMap,
-        normalScale: new THREE.Vector2(0.32, 0.32),
-        roughness: 0.94,
-        sheen: 0.44,
-        side: THREE.DoubleSide,
-      });
+      const pocketGeo = roundedPanel(0.46, 0.22, 0.018);
+      const pocketMat = new THREE.MeshPhysicalMaterial({ color: FABRIC_TRIM_HEX[color], roughness: 0.96, sheen: 0.32 });
       const pocket = new THREE.Mesh(pocketGeo, pocketMat);
-      pocket.position.set(0, -0.37, 0.285);
+      pocket.position.set(0, -0.38, 0.255);
       bodyPivot.add(pocket);
       disposables.push(pocketGeo, pocketMat);
 
-      // Ribbed bottom waistband
-      const ribGeo = new THREE.TorusGeometry(0.38, 0.032, 12, 48);
-      ribGeo.scale(1.36, 0.68, 1);
-      const ribBand = new THREE.Mesh(ribGeo, trimMat);
-      ribBand.rotation.x = Math.PI * 0.5;
-      ribBand.position.set(0, -0.71, -0.01);
-      bodyPivot.add(ribBand);
-      disposables.push(ribGeo);
-
-      // Sculpted volumetric 3D hood draped around the collar
-      const hoodShellGeo = new THREE.SphereGeometry(0.24, 32, 22, 0, Math.PI * 2, 0, Math.PI * 0.72);
-      hoodShellGeo.scale(1.12, 1.05, 1.24);
-      const hoodShell = new THREE.Mesh(hoodShellGeo, trimMat);
-      hoodShell.position.set(0, 0.67, -0.14);
-      hoodShell.rotation.x = -0.58;
-      bodyPivot.add(hoodShell);
-
-      const hoodRim = createSeam([
-        new THREE.Vector3(-0.15, 0.56, 0.11),
-        new THREE.Vector3(-0.20, 0.72, -0.01),
-        new THREE.Vector3(0, 0.87, -0.09),
-        new THREE.Vector3(0.20, 0.72, -0.01),
-        new THREE.Vector3(0.15, 0.56, 0.11),
-      ], 0.034, trimMat);
-      bodyPivot.add(hoodRim);
-
-      // Drawstrings + aglet tips
-      const cordMat = new THREE.MeshStandardMaterial({
-        color: color === 'white' ? '#D6D3CB' : '#E5E7EB',
-        roughness: 0.7,
-      });
-      const leftCord = createSeam([
-        new THREE.Vector3(-0.075, 0.54, 0.195),
-        new THREE.Vector3(-0.085, 0.42, 0.26),
-        new THREE.Vector3(-0.08, 0.30, 0.275),
-      ], 0.007, cordMat);
-      const rightCord = createSeam([
-        new THREE.Vector3(0.075, 0.54, 0.195),
-        new THREE.Vector3(0.085, 0.42, 0.26),
-        new THREE.Vector3(0.08, 0.30, 0.275),
-      ], 0.007, cordMat);
-      bodyPivot.add(leftCord, rightCord);
-      disposables.push(hoodShellGeo, hoodRim.geometry, cordMat, leftCord.geometry, rightCord.geometry);
+      const hoodShape = new THREE.Shape();
+      hoodShape.moveTo(-0.25, -0.07);
+      hoodShape.lineTo(0.25, -0.07);
+      hoodShape.quadraticCurveTo(0.31, 0.1, 0.22, 0.18);
+      hoodShape.quadraticCurveTo(0, 0.32, -0.22, 0.18);
+      hoodShape.quadraticCurveTo(-0.31, 0.1, -0.25, -0.07);
+      const hoodOpening = new THREE.Path();
+      hoodOpening.moveTo(-0.16, -0.055);
+      hoodOpening.quadraticCurveTo(-0.2, 0.08, 0, 0.22);
+      hoodOpening.quadraticCurveTo(0.2, 0.08, 0.16, -0.055);
+      hoodOpening.lineTo(-0.16, -0.055);
+      hoodShape.holes.push(hoodOpening);
+      const hoodGeo = new THREE.ShapeGeometry(hoodShape, 24);
+      const hood = new THREE.Mesh(hoodGeo, trimMat);
+      hood.position.set(0, 0.65, -0.16);
+      bodyPivot.add(hood);
+      const openingShape = new THREE.Shape();
+      openingShape.moveTo(-0.155, -0.045);
+      openingShape.quadraticCurveTo(-0.19, 0.08, 0, 0.225);
+      openingShape.quadraticCurveTo(0.19, 0.08, 0.155, -0.045);
+      openingShape.quadraticCurveTo(0, 0.005, -0.155, -0.045);
+      const openingGeo = new THREE.ShapeGeometry(openingShape, 24);
+      const openingMat = new THREE.MeshStandardMaterial({ color: '#17191C', roughness: 0.98, side: THREE.DoubleSide });
+      const opening = new THREE.Mesh(openingGeo, openingMat);
+      opening.position.set(0, 0.65, -0.145);
+      bodyPivot.add(opening);
+      disposables.push(hoodGeo, openingGeo, openingMat);
     }
 
     if (garment === 'polo' || garment === 'shirt' || garment === 'jacket') {
-      const collarFold = createSeam([
-        new THREE.Vector3(-0.04, 0.52, 0.195),
-        new THREE.Vector3(-0.17, 0.58, 0.12),
-        new THREE.Vector3(-0.12, 0.65, -0.12),
-        new THREE.Vector3(0, 0.68, -0.17),
-        new THREE.Vector3(0.12, 0.65, -0.12),
-        new THREE.Vector3(0.17, 0.58, 0.12),
-        new THREE.Vector3(0.04, 0.52, 0.195),
-      ], 0.028, trimMat);
-      bodyPivot.add(collarFold);
-      disposables.push(collarFold.geometry);
-
       const placketGeo = roundedPanel(0.055, 0.26, 0.014);
       const placket = new THREE.Mesh(placketGeo, trimMat);
-      placket.position.set(0, 0.33, 0.272);
+      placket.position.set(0, 0.33, 0.268);
       bodyPivot.add(placket);
       disposables.push(placketGeo);
       const buttonMat = new THREE.MeshStandardMaterial({ color: color === 'black' ? '#D8D4C8' : '#403B33', roughness: 0.42 });
       for (let index = 0; index < 3; index++) {
         const button = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 8), buttonMat);
-        button.position.set(0, 0.42 - index * 0.075, 0.29);
+        button.position.set(0, 0.42 - index * 0.075, 0.286);
         bodyPivot.add(button);
         disposables.push(button.geometry);
       }
       disposables.push(buttonMat);
     }
 
-    if (garment === 'puffer_jacket') {
-      for (const qY of [-0.45, -0.18, 0.09, 0.34]) {
-        const baffle = new THREE.Mesh(
-          new THREE.TorusGeometry(0.43, 0.045, 10, 42),
-          trimMat,
-        );
-        baffle.scale.set(1.22, 0.62, 1);
-        baffle.rotation.x = Math.PI * 0.5;
-        baffle.position.set(0, qY, 0);
-        bodyPivot.add(baffle);
-        disposables.push(baffle.geometry);
-      }
-    }
-
     if (def.printableZones.left_sleeve && def.printableZones.right_sleeve) {
       const isLong =
         garment === 'hoodie' ||
-        garment === 'sweatshirt' ||
-        garment === 'knit_sweater' ||
         garment === 'longsleeve' ||
         garment === 'shirt' ||
-        garment === 'jacket' ||
-        garment === 'puffer_jacket' ||
-        garment === 'overcoat';
+        garment === 'jacket';
       const lMat = makeMat(textures.left_sleeve, true);
       const rMat = makeMat(textures.right_sleeve, true);
-      leftSleeveMesh = createTailoredSleeveMesh(-1, isLong, lMat, 'left_sleeve', wBoost);
-      rightSleeveMesh = createTailoredSleeveMesh(1, isLong, rMat, 'right_sleeve', wBoost);
+      leftSleeveMesh = createTailoredSleeveMesh(-1, isLong, lMat, 'left_sleeve');
+      rightSleeveMesh = createTailoredSleeveMesh(1, isLong, rMat, 'right_sleeve');
       bodyPivot.add(leftSleeveMesh, rightSleeveMesh);
       disposables.push(lMat, rMat, leftSleeveMesh.geometry, rightSleeveMesh.geometry);
     }

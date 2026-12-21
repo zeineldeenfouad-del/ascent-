@@ -1406,7 +1406,19 @@ order.** Once that works, proceed with the full implementation.
   - Storefront UI/UX (`apps/storefront`): Responsive RTL/LTR header & mobile navigation (`EN`/`AR`/`CKB` with `Plus Jakarta Sans`, `Cormorant Garamond`, `JetBrains Mono`, `Noto Sans Arabic`), `GarmentStage3D`, and initial `/products`, `/customize/[garment]`, `/cart`, `/checkout`, and `/order-confirmation/[orderId]` routes.
   - Medusa Admin (`apps/commerce`): Admin Dashboard accessible at `http://localhost:9000/app` with initial admin user created in Supabase Postgres.
 
+- **Phase 3 (`P3-01`..`P3-15`): Implemented & Unit-Tested (`Testing` — pending live DB run)**
+  - **Database schema, constraints, RLS & backup/restore (`P3-02`, `P3-14`, `P3-15`):** Added `infrastructure/database/002_ascent_phase3_commerce_schema.sql` (migration ledger, `ascent_customer_addresses`, `ascent_inventory_levels`, `ascent_inventory_movements`, `ascent_carts`, `ascent_cart_items`, `ascent_orders`, `ascent_order_items`, `trg_ascent_snapshot_immutable` trigger, partial unique indexes, `updated_at` triggers, and RLS on all Ascent tables), checksum-verified runner in `apps/commerce/src/scripts/apply-ascent-schema.ts`, plus `infrastructure/database/backup-db.sh`, `infrastructure/database/restore-db.sh`, and `docs/operations/backup-and-restore.md`.
+  - **Catalog, variants, categories, collections, regions & seed (`P3-01`, `P3-03`, `P3-04`, `P3-09`, `P3-10`, `P3-11`):** Added `apps/commerce/src/lib/catalog-definition.ts` (9 canonical garments, 78 color/size SKUs, 4 trilingual categories, 3 collections, `IQ`/IQD & `INTL`/USD regions), idempotent Medusa v2 seed `apps/commerce/src/scripts/seed-phase3-commerce.ts`, and `GET /store/ascent/catalog`, `GET /store/ascent/regions`, and `/admin/ascent/inventory`.
+  - **Customer accounts, Iraq addresses, persistent carts, designs & immutable orders (`P3-05`, `P3-06`, `P3-07`, `P3-08`, `P3-12`, `P3-13`):** Added Medusa route auth middleware (`apps/commerce/src/api/middlewares.ts`), 18 Iraqi governorates + phone validation (`apps/commerce/src/lib/iraq-address.ts`), ownership/domain validators (`auth-context.ts`, `commerce-domain.ts`), and full REST endpoints for `/store/ascent/me`, `/store/ascent/addresses`, `/store/ascent/designs`, `/store/ascent/carts` (+ `/items` & `/complete`), and `/store/ascent/orders`.
+  - **Unit tests:** 13/13 passing across `apps/commerce/src/lib/phase3-commerce.test.ts`, `packages/pricing/src/index.test.ts`, and `packages/garment-engine/src/index.test.ts`.
+  - **Env files filed locally (gitignored):** `apps/commerce/.env` and `apps/storefront/.env.local`.
+
 ### Where to Pick Up Next
-1. **Finish Phase 2 external hosting (`P2-12`, `P2-13`):** Connect Vercel preview and a persistent staging host for `@ascent/commerce`.
-2. **Execute Phase 3 (`P3-01`..`P3-15`):** Configure real Medusa products, size/color variants, USD/IQD regions, customer accounts, persistent Medusa carts/orders, and inventory.
+1. **Run live Phase 3 DB verification in your local/staging monorepo shell** (moves `P3-01`..`P3-15` from `Testing` to `Done`):
+   - `pnpm install`
+   - `pnpm --filter @ascent/commerce db:migrate`
+   - `pnpm --filter @ascent/commerce db:ascent-schema`
+   - `pnpm --filter @ascent/commerce db:seed`
+   - Run `infrastructure/database/backup-db.sh` and staging `restore-db.sh --confirm-restore` per `docs/operations/backup-and-restore.md`.
+2. **Finish Phase 2 external hosting (`P2-12`, `P2-13`):** Connect Vercel preview and a persistent staging host for `@ascent/commerce`.
 3. **Continue Phase 4–11:** Wire storefront PLP/PDP/Cart/Checkout (`Phase 4`) and Admin custom sections (`Phase 5`) to live Medusa catalog/cart/order workflows, followed by full Design Studio (`Phase 7`), GLB/UV 3D models (`Phase 8`), MediaPipe AR (`Phase 9`), payment/courier/AI adapters (`Phase 10`), and production dashboard (`Phase 11`).

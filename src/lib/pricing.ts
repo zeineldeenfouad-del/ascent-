@@ -1,6 +1,6 @@
 import {
   GARMENT_CATALOG,
-  LIGHTER_VARIANTS,
+  isJerseyOnlyGarment,
   type CustomizationChargeItem,
   type DesignSide,
   type DesignSizeTier,
@@ -14,7 +14,10 @@ import {
   type OrderCustomizationRecord,
   type PlacedDesign,
   type StudioConfig,
-} from '../types/studio';
+} from '../types/studio.ts';
+import { calculateTechniqueSurchargeUsd, getPrintTechnique, type PrintTechniqueId } from './printTechniques.ts';
+import { defaultPrintZonesForGarment } from './garmentManifest.ts';
+import { normalizedToPhysicalPlacement } from './printCoordinates.ts';
 
 export const DESIGN_TIER_PRICES: Record<DesignSizeTier, number> = {
   small: 2,
@@ -71,21 +74,22 @@ const GARMENT_LABEL_MAP: Record<GarmentType, string> = GARMENT_CATALOG.reduce(
   {} as Record<GarmentType, string>,
 );
 
-export function getGarmentBasePrice(
-  garment: GarmentType,
-  lighterColorHex?: string,
-): number {
-  if (garment === 'lighter' && lighterColorHex) {
-    const match = LIGHTER_VARIANTS.find(
-      (v) => v.hex.toLowerCase() === lighterColorHex.toLowerCase(),
-    );
-    if (match) return match.price;
-  }
+export function getGarmentBasePrice(garment: GarmentType): number {
   return GARMENT_BASE_PRICE_MAP[garment] ?? 10;
+}
+
+export function isKitTextKind(kind: LayerKind): boolean {
+  return (
+    kind === 'custom_name' ||
+    kind === 'jersey_number' ||
+    kind === 'jersey_club_country'
+  );
 }
 
 export function inferLayerKind(layer: Partial<PlacedDesign>): LayerKind {
   if (layer.kind === 'custom_name') return 'custom_name';
+  if (layer.kind === 'jersey_number') return 'jersey_number';
+  if (layer.kind === 'jersey_club_country') return 'jersey_club_country';
   if (layer.kind === 'design') return 'design';
   if (typeof layer.customText === 'string' && layer.customText.trim().length > 0) {
     return 'custom_name';
@@ -95,7 +99,7 @@ export function inferLayerKind(layer: Partial<PlacedDesign>): LayerKind {
 
 export function scaleToSizeTier(scale: number, kind: LayerKind): LayerSizeTier {
   const s = Number.isFinite(scale) ? scale : 0.85;
-  if (kind === 'custom_name') {
+  if (isKitTextKind(kind)) {
     if (s < 0.65) return 'small';
     if (s < 1.05) return 'medium';
     return 'large';
@@ -107,7 +111,7 @@ export function scaleToSizeTier(scale: number, kind: LayerKind): LayerSizeTier {
 }
 
 export function getPresetScaleForTier(tier: LayerSizeTier, kind: LayerKind): number {
-  if (kind === 'custom_name') {
+  if (isKitTextKind(kind)) {
     const nameTier: NameSizeTier = tier === 'xlarge' ? 'large' : tier;
     return NAME_TIER_SCALES[nameTier];
   }
@@ -117,12 +121,12 @@ export function getPresetScaleForTier(tier: LayerSizeTier, kind: LayerKind): num
 export function resolveEffectiveLayerTier(layer: Partial<PlacedDesign>): LayerSizeTier {
   const kind = inferLayerKind(layer);
   const rawTier = layer.sizeTier;
-  if (kind === 'custom_name') {
+  if (isKitTextKind(kind)) {
     if (rawTier === 'small' || rawTier === 'medium' || rawTier === 'large') {
       return rawTier;
     }
     if (rawTier === 'xlarge') return 'large';
-    return scaleToSizeTier(Number(layer.scale ?? 0.86), 'custom_name');
+    return scaleToSizeTier(Number(layer.scale ?? 0.86), kind);
   }
   if (
     rawTier === 'small' ||
@@ -136,7 +140,7 @@ export function resolveEffectiveLayerTier(layer: Partial<PlacedDesign>): LayerSi
 }
 
 export function getLayerPrice(kind: LayerKind, tier: LayerSizeTier): number {
-  if (kind === 'custom_name') {
+  if (isKitTextKind(kind)) {
     const clampedTier: NameSizeTier = tier === 'xlarge' ? 'large' : tier;
     return NAME_TIER_PRICES[clampedTier];
   }
@@ -169,14 +173,14 @@ export function calculateGarmentCustomizationPrice(params: {
   color?: GarmentColor;
   size?: GarmentSize;
   layers?: PlacedDesign[];
-  lighterColorHex?: string;
 }): GarmentPricingBreakdown {
   const garment: GarmentType =
     params.garment && GARMENT_BASE_PRICE_MAP[params.garment] !== undefined
       ? params.garment
       : 'tshirt';
   const garmentLabel = GARMENT_LABEL_MAP[garment] ?? 'T-Shirt';
-  const basePrice = getGarmentBasePrice(garment, params.lighterColorHex);
+  const basePrice = getGarmentBasePrice(garment);
+  const jerseyOnly = isJerseyOnlyGarment(garment);
 
   const rawLayers = Array.isArray(params.layers) ? params.layers : [];
   // Strictly deduplicate by layer ID so a single layer is never charged twice
@@ -199,9 +203,13 @@ export function calculateGarmentCustomizationPrice(params: {
         ? layer.id.trim()
         : `layer_${i}`;
     if (seenIds.has(id)) continue;
-    seenIds.add(id);
 
     const kind = inferLayerKind(layer);
+    if (jerseyOnly && !isKitTextKind(kind)) {
+      continue;
+    }
+    seenIds.add(id);
+
     const sizeTier = resolveEffectiveLayerTier(layer);
     const price = getLayerPrice(kind, sizeTier);
     const scaleNum = Number(layer.scale);
@@ -209,7 +217,7 @@ export function calculateGarmentCustomizationPrice(params: {
       ? Math.round(Math.min(2.0, Math.max(0.2, scaleNum)) * 100) / 100
       : getPresetScaleForTier(sizeTier, kind);
 
-    if (kind === 'custom_name') {
+    if (isKitTextKind(kind)) {
       if (sizeTier === 'small') smallNameCount += 1;
       else if (sizeTier === 'medium') mediumNameCount += 1;
       else largeNameCount += 1;
@@ -221,9 +229,13 @@ export function calculateGarmentCustomizationPrice(params: {
     }
 
     const fallbackLabel =
-      kind === 'custom_name'
-        ? (layer.customText || layer.label || 'Custom Name').trim()
-        : (layer.label || layer.designId || 'Graphic Design').trim();
+      kind === 'jersey_number'
+        ? `#${(layer.customText || layer.label || '10').trim()}`
+        : kind === 'jersey_club_country'
+          ? (layer.customText || layer.label || 'CLUB / COUNTRY').trim()
+          : kind === 'custom_name'
+            ? (layer.customText || layer.label || 'Custom Name').trim()
+            : (layer.label || layer.designId || 'Graphic Design').trim();
 
     lineItems.push({
       id,
@@ -297,9 +309,172 @@ export interface RecomputedOrderItem {
   designsTotal: number;
   namesTotal: number;
   customizationTotal: number;
+  printTechnique?: PrintTechniqueId;
+  printSurchargeUsd?: number;
   unitPrice: number;
   lineSubtotal: number;
   breakdown: GarmentPricingBreakdown;
+}
+
+/**
+ * Deterministic signature so two different designs, print techniques, or sizes of the
+ * same garment variant remain separate cart lines.
+ */
+export function buildCartDesignSignature(config: Partial<StudioConfig>): string {
+  const layersKey = (config.layers ?? [])
+    .map(
+      (l) =>
+        `${l.side}:${l.designId}:${l.kind ?? 'design'}:${Math.round((l.x ?? 0) * 100)}:${Math.round((l.y ?? 0) * 100)}:${Math.round((l.scale ?? 1) * 100)}:${Math.round(l.rotation ?? 0)}:${Math.round((l.opacity ?? 1) * 100)}:${l.customText ?? ''}`,
+    )
+    .sort()
+    .join('|');
+  return [
+    config.garment ?? 'tshirt',
+    config.color ?? 'black',
+    config.fabricToneHex ?? '',
+    config.size ?? 'M',
+    config.printTechnique ?? 'dtg',
+    layersKey,
+  ].join('::');
+}
+
+export interface PromoCodeSpec {
+  code: string;
+  discountRate: number;
+  label: string;
+}
+
+export const PROMO_CODES: Record<string, PromoCodeSpec> = {
+  ASCENT10: { code: 'ASCENT10', discountRate: 0.1, label: '10% Studio Welcome' },
+  NEON15: { code: 'NEON15', discountRate: 0.15, label: '15% Purple Neon Drop' },
+  ATELIER20: { code: 'ATELIER20', discountRate: 0.2, label: '20% Atelier VIP' },
+};
+
+export interface PromoValidationResult {
+  valid: boolean;
+  code: string;
+  discountRate: number;
+  discountAmount: number;
+  label?: string;
+  message?: string;
+}
+
+export function applyPromoDiscount(
+  subtotal: number,
+  rawPromoCode?: string,
+  liveCoupons?: Array<{
+    code: string;
+    discountType?: 'percent' | 'fixed';
+    discountRate: number;
+    fixedAmountUsd?: number;
+    minSubtotalUsd?: number;
+    label: string;
+    active?: boolean;
+    expiresAt?: string;
+    maxUses?: number;
+    usedCount?: number;
+  }>,
+): PromoValidationResult {
+  const normalized = (rawPromoCode ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!normalized) {
+    return {
+      valid: false,
+      code: '',
+      discountRate: 0,
+      discountAmount: 0,
+    };
+  }
+  const liveMatch = liveCoupons?.find((c) => c.code.toUpperCase() === normalized);
+  if (liveMatch) {
+    if (liveMatch.active === false) {
+      return {
+        valid: false,
+        code: liveMatch.code,
+        discountRate: 0,
+        discountAmount: 0,
+        message: `Promo code "${liveMatch.code}" is currently paused.`,
+      };
+    }
+    if (liveMatch.expiresAt) {
+      const endOfDay = Date.parse(`${liveMatch.expiresAt}T23:59:59.999Z`);
+      if (Number.isFinite(endOfDay) && Date.now() > endOfDay) {
+        return {
+          valid: false,
+          code: liveMatch.code,
+          discountRate: 0,
+          discountAmount: 0,
+          message: `Promo code "${liveMatch.code}" expired on ${liveMatch.expiresAt}.`,
+        };
+      }
+    }
+    if (
+      typeof liveMatch.maxUses === 'number' &&
+      liveMatch.maxUses > 0 &&
+      (liveMatch.usedCount ?? 0) >= liveMatch.maxUses
+    ) {
+      return {
+        valid: false,
+        code: liveMatch.code,
+        discountRate: 0,
+        discountAmount: 0,
+        message: `Promo code "${liveMatch.code}" has reached its usage limit.`,
+      };
+    }
+    const minSub = Math.max(0, Number(liveMatch.minSubtotalUsd) || 0);
+    if (subtotal < minSub) {
+      return {
+        valid: false,
+        code: liveMatch.code,
+        discountRate: 0,
+        discountAmount: 0,
+        message: `Minimum order of $${minSub.toFixed(2)} required for "${liveMatch.code}".`,
+      };
+    }
+    if (
+      liveMatch.discountType === 'fixed' &&
+      typeof liveMatch.fixedAmountUsd === 'number' &&
+      liveMatch.fixedAmountUsd > 0
+    ) {
+      const discountAmount = roundMoney(Math.min(subtotal, liveMatch.fixedAmountUsd));
+      return {
+        valid: true,
+        code: liveMatch.code,
+        discountRate: subtotal > 0 ? roundMoney(discountAmount / subtotal) : 0,
+        discountAmount,
+        label: liveMatch.label,
+        message: `${liveMatch.label} applied (-$${discountAmount.toFixed(2)})`,
+      };
+    }
+    const rate = Math.min(0.9, Math.max(0, Number(liveMatch.discountRate) || 0));
+    const discountAmount = roundMoney(subtotal * rate);
+    return {
+      valid: true,
+      code: liveMatch.code,
+      discountRate: rate,
+      discountAmount,
+      label: liveMatch.label,
+      message: `${liveMatch.label} applied (-$${discountAmount.toFixed(2)})`,
+    };
+  }
+  const spec = PROMO_CODES[normalized];
+  if (!spec) {
+    return {
+      valid: false,
+      code: normalized,
+      discountRate: 0,
+      discountAmount: 0,
+      message: `Promo code "${normalized}" is invalid or expired.`,
+    };
+  }
+  const discountAmount = roundMoney(subtotal * spec.discountRate);
+  return {
+    valid: true,
+    code: spec.code,
+    discountRate: spec.discountRate,
+    discountAmount,
+    label: spec.label,
+    message: `${spec.label} applied (-$${discountAmount.toFixed(2)})`,
+  };
 }
 
 export interface RecomputedOrderValidation {
@@ -309,6 +484,10 @@ export interface RecomputedOrderValidation {
   designsTotal: number;
   namesTotal: number;
   customizationTotal: number;
+  subtotalAmount: number;
+  promoCode?: string;
+  discountAmount: number;
+  promoLabel?: string;
   totalAmount: number;
   customizations: OrderCustomizationRecord[];
   pricingBreakdownText: string;
@@ -323,8 +502,23 @@ export function validateAndRecomputeCartOrder(
     color?: GarmentColor;
     size?: GarmentSize;
     layers?: PlacedDesign[];
-    lighterColorHex?: string;
   }>,
+  promoCodeInput?: string,
+  options?: {
+    liveCoupons?: Array<{
+      code: string;
+      discountType?: 'percent' | 'fixed';
+      discountRate: number;
+      fixedAmountUsd?: number;
+      minSubtotalUsd?: number;
+      label: string;
+      active?: boolean;
+      expiresAt?: string;
+      maxUses?: number;
+      usedCount?: number;
+    }>;
+    priceOverrides?: Partial<Record<GarmentType, { price: number }>>;
+  },
 ): RecomputedOrderValidation {
   const items: RecomputedOrderItem[] = [];
   const customizations: OrderCustomizationRecord[] = [];
@@ -349,27 +543,64 @@ export function validateAndRecomputeCartOrder(
       : Array.isArray(raw.layers)
         ? raw.layers
         : [];
-    const lighterColorHex = cfg.lighterColorHex ?? raw.lighterColorHex;
     const qtyRaw = Number(raw.quantity ?? 1);
     const quantity = Number.isFinite(qtyRaw)
       ? Math.min(50, Math.max(1, Math.round(qtyRaw)))
       : 1;
 
-    const breakdown = calculateGarmentCustomizationPrice({
+    const rawBreakdown = calculateGarmentCustomizationPrice({
       garment,
       color,
       size,
       layers,
-      lighterColorHex,
     });
+    const override = options?.priceOverrides?.[garment];
+    const effectiveBase =
+      override && Number.isFinite(override.price) && override.price > 0
+        ? roundMoney(override.price)
+        : rawBreakdown.basePrice;
+    const printTechniqueRaw = cfg.printTechnique;
+    const techniqueId: PrintTechniqueId | undefined = printTechniqueRaw
+      ? getPrintTechnique(printTechniqueRaw).id
+      : undefined;
+    let printSurchargeUsd = 0;
+    if (techniqueId && techniqueId !== 'dtg' && layers.length > 0) {
+      const zones = defaultPrintZonesForGarment(garment);
+      for (const l of layers) {
+        const zone = zones.find((z) => z.side === l.side) ?? zones[0];
+        const phys = normalizedToPhysicalPlacement(
+          zone,
+          {
+            x: Number(l.x) || 0,
+            y: Number(l.y) || 0,
+            scale: Number(l.scale) || 0.85,
+            rotation: Number(l.rotation) || 0,
+          },
+          size,
+        );
+        printSurchargeUsd += calculateTechniqueSurchargeUsd(techniqueId, phys.areaMm2, quantity);
+      }
+      printSurchargeUsd = roundMoney(printSurchargeUsd);
+    }
+
+    const breakdown: GarmentPricingBreakdown =
+      effectiveBase !== rawBreakdown.basePrice || printSurchargeUsd > 0
+        ? {
+            ...rawBreakdown,
+            basePrice: effectiveBase,
+            customizationTotal: roundMoney(rawBreakdown.customizationTotal + printSurchargeUsd),
+            unitPrice: roundMoney(effectiveBase + rawBreakdown.customizationTotal + printSurchargeUsd),
+          }
+        : rawBreakdown;
 
     const lineSubtotal = roundMoney(breakdown.unitPrice * quantity);
     itemsCount += quantity;
     basePriceTotal = roundMoney(basePriceTotal + breakdown.basePrice * quantity);
-    designsTotal = roundMoney(designsTotal + breakdown.designsTotal * quantity);
+    designsTotal = roundMoney(designsTotal + breakdown.designsTotal * quantity + printSurchargeUsd * quantity);
     namesTotal = roundMoney(namesTotal + breakdown.namesTotal * quantity);
 
-    const itemTitle = `${quantity}x ${breakdown.garmentLabel} (${color.toUpperCase()} · ${size})`;
+    const techLabel = techniqueId && techniqueId !== 'dtg' ? ` · ${getPrintTechnique(techniqueId).shortLabel}` : '';
+    const itemTitle = `${quantity}x ${breakdown.garmentLabel} (${color.toUpperCase()} · ${size}${techLabel})`;
     const itemCharges: string[] = [`Base $${breakdown.basePrice.toFixed(2)}`];
 
     for (const c of breakdown.lineItems) {
@@ -387,6 +618,9 @@ export function validateAndRecomputeCartOrder(
         `${c.kind === 'custom_name' ? 'Name' : 'Design'} "${c.label}" [${c.sizeTier.toUpperCase()} · ${c.side}] +$${c.price.toFixed(2)}`,
       );
     }
+    if (printSurchargeUsd > 0 && techniqueId) {
+      itemCharges.push(`Print Technique ${getPrintTechnique(techniqueId).shortLabel} +$${printSurchargeUsd.toFixed(2)}`);
+    }
 
     textLines.push(
       `${itemTitle}: ${itemCharges.join(', ')} = $${lineSubtotal.toFixed(2)}`,
@@ -400,9 +634,11 @@ export function validateAndRecomputeCartOrder(
       size,
       quantity,
       basePrice: breakdown.basePrice,
-      designsTotal: breakdown.designsTotal,
+      designsTotal: roundMoney(breakdown.designsTotal + printSurchargeUsd),
       namesTotal: breakdown.namesTotal,
       customizationTotal: breakdown.customizationTotal,
+      ...(techniqueId ? { printTechnique: techniqueId } : {}),
+      ...(printSurchargeUsd > 0 ? { printSurchargeUsd } : {}),
       unitPrice: breakdown.unitPrice,
       lineSubtotal,
       breakdown,
@@ -410,9 +646,15 @@ export function validateAndRecomputeCartOrder(
   }
 
   const customizationTotal = roundMoney(designsTotal + namesTotal);
-  const totalAmount = roundMoney(basePriceTotal + customizationTotal);
+  const subtotalAmount = roundMoney(basePriceTotal + customizationTotal);
+  const promo = applyPromoDiscount(subtotalAmount, promoCodeInput, options?.liveCoupons);
+  const discountAmount = promo.valid ? promo.discountAmount : 0;
+  const totalAmount = roundMoney(Math.max(0, subtotalAmount - discountAmount));
+
   textLines.push(
-    `Base: $${basePriceTotal.toFixed(2)} | Designs: $${designsTotal.toFixed(2)} | Names: $${namesTotal.toFixed(2)} | Final Total: $${totalAmount.toFixed(2)}`,
+    promo.valid
+      ? `Base: $${basePriceTotal.toFixed(2)} | Designs: $${designsTotal.toFixed(2)} | Names: $${namesTotal.toFixed(2)} | Promo (${promo.code}): -$${discountAmount.toFixed(2)} | Final Total: $${totalAmount.toFixed(2)}`
+      : `Base: $${basePriceTotal.toFixed(2)} | Designs: $${designsTotal.toFixed(2)} | Names: $${namesTotal.toFixed(2)} | Final Total: $${totalAmount.toFixed(2)}`,
   );
 
   return {
@@ -422,6 +664,9 @@ export function validateAndRecomputeCartOrder(
     designsTotal,
     namesTotal,
     customizationTotal,
+    subtotalAmount,
+    ...(promo.valid ? { promoCode: promo.code, promoLabel: promo.label } : {}),
+    discountAmount,
     totalAmount,
     customizations: customizations.slice(0, 30),
     pricingBreakdownText: textLines.join('\n').slice(0, 1400),

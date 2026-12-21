@@ -32,31 +32,19 @@ export function createClothSwayUniforms(): ClothSwayUniforms {
 export function getFabricStiffness(garment: GarmentTypeId): number {
   switch (garment) {
     case 'tshirt':
-    case 'football_jersey':
-    case 'basketball_jersey':
-    case 'tank_top':
       return 0.34;
     case 'polo':
     case 'longsleeve':
-    case 'shorts':
       return 0.38;
     case 'shirt':
       return 0.48;
     case 'hoodie':
-    case 'sweatshirt':
-    case 'knit_sweater':
-    case 'beanie':
       return 0.56;
     case 'jacket':
-    case 'puffer_jacket':
-    case 'overcoat':
       return 0.68;
     case 'cap':
-    case 'snapback_cap':
     case 'tote':
     case 'mug':
-    case 'lighter':
-    case 'glass':
       return 0.92;
   }
 }

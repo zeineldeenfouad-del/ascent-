@@ -1,0 +1,752 @@
+import { useState } from 'react';
+import {
+  ArrowLeft,
+  Box,
+  CheckCircle2,
+  Flag,
+  Heart,
+  RotateCcw,
+  Share2,
+  ShieldCheck,
+  ShoppingBag,
+  Star,
+  Store,
+  Truck,
+  Wand2,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { ClothProductThumbnail } from '../ClothProductThumbnail';
+import { GarmentViewport3D } from '../GarmentViewport3D';
+import { formatMoney, getTranslations } from '../../lib/i18n';
+import { getAverageRating } from '../../lib/marketplace';
+import { moderateOrReportReviewApi, submitReviewApi } from '../../lib/marketplaceApi';
+import type {
+  CurrencyCode,
+  FxRateSnapshot,
+  LocaleCode,
+  MarketplaceProduct,
+  ReviewRecord,
+  WishlistCollection,
+} from '../../types/marketplace';
+import {
+  GARMENT_COLOR_PRESETS,
+  resolveEditionForToneHex,
+  type UserAccount,
+} from '../../types/studio';
+import { MARKETPLACE_MEDIA } from './marketplaceMedia';
+import { ProductCard } from './ProductCard';
+
+interface ProductDetailPageProps {
+  product: MarketplaceProduct;
+  allProducts: MarketplaceProduct[];
+  reviews: ReviewRecord[];
+  currency: CurrencyCode;
+  locale?: LocaleCode;
+  fx?: FxRateSnapshot | null;
+  account: UserAccount | null;
+  wishlistIds: Set<string>;
+  wishlistCollections: WishlistCollection[];
+  onBack: () => void;
+  onAddToCart: (p: MarketplaceProduct, options?: { size?: string; color?: string }) => void;
+  onBuyNow: (p: MarketplaceProduct, options?: { size?: string; color?: string }) => void;
+  onToggleWishlist: (p: MarketplaceProduct, collectionId?: string) => void;
+  onCustomize: (p: MarketplaceProduct) => void;
+  onViewProduct: (p: MarketplaceProduct) => void;
+  onReviewCreated: (r: ReviewRecord) => void;
+  onToast: (msg: string) => void;
+}
+
+export function ProductDetailPage({
+  product,
+  allProducts,
+  reviews,
+  currency,
+  locale = 'en',
+  fx,
+  account,
+  wishlistIds,
+  wishlistCollections,
+  onBack,
+  onAddToCart,
+  onBuyNow,
+  onToggleWishlist,
+  onCustomize,
+  onViewProduct,
+  onReviewCreated,
+  onToast,
+}: ProductDetailPageProps) {
+  const t = getTranslations(locale);
+  const fxOpts = fx ? { usdToIqdRate: fx.effectiveRate, iqdRoundingStep: fx.iqdRoundingStep } : undefined;
+  const [selectedSize, setSelectedSize] = useState<string>(product.sizes[2] ?? product.sizes[0] ?? '');
+  const [selectedColor, setSelectedColor] = useState<string>(product.colors[0] ?? '');
+  const [activeView, setActiveView] = useState<'front' | 'back' | '3d'>('front');
+  const [zoomActive, setZoomActive] = useState(false);
+  const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
+  const [collectionMenu, setCollectionMenu] = useState(false);
+
+  const matchedTonePreset = (() => {
+    const raw = selectedColor.trim().toLowerCase();
+    if (!raw) return undefined;
+    return GARMENT_COLOR_PRESETS.find(
+      (preset) =>
+        raw === preset.id ||
+        raw === preset.label.toLowerCase() ||
+        raw.includes(preset.id) ||
+        raw.includes(preset.label.toLowerCase()),
+    );
+  })();
+  const resolvedToneHex = matchedTonePreset?.hex;
+  const resolvedGarmentColor = resolvedToneHex
+    ? resolveEditionForToneHex(resolvedToneHex, product.garmentColor ?? 'black')
+    : selectedColor.toLowerCase().includes('white')
+      ? 'white'
+      : (product.garmentColor ?? 'black');
+
+  const [revRating, setRevRating] = useState(5);
+  const [revTitle, setRevTitle] = useState('');
+  const [revBody, setRevBody] = useState('');
+  const [revPhoto, setRevPhoto] = useState<string | undefined>(undefined);
+  const [submittingRev, setSubmittingRev] = useState(false);
+
+  const avgRating = getAverageRating(product.stats);
+  const productReviews = reviews.filter(
+    (r) => r.productId === product.id && r.status !== 'removed',
+  );
+  const related = allProducts
+    .filter((p) => p.id !== product.id && p.primaryCategory === product.primaryCategory)
+    .slice(0, 4);
+  const frequentlyBought = allProducts
+    .filter((p) => p.id !== product.id && p.primaryCategory !== product.primaryCategory)
+    .slice(0, 3);
+  const hasDiscount =
+    typeof product.previousPrice === 'number' && product.previousPrice > product.price;
+
+  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || file.size > 900_000) {
+      onToast('Please choose an image under 900 KB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') setRevPhoto(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!revBody.trim()) {
+      onToast('Please write a short review before submitting.');
+      return;
+    }
+    setSubmittingRev(true);
+    try {
+      const created = await submitReviewApi({
+        productId: product.id,
+        rating: revRating,
+        title: revTitle.trim() || `${product.title} Review`,
+        body: revBody.trim(),
+        photoDataUrl: revPhoto,
+        authorName: account?.displayName,
+        authorEmail: account?.email,
+      });
+      onReviewCreated(created);
+      setRevTitle('');
+      setRevBody('');
+      setRevPhoto(undefined);
+      onToast(
+        created.verifiedPurchase
+          ? 'Verified review published! +15 Ascent Rewards earned.'
+          : 'Review published.',
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to submit review.');
+    } finally {
+      setSubmittingRev(false);
+    }
+  };
+
+  const handleShare = async () => {
+    const shareText = `${product.title} — ${formatMoney(product.price, currency, fxOpts)} at Ascent Shop`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: product.title, text: shareText, url: window.location.href });
+      } else {
+        await navigator.clipboard.writeText(`${shareText} · ${window.location.href}`);
+        onToast('Product link copied.');
+      }
+    } catch {
+      // cancelled
+    }
+  };
+
+  return (
+    <div className="space-y-8">
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#2563EB] hover:underline dark:text-[#60A5FA]"
+      >
+        <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
+        <span>{t.backToStore}</span>
+      </button>
+
+      {/* Main Product Grid */}
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Gallery */}
+        <div className="lg:col-span-6 space-y-3">
+          <div
+            className={`relative aspect-[4/4.2] w-full overflow-hidden rounded-3xl border border-[#E2E8F0] dark:border-[#232E66] ${
+              activeView === '3d'
+                ? 'bg-[radial-gradient(ellipse_at_50%_40%,#16214D_0%,#080E27_68%,#040713_100%)]'
+                : 'bg-[#F4F5F7] dark:bg-[#0B1130]'
+            }`}
+            onMouseMove={(e) => {
+              if (!zoomActive || activeView === '3d') return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+              const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+              setZoomOrigin({ x, y });
+            }}
+            onMouseLeave={() => setZoomOrigin({ x: 50, y: 50 })}
+          >
+            {activeView === '3d' && product.garmentType ? (
+              <GarmentViewport3D
+                garment={product.garmentType}
+                color={resolvedGarmentColor}
+                fabricToneHex={resolvedToneHex}
+                model3dUrl={product.model3dUrl}
+                size="M"
+                activeSide="front"
+                layers={[]}
+                selectedLayerId={null}
+                interactionMode="rotate"
+                autoSpin
+                readOnlyPreview
+                showHandles={false}
+                onSelectLayer={() => {}}
+                onDesignMove={() => {}}
+              />
+            ) : (
+              <div
+                className="h-full w-full transition-transform duration-150 ease-out"
+                style={
+                  zoomActive
+                    ? {
+                        transform: 'scale(1.85)',
+                        transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%`,
+                      }
+                    : undefined
+                }
+              >
+                {product.images[0] ? (
+                  <img
+                    src={product.images[0]}
+                    alt={product.title}
+                    className="h-full w-full object-cover"
+                  />
+                ) : product.garmentType ? (
+                  <ClothProductThumbnail
+                    garment={product.garmentType}
+                    color={resolvedGarmentColor}
+                    toneHex={resolvedToneHex}
+                    side={activeView === 'back' ? 'back' : 'front'}
+                    preferStudioWhite
+                    alt={product.title}
+                    className="h-full w-full object-contain p-3"
+                  />
+                ) : (
+                  <img
+                    src={MARKETPLACE_MEDIA.studio}
+                    alt={product.title}
+                    className="h-full w-full object-cover"
+                  />
+                )}
+              </div>
+            )}
+
+            {activeView !== '3d' && (
+              <button
+                type="button"
+                onClick={() => setZoomActive((z) => !z)}
+                aria-label={zoomActive ? 'Exit texture zoom' : 'Inspect fabric texture'}
+                className="absolute right-3 bottom-3 z-10 inline-flex items-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white/95 px-2.5 py-1.5 text-[11.5px] font-semibold text-[#0F172A] shadow-sm transition-colors hover:border-[#2563EB] hover:text-[#2563EB] dark:border-[#334155] dark:bg-[#0B1130]/95 dark:text-white"
+              >
+                {zoomActive ? (
+                  <ZoomOut className="h-3.5 w-3.5" />
+                ) : (
+                  <ZoomIn className="h-3.5 w-3.5" />
+                )}
+                <span>{zoomActive ? 'Reset Zoom' : 'Zoom Texture'}</span>
+              </button>
+            )}
+
+            {product.isSponsored && (
+              <span className="absolute top-3 left-3 rounded-lg bg-[#0B122E]/90 px-2.5 py-1 text-[11px] font-bold text-[#93C5FD] uppercase">
+                Sponsored
+              </span>
+            )}
+          </div>
+
+          {product.garmentType && (
+            <div className="flex gap-2">
+              {(['front', 'back', '3d'] as const).map((view) => (
+                <button
+                  key={view}
+                  type="button"
+                  onClick={() => {
+                    setActiveView(view);
+                    if (view === '3d') setZoomActive(false);
+                  }}
+                  className={`inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border text-[12.5px] font-semibold transition-colors ${
+                    activeView === view
+                      ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB] dark:bg-[#121A44] dark:text-[#60A5FA]'
+                      : 'border-[#E2E8F0] bg-white text-[#334155] hover:border-[#93C5FD] dark:border-[#232E66] dark:bg-[#0B1130] dark:text-[#CBD5E1]'
+                  }`}
+                >
+                  {view === '3d' && <Box className="h-3.5 w-3.5" />}
+                  <span>
+                    {view === 'front'
+                      ? 'Front View'
+                      : view === 'back'
+                        ? 'Back View'
+                        : '3D View'}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {product.videoUrl && (
+            <div className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-black dark:border-[#232E66]">
+              <video controls src={product.videoUrl} className="aspect-video w-full" />
+            </div>
+          )}
+        </div>
+
+        {/* Info & Purchase Panel */}
+        <div className="lg:col-span-6 space-y-5">
+          <div>
+            <div className="flex flex-wrap items-center gap-2 text-[12px] font-semibold text-[#2563EB] dark:text-[#60A5FA]">
+              <span className="uppercase tracking-[0.08em]">{product.brand}</span>
+              <span className="text-[#CBD5E1] dark:text-[#334155]">·</span>
+              <span className="text-[#64748B] dark:text-[#94A3B8]">{product.sku}</span>
+            </div>
+            <h1 className="mt-1.5 text-[28px] font-extrabold leading-tight tracking-tight text-[#0F172A] sm:text-[34px] dark:text-white">
+              {product.title}
+            </h1>
+            <p className="mt-1 text-[14.5px] text-[#475569] dark:text-[#CBD5E1]">
+              {product.subtitle}
+            </p>
+
+            <div className="mt-3 flex flex-wrap items-center gap-3 text-[13px]">
+              {product.stats.reviewCount > 0 ? (
+                <span className="inline-flex items-center gap-1 font-semibold">
+                  <Star className="h-4 w-4 fill-[#2563EB] text-[#2563EB]" />
+                  {avgRating.toFixed(1)} ({product.stats.reviewCount} reviews)
+                </span>
+              ) : (
+                <span className="text-[#64748B] dark:text-[#94A3B8]">No customer reviews yet</span>
+              )}
+              <span className="text-[#CBD5E1] dark:text-[#334155]">·</span>
+              <span className={product.availability === 'in_stock' ? 'font-semibold text-emerald-600 dark:text-emerald-400' : 'font-semibold text-amber-600'}>
+                {product.availability === 'in_stock'
+                  ? t.inStock
+                  : product.availability === 'low_stock'
+                    ? `${t.lowStock} (${product.stockQty})`
+                    : t.outOfStock}
+              </span>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
+            <div className="flex items-baseline gap-3">
+              <span className="font-mono-tabular text-[30px] font-extrabold text-[#0F172A] dark:text-white">
+                {formatMoney(product.price, currency, fxOpts)}
+              </span>
+              {hasDiscount && (
+                <>
+                  <span className="font-mono-tabular text-[16px] text-[#94A3B8] line-through">
+                    {formatMoney(product.previousPrice!, currency, fxOpts)}
+                  </span>
+                  <span className="text-[12.5px] font-bold text-[#2563EB] dark:text-[#60A5FA]">
+                    Save {formatMoney(product.previousPrice! - product.price, currency, fxOpts)}
+                  </span>
+                </>
+              )}
+            </div>
+
+            {/* Color selector */}
+            {product.colors.length > 0 && (
+              <div className="mt-4">
+                <div className="text-[12px] font-semibold text-[#475569] dark:text-[#A7B0D6]">
+                  Color: <span className="text-[#0F172A] dark:text-white">{selectedColor}</span>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {product.colors.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setSelectedColor(c)}
+                      className={`h-9 rounded-lg border px-3 text-[12px] font-semibold transition-colors ${
+                        selectedColor === c
+                          ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB] dark:bg-[#121A44] dark:text-[#60A5FA]'
+                          : 'border-[#E2E8F0] bg-[#F8FAFC] dark:border-[#232E66] dark:bg-[#060A1F]'
+                      }`}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Size selector */}
+            {product.sizes.length > 0 && (
+              <div className="mt-4">
+                <div className="text-[12px] font-semibold text-[#475569] dark:text-[#A7B0D6]">
+                  Size: <span className="text-[#0F172A] dark:text-white">{selectedSize}</span>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {product.sizes.map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => setSelectedSize(sz)}
+                      className={`h-10 min-w-[48px] rounded-lg border px-3 text-[13px] font-bold transition-colors ${
+                        selectedSize === sz
+                          ? 'border-[#2563EB] bg-[#2563EB] text-white'
+                          : 'border-[#E2E8F0] bg-[#F8FAFC] hover:border-[#2563EB] dark:border-[#232E66] dark:bg-[#060A1F]'
+                      }`}
+                    >
+                      {sz}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* CTAs — LARGE electric-blue CUSTOMIZE button near top, compact secondary Add to Cart */}
+            <div className="mt-5 space-y-2.5">
+              {product.isCustomizable && (
+                <button
+                  type="button"
+                  onClick={() => onCustomize(product)}
+                  className="flex h-14 w-full items-center justify-center gap-2.5 rounded-2xl bg-[#2563EB] px-5 text-[16px] font-extrabold tracking-wide text-white shadow-lg shadow-[#2563EB]/30 transition hover:bg-[#1D4ED8] active:scale-[0.99]"
+                >
+                  <Wand2 className="h-5 w-5" />
+                  <span>
+                    {product.isJerseyKitOnly
+                      ? t.customizeJersey
+                      : t.customize3D}
+                  </span>
+                </button>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                {(() => {
+                  const isOutOfStock =
+                    product.availability === 'out_of_stock' || product.stockQty === 0;
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isOutOfStock}
+                        onClick={() =>
+                          onAddToCart(product, { size: selectedSize, color: selectedColor })
+                        }
+                        className={`flex items-center justify-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white px-3.5 text-[12.5px] font-semibold text-[#0F172A] transition-colors hover:border-[#2563EB] hover:text-[#2563EB] disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#232E66] dark:bg-[#060A1F] dark:text-[#E2E8F0] dark:hover:border-[#60A5FA] ${
+                          product.isCustomizable
+                            ? 'h-9'
+                            : 'h-12 flex-1 bg-[#2563EB] text-white border-[#2563EB] hover:bg-[#1D4ED8] hover:text-white'
+                        }`}
+                      >
+                        <ShoppingBag className={product.isCustomizable ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
+                        <span>{isOutOfStock ? 'Out of Stock' : t.addToCart}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isOutOfStock}
+                        onClick={() =>
+                          onBuyNow(product, { size: selectedSize, color: selectedColor })
+                        }
+                        className={`flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#0B122E] px-4 font-bold text-white transition-colors hover:bg-[#1E2952] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-[#0B122E] dark:hover:bg-[#E2E8F0] ${
+                          product.isCustomizable ? 'h-9 text-[12.5px]' : 'h-12 text-[14px]'
+                        }`}
+                      >
+                        <span>{isOutOfStock ? 'Out of Stock' : t.buyNow}</span>
+                      </button>
+                    </>
+                  );
+                })()}
+              </div>
+            </div>
+
+            <div className="mt-3 flex items-center gap-2">
+              <div className="relative flex-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    wishlistCollections.length > 0
+                      ? setCollectionMenu((v) => !v)
+                      : onToggleWishlist(product)
+                  }
+                  className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[#E2E8F0] text-[12.5px] font-semibold hover:border-[#7C3AED] dark:border-[#232E66]"
+                >
+                  <Heart
+                    className={`h-4 w-4 ${wishlistIds.has(product.id) ? 'fill-[#7C3AED] text-[#7C3AED]' : ''}`}
+                  />
+                  <span>{wishlistIds.has(product.id) ? t.wishlistSaved : t.wishlistAdd}</span>
+                </button>
+                {collectionMenu && wishlistCollections.length > 0 && (
+                  <div className="absolute left-0 right-0 top-11 z-20 rounded-xl border border-[#E2E8F0] bg-white p-2 shadow-xl dark:border-[#232E66] dark:bg-[#0B1130]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onToggleWishlist(product);
+                        setCollectionMenu(false);
+                      }}
+                      className="block w-full rounded-lg px-3 py-2 text-left text-[12.5px] hover:bg-[#F1F5F9] dark:hover:bg-[#121A44]"
+                    >
+                      Quick Favorites
+                    </button>
+                    {wishlistCollections.map((col) => (
+                      <button
+                        key={col.id}
+                        type="button"
+                        onClick={() => {
+                          onToggleWishlist(product, col.id);
+                          setCollectionMenu(false);
+                        }}
+                        className="block w-full rounded-lg px-3 py-2 text-left text-[12.5px] hover:bg-[#F1F5F9] dark:hover:bg-[#121A44]"
+                      >
+                        {col.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleShare}
+                className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[#E2E8F0] px-4 text-[12.5px] font-semibold hover:border-[#2563EB] dark:border-[#232E66]"
+              >
+                <Share2 className="h-4 w-4" />
+                <span>{t.share}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Fulfillment & Official Store */}
+          <div className="grid gap-2.5 sm:grid-cols-3 text-[12px]">
+            <div className="rounded-xl border border-[#E2E8F0] bg-white p-3 dark:border-[#232E66] dark:bg-[#0B1130]">
+              <Truck className="h-4 w-4 text-[#2563EB]" />
+              <div className="mt-1 font-semibold">Estimated Delivery</div>
+              <div className="text-[#64748B] dark:text-[#94A3B8]">{product.deliveryEstimateDays}</div>
+            </div>
+            <div className="rounded-xl border border-[#E2E8F0] bg-white p-3 dark:border-[#232E66] dark:bg-[#0B1130]">
+              <RotateCcw className="h-4 w-4 text-[#7C3AED]" />
+              <div className="mt-1 font-semibold">Returns</div>
+              <div className="line-clamp-2 text-[#64748B] dark:text-[#94A3B8]">{product.returnPolicy}</div>
+            </div>
+            <div className="rounded-xl border border-[#E2E8F0] bg-white p-3 dark:border-[#232E66] dark:bg-[#0B1130]">
+              <Store className="h-4 w-4 text-[#2563EB]" />
+              <div className="mt-1 font-semibold flex items-center gap-1">
+                <span>{product.sellerName}</span>
+                {product.sellerVerified && <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />}
+              </div>
+              <div className="text-[#64748B] dark:text-[#94A3B8]">{t.officialStoreOnly}</div>
+            </div>
+          </div>
+
+          {/* Description & Specs */}
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
+            <h2 className="text-[16px] font-bold">Description &amp; Specifications</h2>
+            <p className="mt-2 text-[13.5px] leading-relaxed text-[#475569] dark:text-[#CBD5E1]">
+              {product.description}
+            </p>
+            <dl className="mt-4 divide-y divide-[#F1F5F9] text-[13px] dark:divide-[#1E2952]">
+              <div className="grid grid-cols-3 gap-2 py-2">
+                <dt className="font-semibold text-[#64748B] dark:text-[#94A3B8]">Materials</dt>
+                <dd className="col-span-2">{product.materials}</dd>
+              </div>
+              {Object.entries(product.specs).map(([k, v]) => (
+                <div key={k} className="grid grid-cols-3 gap-2 py-2">
+                  <dt className="font-semibold text-[#64748B] dark:text-[#94A3B8]">{k}</dt>
+                  <dd className="col-span-2">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </div>
+      </div>
+
+      {/* Reviews Section */}
+      <section className="grid gap-6 lg:grid-cols-12">
+        <div className="lg:col-span-5 rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
+          <h2 className="text-[17px] font-bold">Write a Review</h2>
+          <p className="mt-1 text-[12px] text-[#64748B] dark:text-[#94A3B8]">
+            Verified purchases automatically receive a badge and +15 Ascent Rewards points.
+          </p>
+          <form onSubmit={handleSubmitReview} className="mt-4 space-y-3">
+            <div>
+              <label className="text-[12px] font-semibold">Rating</label>
+              <div className="mt-1 flex gap-1">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setRevRating(n)}
+                    aria-label={`Rate ${n} stars`}
+                    className="p-1"
+                  >
+                    <Star
+                      className={`h-6 w-6 ${n <= revRating ? 'fill-[#2563EB] text-[#2563EB]' : 'text-[#CBD5E1]'}`}
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
+            <input
+              type="text"
+              value={revTitle}
+              onChange={(e) => setRevTitle(e.target.value)}
+              placeholder="Review headline"
+              className="h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
+            />
+            <textarea
+              rows={3}
+              value={revBody}
+              onChange={(e) => setRevBody(e.target.value)}
+              placeholder="Share honest feedback on fit, quality, or delivery..."
+              className="w-full rounded-xl border border-[#CBD5E1] bg-white p-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
+            />
+            <div>
+              <label className="text-[12px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                Optional Photo (under 900 KB)
+              </label>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handlePhotoUpload}
+                className="mt-1 block w-full text-[12px]"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={submittingRev}
+              className="h-10 w-full rounded-xl bg-[#2563EB] text-[13px] font-bold text-white hover:bg-[#1D4ED8] disabled:opacity-60"
+            >
+              {submittingRev ? 'Publishing...' : 'Publish Review'}
+            </button>
+          </form>
+        </div>
+
+        <div className="lg:col-span-7 space-y-3">
+          <h2 className="text-[17px] font-bold">
+            Customer Reviews ({productReviews.length})
+          </h2>
+          {productReviews.length === 0 ? (
+            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-8 text-center text-[13px] text-[#64748B] dark:border-[#232E66] dark:bg-[#0B1130] dark:text-[#94A3B8]">
+              No reviews yet. Be the first shopper to review {product.title}.
+            </div>
+          ) : (
+            productReviews.map((rev) => (
+              <article
+                key={rev.id}
+                className="rounded-2xl border border-[#E2E8F0] bg-white p-4 dark:border-[#232E66] dark:bg-[#0B1130]"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <div className="flex gap-0.5 text-[#2563EB]">
+                        {Array.from({ length: 5 }).map((_, i) => (
+                          <Star key={i} className={`h-3.5 w-3.5 ${i < rev.rating ? 'fill-current' : 'opacity-25'}`} />
+                        ))}
+                      </div>
+                      {rev.verifiedPurchase && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Verified Purchase
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="mt-1 text-[14px] font-bold">{rev.title}</h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await moderateOrReportReviewApi(rev.id, 'report');
+                      onToast('Review reported for moderation.');
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] text-[#64748B] hover:text-red-500"
+                  >
+                    <Flag className="h-3 w-3" />
+                    Report
+                  </button>
+                </div>
+                <p className="mt-1.5 text-[13px] text-[#475569] dark:text-[#CBD5E1]">{rev.body}</p>
+                {rev.photoDataUrl && (
+                  <img
+                    src={rev.photoDataUrl}
+                    alt="Customer review photo"
+                    className="mt-2.5 h-24 w-24 rounded-xl object-cover border border-[#E2E8F0]"
+                  />
+                )}
+                <div className="mt-2 text-[11.5px] text-[#64748B] dark:text-[#94A3B8]">
+                  {rev.authorName} · {new Date(rev.createdAt).toLocaleDateString()}
+                </div>
+              </article>
+            ))
+          )}
+        </div>
+      </section>
+
+      {/* Frequently Bought Together */}
+      {frequentlyBought.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-[18px] font-bold">Frequently Paired With</h2>
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
+            {frequentlyBought.map((p) => (
+              <ProductCard
+                key={p.id}
+                product={p}
+                currency={currency}
+                fx={fx}
+                isWishlisted={wishlistIds.has(p.id)}
+                onView={onViewProduct}
+                onAddToCart={(prod) => onAddToCart(prod)}
+                onToggleWishlist={(prod) => onToggleWishlist(prod)}
+                onCustomize={onCustomize}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Related Products */}
+      {related.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-[18px] font-bold">Related Products</h2>
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+            {related.map((p) => (
+              <ProductCard
+                key={p.id}
+                product={p}
+                currency={currency}
+                fx={fx}
+                isWishlisted={wishlistIds.has(p.id)}
+                onView={onViewProduct}
+                onAddToCart={(prod) => onAddToCart(prod)}
+                onToggleWishlist={(prod) => onToggleWishlist(prod)}
+                onCustomize={onCustomize}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

@@ -6,7 +6,6 @@ import {
   Layers,
   Plus,
   Search,
-  ShieldCheck,
   Sparkles,
   Trash2,
   Type,
@@ -99,8 +98,6 @@ interface StudioDesignPickerProps {
   onChangeUploadBgTolerance: (tol: number) => void;
   onApplyNamePrintOnly: () => void;
   onApplyGalleryUpload: () => void;
-  onLockPendingUploadAsRealGarment: () => void;
-  lockingRealGarment?: boolean;
   onToggleActiveRemoveBg: () => void;
 }
 
@@ -145,16 +142,16 @@ const DesignCardGrid = memo(function DesignCardGrid({
               expandDesigns ? 'w-full' : 'w-[84px] sm:w-[92px]'
             } ${
               isSelected
-                ? 'border-[#D4AF37] ring-1 ring-[#D4AF37]/40 bg-[#0B0C10]'
-                : 'border-[#252834] bg-[#0B0C10] hover:border-[#6C7388]'
+                ? 'border-[#A855F7] ring-1 ring-[#A855F7]/50 bg-[#060A1F]'
+                : 'border-[#232E66] bg-[#060A1F] hover:border-[#A855F7]'
             }`}
           >
             <div className="flex items-center justify-between px-0.5 pb-1">
-              <span className="font-mono-tabular text-xs font-bold leading-none text-[#D4AF37]">
+              <span className="font-mono-tabular text-xs font-bold leading-none text-[#C084FC]">
                 {tagLabel}
               </span>
               {design.collection && (
-                <span className="text-[9px] uppercase tracking-wider text-[#7C8296]">
+                <span className="text-[9px] uppercase tracking-wider text-[#A7B0D6]">
                   {design.collection === 'drop'
                     ? 'Drop'
                     : design.collection === 'street51'
@@ -175,7 +172,7 @@ const DesignCardGrid = memo(function DesignCardGrid({
             </div>
             <div
               className={`aspect-square w-full rounded-lg overflow-hidden ${
-                clothColor === 'black' ? 'bg-[#16181F]' : 'bg-[#F4F4F0]'
+                clothColor === 'black' ? 'bg-[#121A44]' : 'bg-[#F3F1FF]'
               }`}
             >
               <img
@@ -186,7 +183,7 @@ const DesignCardGrid = memo(function DesignCardGrid({
                 className="w-full h-full object-contain p-1"
               />
             </div>
-            <p className="mt-1 text-[10px] font-medium text-[#F5F5F0] truncate">
+            <p className="mt-1 text-[10px] font-medium text-[#F3F1FF] truncate">
               {design.name}
             </p>
           </button>
@@ -238,8 +235,6 @@ export function StudioDesignPicker({
   onChangeUploadBgTolerance,
   onApplyNamePrintOnly,
   onApplyGalleryUpload,
-  onLockPendingUploadAsRealGarment,
-  lockingRealGarment,
   onToggleActiveRemoveBg,
 }: StudioDesignPickerProps) {
   const zoneName = formatSideLabel(activeSide, garment);
@@ -254,15 +249,15 @@ export function StudioDesignPicker({
         className="hidden"
       />
 
-      {/* Zone Layers Strip: select any placed layer or tap + Stack Layer to add multiple prints/photos */}
-      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#222532]">
+      {/* Zone Layers Strip */}
+      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#232E66]">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          <span className="text-[11px] font-semibold text-[#8F93A2] inline-flex items-center gap-1 shrink-0">
-            <Layers className="w-3.5 h-3.5 text-[#D4AF37]" />
+          <span className="text-[11px] font-semibold text-[#A7B0D6] inline-flex items-center gap-1 shrink-0">
+            <Layers className="w-3.5 h-3.5 text-[#C084FC]" />
             {zoneName}:
           </span>
           {sideLayers.length === 0 ? (
-            <span className="text-[11px] text-[#7C8296]">No layers yet</span>
+            <span className="text-[11px] text-[#8D98C8]">No layers yet</span>
           ) : (
             sideLayers.map((layer, idx) => {
               const meta = GRAPHIC_DESIGNS.find((d) => d.id === layer.designId);
@@ -293,8 +288,8 @@ export function StudioDesignPicker({
                   key={layer.id}
                   className={`inline-flex items-center rounded-lg border shrink-0 ${
                     isSelected
-                      ? 'bg-[#1D2433] border-[#D4AF37] text-[#F5F5F0]'
-                      : 'bg-[#0B0C10] border-[#272B38] text-[#A3A7B5]'
+                      ? 'bg-[#192358] border-[#A855F7] text-[#F3F1FF]'
+                      : 'bg-[#060A1F] border-[#232E66] text-[#A7B0D6]'
                   }`}
                 >
                   <button
@@ -306,7 +301,7 @@ export function StudioDesignPicker({
                     className="px-2 min-h-[30px] text-[11px] font-mono-tabular font-semibold cursor-pointer inline-flex items-center gap-1"
                   >
                     <span>{shortTag}</span>
-                    <span className="text-[10px] text-[#D4AF37]">
+                    <span className="text-[10px] text-[#C084FC]">
                       {tierCode} ${layerPrice}
                     </span>
                   </button>
@@ -314,7 +309,7 @@ export function StudioDesignPicker({
                     type="button"
                     onClick={() => onDeleteLayer(layer.id)}
                     aria-label={`Delete layer ${shortTag}`}
-                    className="px-1.5 min-h-[30px] text-red-400 hover:text-red-300 border-l border-[#272B38] cursor-pointer flex items-center"
+                    className="px-1.5 min-h-[30px] text-red-400 hover:text-red-300 border-l border-[#232E66] cursor-pointer flex items-center"
                   >
                     <Trash2 className="w-3 h-3" />
                   </button>
@@ -330,8 +325,8 @@ export function StudioDesignPicker({
           title="Add extra graphics or uploaded photos without replacing the current layer"
           className={`px-2.5 min-h-[30px] text-[11px] font-semibold rounded-lg border inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
             stackMode === 'add'
-              ? 'bg-[#D4AF37] text-[#090A0E] border-[#D4AF37]'
-              : 'bg-[#0B0C10] text-[#D4AF37] border-[#D4AF37]/50 hover:border-[#D4AF37]'
+              ? 'bg-[#9333EA] text-white border-[#C084FC]'
+              : 'bg-[#060A1F] text-[#C084FC] border-[#A855F7]/50 hover:border-[#A855F7]'
           }`}
         >
           <Plus className="w-3 h-3" />
@@ -342,29 +337,23 @@ export function StudioDesignPicker({
       {/* Filter & Actions Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 flex-1 min-w-[200px]">
-          {(['black', 'white'] as GarmentColor[]).map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={() => onSelectColor(c)}
-              className={`px-2.5 min-h-[34px] text-xs font-semibold rounded-lg border inline-flex items-center gap-1.5 capitalize shrink-0 cursor-pointer ${
-                color === c
-                  ? 'border-[#D4AF37] bg-[#0B0C10] text-[#F5F4EE]'
-                  : 'border-[#272B38] text-[#8F93A2] hover:text-[#F5F5F0]'
+          <button
+            type="button"
+            onClick={() => onSelectColor(color === 'black' ? 'white' : 'black')}
+            title="Switch print ink contrast between light and dark"
+            className="px-2.5 min-h-[34px] text-xs font-semibold rounded-lg border border-[#232E66] bg-[#060A1F] text-[#E2DDFF] hover:border-[#A855F7] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+          >
+            <span
+              className={`w-2.5 h-2.5 rounded-full border ${
+                color === 'black'
+                  ? 'bg-[#F3F1FF] border-[#A855F7]'
+                  : 'bg-[#060A1F] border-[#C4B5FD]'
               }`}
-            >
-              <span
-                className={`w-2.5 h-2.5 rounded-full border ${
-                  c === 'black'
-                    ? 'bg-[#090A0D] border-[#52545C]'
-                    : 'bg-[#F5F5F0] border-[#D4D4CC]'
-                }`}
-              />
-              {c}
-            </button>
-          ))}
+            />
+            <span>{color === 'black' ? 'Light Ink' : 'Dark Ink'}</span>
+          </button>
 
-          <span className="text-[#3C404E]" aria-hidden="true">|</span>
+          <span className="text-[#232E66]" aria-hidden="true">|</span>
 
           {COLLECTION_DEFS.map((col) => (
             <button
@@ -373,15 +362,15 @@ export function StudioDesignPicker({
               onClick={() => onSetCollectionFilter(col.id)}
               className={`px-2 min-h-[34px] text-[11px] font-semibold rounded-lg shrink-0 cursor-pointer transition-colors ${
                 collectionFilter === col.id
-                  ? 'bg-[#D4AF37] text-[#0B0C10]'
-                  : 'text-[#C9CDD8] hover:text-[#F5F5F0] hover:bg-[#1C202B]'
+                  ? 'bg-[#C084FC] text-[#060A1F]'
+                  : 'text-[#A7B0D6] hover:text-[#F3F1FF] hover:bg-[#121A44]'
               }`}
             >
               {col.id === 'all' ? `All (${colorEditionCount})` : col.label}
             </button>
           ))}
 
-          <span className="text-[#3C404E]" aria-hidden="true">|</span>
+          <span className="text-[#232E66]" aria-hidden="true">|</span>
 
           {CATEGORY_DEFS.map((cat) => (
             <button
@@ -390,8 +379,8 @@ export function StudioDesignPicker({
               onClick={() => onSetCategory(cat.id)}
               className={`px-2 min-h-[34px] text-[11px] font-medium rounded-lg shrink-0 cursor-pointer transition-colors ${
                 category === cat.id
-                  ? 'bg-[#2563EB] text-white'
-                  : 'text-[#8F93A2] hover:text-[#F5F5F0] hover:bg-[#1C202B]'
+                  ? 'bg-[#9333EA] text-white'
+                  : 'text-[#A7B0D6] hover:text-[#F3F1FF] hover:bg-[#121A44]'
               }`}
             >
               {cat.label}
@@ -401,13 +390,13 @@ export function StudioDesignPicker({
 
         <div className="flex items-center gap-1.5 shrink-0">
           <div className="relative w-28 sm:w-36">
-            <Search className="w-3 h-3 text-[#8F93A2] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3 h-3 text-[#A7B0D6] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => onSetSearchQuery(e.target.value)}
               placeholder="# or name"
-              className="w-full min-h-[34px] pl-7 pr-2 text-[11px] bg-[#0B0C10] text-[#F5F5F0] border border-[#272B38] rounded-lg focus:outline-none focus:border-[#D4AF37]"
+              className="w-full min-h-[34px] pl-7 pr-2 text-[11px] bg-[#060A1F] text-[#F3F1FF] border border-[#232E66] rounded-lg focus:outline-none focus:border-[#A855F7]"
             />
           </div>
 
@@ -419,7 +408,7 @@ export function StudioDesignPicker({
               className={`px-2 min-h-[34px] text-[11px] font-semibold rounded-lg border shrink-0 inline-flex items-center gap-1 cursor-pointer transition-colors ${
                 selectedLayer.removeBg !== false
                   ? 'bg-emerald-600 text-white border-emerald-500'
-                  : 'text-[#C9CDD8] bg-[#0E1016] border-[#272B38] hover:border-[#D4AF37]'
+                  : 'text-[#F3F1FF] bg-[#060A1F] border-[#232E66] hover:border-[#A855F7]'
               }`}
             >
               <Eraser className="w-3.5 h-3.5" />
@@ -433,8 +422,8 @@ export function StudioDesignPicker({
             onClick={onToggleUploadPanel}
             className={`px-2.5 min-h-[34px] text-[11px] font-semibold rounded-lg border shrink-0 inline-flex items-center gap-1 cursor-pointer ${
               uploadPanelOpen
-                ? 'bg-[#2563EB] text-white border-[#2563EB]'
-                : 'text-[#F5F5F0] bg-[#0E1016] border-[#D4AF37]/60 hover:border-[#D4AF37]'
+                ? 'bg-[#9333EA] text-white border-[#C084FC]'
+                : 'text-[#F3F1FF] bg-[#060A1F] border-[#A855F7]/60 hover:border-[#A855F7]'
             }`}
           >
             <ImagePlus className="w-3.5 h-3.5" />
@@ -443,14 +432,14 @@ export function StudioDesignPicker({
           <button
             type="button"
             onClick={onOpenCatalog}
-            className="px-2.5 min-h-[34px] text-[11px] font-semibold text-[#F5F5F0] bg-[#0E1016] border border-[#272B38] hover:border-[#D4AF37] rounded-lg shrink-0 cursor-pointer"
+            className="px-2.5 min-h-[34px] text-[11px] font-semibold text-[#F3F1FF] bg-[#060A1F] border border-[#232E66] hover:border-[#A855F7] rounded-lg shrink-0 cursor-pointer"
           >
             173 Vault
           </button>
           <button
             type="button"
             onClick={onToggleExpand}
-            className="px-2 min-h-[34px] text-[11px] font-semibold text-[#D4AF37] bg-[#0E1016] border border-[#272B38] rounded-lg shrink-0 inline-flex items-center gap-1 cursor-pointer"
+            className="px-2 min-h-[34px] text-[11px] font-semibold text-[#C084FC] bg-[#060A1F] border border-[#232E66] rounded-lg shrink-0 inline-flex items-center gap-1 cursor-pointer"
           >
             <Grid2X2 className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{expandDesigns ? 'Strip' : 'Grid'}</span>
@@ -460,16 +449,16 @@ export function StudioDesignPicker({
 
       {/* User Gallery Upload, Custom Name & Live Background Removal Composer */}
       {uploadPanelOpen && (
-        <div className="p-3 rounded-xl bg-[#0B0C10] border border-[#2C3140] space-y-2.5">
+        <div className="p-3 rounded-xl bg-[#060A1F] border border-[#232E66] space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-[#F5F5F0]">
+            <span className="text-xs font-semibold text-[#F3F1FF]">
               Upload Photo or Custom Name · Automatic Background Cutout
             </span>
             <button
               type="button"
               onClick={() => uploadInputRef.current?.click()}
               disabled={uploadBusy}
-              className="px-3 min-h-[36px] text-xs font-semibold bg-[#1A1D28] text-[#D4AF37] border border-[#D4AF37]/50 hover:border-[#D4AF37] rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-3 min-h-[36px] text-xs font-semibold bg-[#121A44] text-[#C084FC] border border-[#A855F7]/50 hover:border-[#A855F7] rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
             >
               <ImagePlus className="w-3.5 h-3.5" />
               {pendingUploadPreview ? 'Change Photo' : 'Choose From Gallery'}
@@ -478,7 +467,7 @@ export function StudioDesignPicker({
 
           <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
             {pendingUploadPreview && (
-              <div className="w-20 h-20 rounded-xl border border-[#2C3140] shrink-0 p-1.5 flex items-center justify-center checkerboard-alpha">
+              <div className="w-20 h-20 rounded-xl border border-[#232E66] shrink-0 p-1.5 flex items-center justify-center checkerboard-alpha">
                 <img
                   src={pendingUploadPreview}
                   alt="Uploaded custom graphic preview"
@@ -494,7 +483,7 @@ export function StudioDesignPicker({
                 value={customDesignName}
                 onChange={(e) => onChangeCustomName(e.target.value)}
                 placeholder="Enter your custom design name (e.g. Hussam, Custom Drop)..."
-                className="w-full px-3 py-2 text-base sm:text-xs bg-[#14161D] text-[#F5F5F0] border border-[#2C303D] rounded-lg focus:outline-none focus:border-[#D4AF37]"
+                className="w-full px-3 py-2 text-base sm:text-xs bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] rounded-lg focus:outline-none focus:border-[#A855F7]"
               />
 
               {pendingUploadPreview && (
@@ -505,7 +494,7 @@ export function StudioDesignPicker({
                     className={`px-2.5 min-h-[32px] text-[11px] font-semibold rounded-lg border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                       removeUploadBg
                         ? 'bg-emerald-600 text-white border-emerald-500'
-                        : 'bg-[#14161D] text-[#C9CDD8] border-[#2C303D] hover:border-[#D4AF37]'
+                        : 'bg-[#0B1130] text-[#F3F1FF] border-[#232E66] hover:border-[#A855F7]'
                     }`}
                   >
                     <Eraser className="w-3 h-3" />
@@ -514,7 +503,7 @@ export function StudioDesignPicker({
 
                   {removeUploadBg && (
                     <>
-                      <div className="flex items-center p-0.5 bg-[#14161D] border border-[#272B38] rounded-lg">
+                      <div className="flex items-center p-0.5 bg-[#0B1130] border border-[#232E66] rounded-lg">
                         {(
                           [
                             { id: 'edge', label: 'Smart Edge' },
@@ -528,8 +517,8 @@ export function StudioDesignPicker({
                             onClick={() => onChangeUploadBgMode(m.id)}
                             className={`px-2 min-h-[26px] text-[10px] font-semibold rounded cursor-pointer ${
                               uploadBgMode === m.id
-                                ? 'bg-[#2563EB] text-white'
-                                : 'text-[#8F93A2] hover:text-[#F5F5F0]'
+                                ? 'bg-[#9333EA] text-white'
+                                : 'text-[#A7B0D6] hover:text-[#F3F1FF]'
                             }`}
                           >
                             {m.label}
@@ -537,7 +526,7 @@ export function StudioDesignPicker({
                         ))}
                       </div>
 
-                      <label className="flex items-center gap-1.5 text-[11px] text-[#A3A7B5]">
+                      <label className="flex items-center gap-1.5 text-[11px] text-[#A7B0D6]">
                         <span>Trim</span>
                         <input
                           type="range"
@@ -557,7 +546,7 @@ export function StudioDesignPicker({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 {!pendingUploadPreview && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-[#8F93A2]">Name Size:</span>
+                    <span className="text-[11px] text-[#A7B0D6]">Name Size:</span>
                     {(['small', 'medium', 'large'] as NameSizeTier[]).map((tier) => (
                       <button
                         key={tier}
@@ -565,8 +554,8 @@ export function StudioDesignPicker({
                         onClick={() => onChangeNameSizeTier(tier)}
                         className={`px-2 min-h-[30px] text-[11px] font-semibold rounded-lg border capitalize cursor-pointer ${
                           nameSizeTier === tier
-                            ? 'bg-[#D4AF37] text-[#090A0E] border-[#D4AF37]'
-                            : 'bg-[#14161D] text-[#C9CDD8] border-[#2C303D] hover:border-[#D4AF37]'
+                            ? 'bg-[#C084FC] text-[#060A1F] border-[#C084FC]'
+                            : 'bg-[#0B1130] text-[#F3F1FF] border-[#232E66] hover:border-[#A855F7]'
                         }`}
                       >
                         {tier} (${NAME_TIER_PRICES[tier]})
@@ -580,36 +569,21 @@ export function StudioDesignPicker({
                     <button
                       type="button"
                       onClick={onApplyNamePrintOnly}
-                      className="px-3 min-h-[36px] text-xs font-semibold bg-[#1B1E28] text-[#F5F5F0] border border-[#2E3342] hover:border-[#D4AF37] rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                      className="px-3 min-h-[36px] text-xs font-semibold bg-[#121A44] text-[#F3F1FF] border border-[#232E66] hover:border-[#A855F7] rounded-lg inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <Type className="w-3.5 h-3.5 text-[#D4AF37]" />
+                      <Type className="w-3.5 h-3.5 text-[#C084FC]" />
                       Add Name (${NAME_TIER_PRICES[nameSizeTier]})
                     </button>
                   )}
                   {pendingUploadPreview && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={Boolean(lockingRealGarment)}
-                        onClick={onLockPendingUploadAsRealGarment}
-                        className="px-3.5 min-h-[36px] text-xs font-semibold bg-[#D4AF37] text-[#090A0E] hover:bg-[#E2BF4E] rounded-lg inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
-                      >
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                        <span>
-                          {lockingRealGarment
-                            ? 'Locking Source...'
-                            : 'Lock as Real Garment (3D + Studio)'}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={onApplyGalleryUpload}
-                        className="px-3.5 min-h-[36px] text-xs font-semibold bg-[#2563EB] text-white hover:bg-[#1D4ED8] rounded-lg inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        Add Patch to {zoneName}
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      onClick={onApplyGalleryUpload}
+                      className="px-3.5 min-h-[36px] text-xs font-semibold bg-[#9333EA] text-white hover:bg-[#A855F7] rounded-lg inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Add Patch to {zoneName}
+                    </button>
                   )}
                 </div>
               </div>

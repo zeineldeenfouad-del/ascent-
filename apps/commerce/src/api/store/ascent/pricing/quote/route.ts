@@ -4,7 +4,7 @@ import {
   type CurrencyCode,
   type PricedLayerInput,
 } from '@ascent/pricing';
-import { GARMENT_MODEL_REGISTRY, type GarmentColorId, type GarmentTypeId } from '@ascent/garment-engine';
+import { GARMENT_MODEL_REGISTRY, type GarmentTypeId } from '@ascent/garment-engine';
 import { getActiveExchangeRate } from '../../../../../lib/db.ts';
 
 interface QuoteRequestBody {
@@ -13,7 +13,7 @@ interface QuoteRequestBody {
   items?: Array<{
     id?: string;
     garment: GarmentTypeId;
-    color?: GarmentColorId;
+    color?: 'black' | 'white';
     size?: string;
     quantity?: number;
     layers?: PricedLayerInput[];

@@ -9,15 +9,18 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "validate:3d": "tsx scripts/validate-3d-assets.ts",
+    "test:e2e": "playwright test tests/e2e/customization.spec.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
+    "@google/model-viewer": "^4.4.0",
     "@mediapipe/tasks-vision": "^1.2.3",
-    "@react-spring/three": "^10.1.2",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "@tailwindcss/vite": "^4.3.3",
+    "@types/qrcode": "^1.5.6",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.1.1",
     "dotenv": "^17.2.3",
@@ -26,8 +29,11 @@
     "libphonenumber-js": "^1.13.17",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
+    "pdf-lib": "^1.17.1",
+    "qrcode": "^1.5.4",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
+    "sharp": "^0.35.6",
     "three": "^0.187.0",
     "vite": "^8.3.0"
   },

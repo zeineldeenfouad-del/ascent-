@@ -1,9 +1,29 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { AccountModal, type AccountTab } from './components/AccountModal';
+import { AnimatedIntro } from './components/AnimatedIntro';
 import { Catalog40Modal } from './components/Catalog40Modal';
-import { OnboardingFlow, type OnboardingStep } from './components/OnboardingFlow';
+import { Catalog3DMockupModal } from './components/Catalog3DMockupModal';
+import { SavedLooksModal } from './components/SavedLooksModal';
+import { SizeGuideModal } from './components/SizeGuideModal';
 import { StudioView } from './components/StudioView';
+import { AccountDashboard } from './components/marketplace/AccountDashboard';
+import { AdminDashboard } from './components/marketplace/AdminDashboard';
+import { AiAssistantDrawer } from './components/marketplace/AiAssistantDrawer';
+import { CartDrawer, CheckoutFlow } from './components/marketplace/CartCheckoutFlow';
+import {
+  CategoriesPage,
+  CategoryDetailView,
+  CustomerFavoritesPage,
+  RisingProductsPage,
+  TrendingNowPage,
+} from './components/marketplace/DiscoveryPages';
+import { HelpCenterPage } from './components/marketplace/HelpCenterPage';
+import { HomePage } from './components/marketplace/HomePage';
+import { MarketplaceShell } from './components/marketplace/MarketplaceShell';
+import { ProductDetailPage } from './components/marketplace/ProductDetailPage';
+import { SearchPage } from './components/marketplace/SearchPage';
+import { attachMarketplaceMedia } from './components/marketplace/marketplaceMedia';
+import { WelcomeAuthScreen } from './components/marketplace/WelcomeAuthScreen';
 import {
   GRAPHIC_DESIGNS,
   formatDesignLabel,
@@ -12,19 +32,20 @@ import {
   type UnifiedCatalogSpec,
 } from './data/designs';
 import {
-  DEFAULT_PHONE_MODEL_ID,
-  getPhoneCaseModel,
-} from './data/phoneCatalog';
-import { inspectRealGarment } from './lib/aiClient';
+  deleteSavedLookApi,
+  fetchOrdersFromBackend,
+  fetchSavedLooksApi,
+  persistOrderToBackend,
+  saveLookToBackendApi,
+} from './lib/backendApi';
 import { validateCheckoutWithServer } from './lib/checkoutPayment';
-import { calculateGarmentCustomizationPrice, scaleToSizeTier } from './lib/pricing';
-import { readGarmentFileAsDataUrl } from './lib/realGarmentComposer';
 import {
   auth,
   createOrderInFirestore,
   deleteCartItemFromFirestore,
+  deleteLookFromFirestore,
   fetchAllOrdersForOwner,
-  fetchInboxEmails,
+  fetchLooksFromFirestore,
   fetchOrdersFromFirestore,
   fetchUserProfile,
   isValidEmailFormat,
@@ -36,38 +57,131 @@ import {
   recordOrderInOwnerDirectory,
   registerLocalCredential,
   registerWithEmailPassword,
+  saveLookToFirestore,
   saveUserProfile,
   syncCartItemToFirestore,
   updateCartItemQtyInFirestore,
-  updateOrderStatusInOwnerDirectory,
   verifyLocalCredential,
 } from './lib/firebase';
+import { getLocaleDir } from './lib/i18n';
+import type { EvaluatedActiveEvent } from './lib/events';
 import {
-  APP_OWNER_EMAIL,
-  formatSideLabel,
+  calculateTechniqueSurchargeUsd,
+  getPrintTechnique,
+  type PrintTechniqueId,
+} from './lib/printTechniques';
+import { defaultPrintZonesForGarment } from './lib/garmentManifest';
+import { normalizedToPhysicalPlacement } from './lib/printCoordinates';
+import { buildFullMarketplaceCatalog } from './lib/marketplace';
+import {
+  fetchFxRatesApi,
+  fetchMarketplaceProducts,
+  fetchNotificationsApi,
+  fetchOrderMetaMapApi,
+  fetchPublicSettingsApi,
+  fetchReviewsApi,
+  fetchRewardsApi,
+  fetchTicketsApi,
+  fetchWishlistsApi,
+  markNotificationReadApi,
+  recordAnalyticsEventApi,
+  updateWishlistApi,
+} from './lib/marketplaceApi';
+import { buildGarmentPriceOverrides } from './lib/adminPricing';
+import { calculateGarmentCustomizationPrice, scaleToSizeTier } from './lib/pricing';
+import {
+  isAuthorizedAdminEmail,
+  type CountryCode,
+  type CouponSpec,
+  type CurrencyCode,
+  type FxRateSnapshot,
+  type LanguageConfig,
+  type LocaleCode,
+  type MarketplaceCartItem,
+  type MarketplaceCategoryId,
+  type MarketplaceProduct,
+  type MarketplaceTab,
+  type MarketplaceUserProfile,
+  type NotificationItem,
+  type PlatformSettings,
+  type ReviewRecord,
+  type RewardTransaction,
+  type SecondaryView,
+  type SupportTicket,
+  type ThemeMode,
+  type WishlistCollection,
+} from './types/marketplace';
+import type { MarketplaceOrderMeta } from '../server/marketplaceStore';
+import {
   GARMENT_CATALOG,
   getPrintableSidesForGarment,
   getValidSizeForGarment,
-  LIGHTER_VARIANTS,
+  isJerseyOnlyGarment,
   OWNER_WHATSAPP_DISPLAY,
+  resolveEditionForToneHex,
+  sanitizeLayersForGarment,
   VALID_GARMENT_TYPES,
   type CartItem,
   type EmailMessage,
   type GarmentColor,
+  type GarmentSize,
   type GarmentType,
   type Gender,
   type OrderRecord,
-  type OrderStatus,
   type PaymentMethod,
   type PlacedDesign,
+  type SavedLookRecord,
   type StudioConfig,
   type UserAccount,
 } from './types/studio';
 
 const CART_STORAGE_KEY = 'ascent_shop_cart_v1';
 const LOCAL_ACCOUNT_KEY = 'ascent_shop_local_account_v1';
-const LOCAL_INBOX_KEY = 'ascent_shop_local_inbox_v1';
 const LOCAL_ORDERS_KEY = 'ascent_shop_local_orders_v1';
+const LOCAL_LOOKS_KEY = 'ascent_shop_saved_looks_v1';
+
+const MP_PROFILE_KEY = 'ascent_mp_profile_v1';
+const MP_CART_KEY = 'ascent_mp_cart_v1';
+const MP_SAVED_LATER_KEY = 'ascent_mp_saved_later_v1';
+const MP_QUICK_WISH_KEY = 'ascent_mp_quick_wish_v1';
+const MP_RECENT_VIEWS_KEY = 'ascent_mp_recent_views_v1';
+const MP_RECENT_SEARCHES_KEY = 'ascent_mp_recent_searches_v1';
+
+const DEFAULT_SETTINGS: PlatformSettings = {
+  globalShippingUsd: 7,
+  freeShippingThresholdUsd: 100,
+  codEnabledCountries: ['IQ', 'AE', 'SA', 'TR'],
+  onlinePaymentsMode: 'unconfigured_sandbox',
+  maintenanceBanner: '',
+  taxRatePercent: 0,
+};
+
+function createDefaultProfile(): MarketplaceUserProfile {
+  return {
+    firstName: '',
+    lastName: '',
+    username: '',
+    country: 'US',
+    language: 'en',
+    currency: 'USD',
+    theme: 'light',
+    twoFactorEnabled: false,
+    marketingOptIn: false,
+    dataSharingOptIn: false,
+    referralCode: `ASC-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+    addresses: [],
+    paymentMethods: [],
+    notificationPrefs: {
+      orders: true,
+      shipping: true,
+      promotions: true,
+      priceDrops: true,
+      wishlistAlerts: true,
+      sellerMessages: true,
+      securityAlerts: true,
+    },
+  };
+}
 
 function readJsonStorage<T>(key: string, fallback: T): T {
   try {
@@ -76,6 +190,14 @@ function readJsonStorage<T>(key: string, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+function sanitizePhoneForFirestore(raw: string): string {
+  const cleaned = raw.replace(/[^\d+]/g, '');
+  if (/^\+?\d{7,15}$/.test(cleaned)) return cleaned;
+  const digits = cleaned.replace(/\D/g, '');
+  if (digits.length >= 7) return digits.slice(0, 15);
+  return '0000000';
 }
 
 function mapLegacyGarment(rawGarment: unknown): GarmentType {
@@ -99,14 +221,20 @@ function migrateLegacyCartItem(item: CartItem): CartItem {
   let nextConfig: StudioConfig;
 
   if (Array.isArray(cfg.layers)) {
+    const sanitizedLayers = sanitizeLayersForGarment(normalizedGarment, cfg.layers);
     nextConfig = {
-      ...cfg,
       garment: normalizedGarment,
-      showHumanBody: Boolean(cfg.showHumanBody && cfg.bodyProfile?.bodyScan),
-      poseMode: cfg.poseMode ?? 'stand',
-      phoneModelId:
-        cfg.phoneModelId ??
-        (normalizedGarment === 'phone' ? DEFAULT_PHONE_MODEL_ID : undefined),
+      color: cfg.color === 'white' ? 'white' : 'black',
+      fabricToneHex: cfg.fabricToneHex,
+      size: getValidSizeForGarment(normalizedGarment, cfg.size || 'M'),
+      activeSide: getPrintableSidesForGarment(normalizedGarment).includes(cfg.activeSide)
+        ? cfg.activeSide
+        : 'front',
+      layers: sanitizedLayers,
+      selectedLayerId:
+        sanitizedLayers.some((l) => l.id === cfg.selectedLayerId)
+          ? cfg.selectedLayerId ?? null
+          : sanitizedLayers[0]?.id ?? null,
     };
   } else {
     const migratedLayers: PlacedDesign[] = [];
@@ -128,32 +256,12 @@ function migrateLegacyCartItem(item: CartItem): CartItem {
     }
     nextConfig = {
       garment: normalizedGarment,
-      color: cfg.color || 'black',
+      color: cfg.color === 'white' ? 'white' : 'black',
       fabricToneHex: cfg.fabricToneHex,
-      size: cfg.size || 'M',
+      size: getValidSizeForGarment(normalizedGarment, cfg.size || 'M'),
       activeSide: cfg.activeSide || 'front',
       layers: migratedLayers,
       selectedLayerId: migratedLayers[0]?.id ?? null,
-      showHumanBody: Boolean(cfg.showHumanBody && cfg.bodyProfile?.bodyScan),
-      poseMode: cfg.poseMode ?? 'stand',
-      bodyProfile: cfg.bodyProfile
-        ? {
-            ...cfg.bodyProfile,
-            sketchStyle: cfg.bodyProfile.sketchStyle ?? 'pencil',
-            bodyScan: cfg.bodyProfile.bodyScan ?? null,
-          }
-        : {
-            skinToneHex: '#C9966B',
-            hairToneHex: '#1C1A19',
-            facePhotoDataUrl: null,
-            faceLandmarks: null,
-            sketchStyle: 'pencil',
-            bodyScan: null,
-          },
-      lighterColorHex: cfg.lighterColorHex ?? LIGHTER_VARIANTS[0].hex,
-      phoneModelId:
-        cfg.phoneModelId ??
-        (normalizedGarment === 'phone' ? DEFAULT_PHONE_MODEL_ID : undefined),
     };
   }
 
@@ -162,7 +270,6 @@ function migrateLegacyCartItem(item: CartItem): CartItem {
     color: nextConfig.color,
     size: nextConfig.size,
     layers: nextConfig.layers,
-    lighterColorHex: nextConfig.lighterColorHex,
   });
 
   return {
@@ -179,11 +286,16 @@ function migrateLegacyCartItem(item: CartItem): CartItem {
 
 function formatAuthError(err: unknown): { code: string; message: string } {
   const raw = err instanceof Error ? err.message : String(err);
+  const objCode =
+    err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
+      ? (err as { code: string }).code
+      : '';
   const codeMatch = raw.match(/\((auth\/[^)]+)\)/);
-  const code = codeMatch ? codeMatch[1] : '';
+  const code = objCode.startsWith('auth/') ? objCode : codeMatch ? codeMatch[1] : '';
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
   switch (code) {
     case 'auth/email-already-in-use':
-      return { code, message: 'An account with this email already exists. Log in instead.' };
+      return { code, message: 'An account with this email already exists. Sign in instead.' };
     case 'auth/invalid-email':
       return { code, message: 'Please enter a valid email address.' };
     case 'auth/weak-password':
@@ -194,63 +306,140 @@ function formatAuthError(err: unknown): { code: string; message: string } {
     case 'auth/user-not-found':
       return { code, message: 'No account found for this email. Create an account first.' };
     case 'auth/popup-closed-by-user':
-      return { code, message: 'Google sign-in popup was closed before finishing.' };
+      return { code, message: 'Google sign-in popup was closed before finishing. Click the button again to continue.' };
+    case 'auth/popup-blocked':
+      return { code, message: 'Your browser blocked the Google sign-in popup. Allow popups for this site and try again.' };
+    case 'auth/cancelled-popup-request':
+      return { code, message: 'Another sign-in window is already open. Close it and try again.' };
+    case 'auth/unauthorized-domain':
+      return {
+        code,
+        message: `This domain${host ? ` (${host})` : ''} is not authorized for Google Sign-In in Firebase Console → Authentication → Settings → Authorized domains.`,
+      };
     case 'auth/operation-not-allowed':
-      return { code, message: raw };
+      return {
+        code,
+        message: 'Google Sign-In is disabled in Firebase Console → Authentication → Sign-in method. Enable the Google provider and try again.',
+      };
+    case 'auth/account-exists-with-different-credential':
+      return {
+        code,
+        message: 'An account already exists with this email using a different sign-in method. Sign in with your email and password first.',
+      };
+    case 'auth/network-request-failed':
+      return { code, message: 'Network error while contacting Google Sign-In. Check your connection and try again.' };
+    case 'auth/web-storage-unsupported':
+    case 'auth/missing-initial-state':
+      return {
+        code,
+        message: 'Browser storage is blocked in this embedded window. Allow third-party cookies/storage or open the app in a new tab to sign in with Google.',
+      };
     default:
       return { code, message: raw || 'Authentication failed. Please try again.' };
   }
 }
 
 export default function App() {
-  const [inStudio, setInStudio] = useState(false);
-  const [onboardingStep, setOnboardingStep] = useState<OnboardingStep>(1);
+  const [showIntro, setShowIntro] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? !window.location.search.includes('autostart=1') : true,
+  );
 
-  const [selectedGarment, setSelectedGarment] = useState<GarmentType | null>(null);
-  const [selectedColor, setSelectedColor] = useState<GarmentColor | null>(null);
+  // Navigation state
+  const [activeTab, setActiveTab] = useState<MarketplaceTab>('home');
+  const [secondaryView, setSecondaryView] = useState<SecondaryView>('none');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<MarketplaceCategoryId>('mens-clothing');
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [submittedSearch, setSubmittedSearch] = useState('');
 
+  // Drawers & modals
+  const [cartOpen, setCartOpen] = useState(false);
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [catalog3DOpen, setCatalog3DOpen] = useState(false);
+  const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
+  const [looksModalOpen, setLooksModalOpen] = useState(false);
+  const [looksCapturePreview, setLooksCapturePreview] = useState('');
+  const [savingLook, setSavingLook] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // Checkout promo carry-over
+  const [checkoutPromo, setCheckoutPromo] = useState<{ code?: string; discount?: number }>({});
+
+  // Profile & preferences
+  const [profile, setProfile] = useState<MarketplaceUserProfile>(() => {
+    const stored = readJsonStorage<Partial<MarketplaceUserProfile>>(MP_PROFILE_KEY, {});
+    return {
+      ...createDefaultProfile(),
+      ...stored,
+      notificationPrefs: {
+        ...createDefaultProfile().notificationPrefs,
+        ...(stored.notificationPrefs ?? {}),
+      },
+    };
+  });
+
+  // Marketplace data
+  const [products, setProducts] = useState<MarketplaceProduct[]>(() =>
+    attachMarketplaceMedia(buildFullMarketplaceCatalog()),
+  );
+  const [productsLoading, setProductsLoading] = useState(true);
+  const [reviews, setReviews] = useState<ReviewRecord[]>([]);
+  const [settings, setSettings] = useState<PlatformSettings>(DEFAULT_SETTINGS);
+  const [activeEvent, setActiveEvent] = useState<EvaluatedActiveEvent | null>(null);
+  const [fxSnapshot, setFxSnapshot] = useState<FxRateSnapshot | null>(null);
+  const [enabledLanguages, setEnabledLanguages] = useState<LanguageConfig[]>([]);
+  const [liveCoupons, setLiveCoupons] = useState<CouponSpec[]>([]);
+  const [wishlistCollections, setWishlistCollections] = useState<WishlistCollection[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [orderMetaMap, setOrderMetaMap] = useState<Record<string, MarketplaceOrderMeta>>({});
+  const [rewards, setRewards] = useState<{
+    balance: number;
+    lifetimeEarned: number;
+    transactions: RewardTransaction[];
+  }>({ balance: 0, lifetimeEarned: 0, transactions: [] });
+
+  // Client-persisted shopping state
+  const [marketplaceCart, setMarketplaceCart] = useState<MarketplaceCartItem[]>(() =>
+    readJsonStorage<MarketplaceCartItem[]>(MP_CART_KEY, []),
+  );
+  const [savedForLater, setSavedForLater] = useState<MarketplaceCartItem[]>(() =>
+    readJsonStorage<MarketplaceCartItem[]>(MP_SAVED_LATER_KEY, []),
+  );
+  const [quickWishlistIds, setQuickWishlistIds] = useState<string[]>(() =>
+    readJsonStorage<string[]>(MP_QUICK_WISH_KEY, []),
+  );
+  const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() =>
+    readJsonStorage<string[]>(MP_RECENT_VIEWS_KEY, []),
+  );
+  const [recentSearches, setRecentSearches] = useState<string[]>(() =>
+    readJsonStorage<string[]>(MP_RECENT_SEARCHES_KEY, []),
+  );
+
+  // Preserved 3D Studio state
   const [studioConfig, setStudioConfig] = useState<StudioConfig>({
     garment: 'tshirt',
     color: 'black',
+    fabricToneHex: '#15161A',
     size: 'M',
     activeSide: 'front',
     layers: [],
     selectedLayerId: null,
-    showHumanBody: false,
-    poseMode: 'stand',
-    bodyProfile: {
-      skinToneHex: '#C9966B',
-      hairToneHex: '#1C1A19',
-      facePhotoDataUrl: null,
-      faceLandmarks: null,
-      sketchStyle: 'pencil',
-      bodyScan: null,
-    },
-    lighterOpen: false,
-    lighterFlame: false,
-    lighterColorHex: LIGHTER_VARIANTS[0].hex,
-    phoneModelId: DEFAULT_PHONE_MODEL_ID,
   });
-
-  const [catalogOpen, setCatalogOpen] = useState(false);
-  const [onboardingRealBusy, setOnboardingRealBusy] = useState(false);
-  const [initialStudioSheet, setInitialStudioSheet] = useState<'ai' | null>(null);
-  const [accountModalOpen, setAccountModalOpen] = useState(false);
-  const [accountModalMode, setAccountModalMode] = useState<'register' | 'login'>('register');
-  const [accountModalTab, setAccountModalTab] = useState<AccountTab>('orders');
-  const [accountPrefillEmail, setAccountPrefillEmail] = useState('');
-
-  const [account, setAccount] = useState<UserAccount | null>(() =>
-    readJsonStorage<UserAccount | null>(LOCAL_ACCOUNT_KEY, null),
-  );
-  const [cart, setCart] = useState<CartItem[]>(() => {
+  const [studioCart, setStudioCart] = useState<CartItem[]>(() => {
     const raw = readJsonStorage<CartItem[]>(CART_STORAGE_KEY, []);
     return raw
       .map(migrateLegacyCartItem)
       .filter((item) => VALID_GARMENT_TYPES.includes(item.config?.garment));
   });
-  const [inbox, setInbox] = useState<EmailMessage[]>(() =>
-    readJsonStorage<EmailMessage[]>(LOCAL_INBOX_KEY, []),
+  const [savedLooks, setSavedLooks] = useState<SavedLookRecord[]>(() =>
+    readJsonStorage<SavedLookRecord[]>(LOCAL_LOOKS_KEY, []),
+  );
+
+  // Account & Orders
+  const [account, setAccount] = useState<UserAccount | null>(() =>
+    readJsonStorage<UserAccount | null>(LOCAL_ACCOUNT_KEY, null),
   );
   const [orders, setOrders] = useState<OrderRecord[]>(() =>
     readJsonStorage<OrderRecord[]>(LOCAL_ORDERS_KEY, []),
@@ -259,13 +448,100 @@ export default function App() {
     readLocalAllOrders(),
   );
 
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toastMsg) return;
+    const t = window.setTimeout(() => setToastMsg(null), 3200);
+    return () => window.clearTimeout(t);
+  }, [toastMsg]);
+
+  // Apply Tailwind v4 dark mode & RTL direction on <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('dark', profile.theme === 'dark');
+    root.dir = getLocaleDir(profile.language);
+    root.lang = profile.language;
+  }, [profile.theme, profile.language]);
+
+  // Persist localStorage keys
   useEffect(() => {
     try {
-      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+      localStorage.setItem(MP_PROFILE_KEY, JSON.stringify(profile));
     } catch {
-      // Ignore storage quota errors
+      // Ignore quota
     }
-  }, [cart]);
+  }, [profile]);
+
+  // Handle mobile WebAR QR handoff query params (?arGarment=...&arColor=...)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const arGarment = params.get('arGarment');
+    const arColor = params.get('arColor');
+    if (arGarment && VALID_GARMENT_TYPES.includes(arGarment as GarmentType)) {
+      const nextGarment = arGarment as GarmentType;
+      const isHex = arColor ? /^#[0-9a-fA-F]{6}$/.test(arColor) : false;
+      const isWhite = arColor === 'white' || (isHex && arColor!.toLowerCase().startsWith('#f'));
+      setStudioConfig((prev) => ({
+        ...prev,
+        garment: nextGarment,
+        color: isWhite ? 'white' : 'black',
+        ...(isHex ? { fabricToneHex: arColor! } : {}),
+      }));
+      setSecondaryView('studio');
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(MP_CART_KEY, JSON.stringify(marketplaceCart));
+    } catch {
+      // Ignore quota
+    }
+  }, [marketplaceCart]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(MP_SAVED_LATER_KEY, JSON.stringify(savedForLater));
+    } catch {
+      // Ignore quota
+    }
+  }, [savedForLater]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(MP_QUICK_WISH_KEY, JSON.stringify(quickWishlistIds));
+    } catch {
+      // Ignore quota
+    }
+  }, [quickWishlistIds]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(MP_RECENT_VIEWS_KEY, JSON.stringify(recentlyViewedIds));
+    } catch {
+      // Ignore quota
+    }
+  }, [recentlyViewedIds]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(MP_RECENT_SEARCHES_KEY, JSON.stringify(recentSearches));
+    } catch {
+      // Ignore quota
+    }
+  }, [recentSearches]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(studioCart));
+    } catch {
+      // Ignore quota
+    }
+  }, [studioCart]);
 
   useEffect(() => {
     try {
@@ -275,175 +551,776 @@ export default function App() {
         localStorage.removeItem(LOCAL_ACCOUNT_KEY);
       }
     } catch {
-      // Ignore storage quota errors
+      // Ignore quota
     }
   }, [account]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(LOCAL_INBOX_KEY, JSON.stringify(inbox));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [inbox]);
-
-  useEffect(() => {
-    try {
       localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(orders));
     } catch {
-      // Ignore storage quota errors
+      // Ignore quota
     }
   }, [orders]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(LOCAL_LOOKS_KEY, JSON.stringify(savedLooks));
+    } catch {
+      // Ignore quota
+    }
+  }, [savedLooks]);
+
+  // Initial public catalog/reviews/settings hydration
+  useEffect(() => {
+    let active = true;
+    setProductsLoading(true);
+    Promise.all([
+      fetchMarketplaceProducts().catch(() => null),
+      fetchReviewsApi().catch(() => []),
+      fetchPublicSettingsApi().catch(() => null),
+    ]).then(([remoteProducts, remoteReviews, pubSettings]) => {
+      if (!active) return;
+      if (remoteProducts && remoteProducts.length > 0) {
+        setProducts(attachMarketplaceMedia(remoteProducts));
+      }
+      setReviews(remoteReviews);
+      if (pubSettings?.settings) {
+        setSettings(pubSettings.settings);
+      }
+      if (pubSettings?.activeEvent !== undefined) {
+        setActiveEvent(pubSettings.activeEvent ?? null);
+      }
+      if (pubSettings?.fx) {
+        setFxSnapshot(pubSettings.fx);
+      }
+      if (Array.isArray(pubSettings?.languages)) {
+        setEnabledLanguages(pubSettings.languages);
+      }
+      if (Array.isArray(pubSettings?.coupons)) {
+        setLiveCoupons(pubSettings.coupons);
+      }
+      setProductsLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Load saved looks from backend
+  useEffect(() => {
+    let active = true;
+    void fetchSavedLooksApi(account?.email).then((remoteLooks) => {
+      if (!active || remoteLooks.length === 0) return;
+      setSavedLooks((prev) => {
+        const seen = new Set(remoteLooks.map((l) => l.id));
+        return [...remoteLooks, ...prev.filter((l) => !seen.has(l.id))].sort(
+          (a, b) => b.createdAt - a.createdAt,
+        );
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [account?.email]);
+
+  const hydrateAuthenticatedMarketplaceData = useCallback(async (acc: UserAccount) => {
+    const emailLower = acc.email.toLowerCase();
+    const isAdmin = isAuthorizedAdminEmail(emailLower);
+
+    const [fbOrders, fbLooks, backendOrders, wishlists, notifs, rewardData, ticketList, metaMap] =
+      await Promise.all([
+        acc.isLocalFallback ? Promise.resolve([]) : fetchOrdersFromFirestore(acc.uid).catch(() => []),
+        acc.isLocalFallback ? Promise.resolve([]) : fetchLooksFromFirestore(acc.uid).catch(() => []),
+        fetchOrdersFromBackend({ email: emailLower }).catch(() => null),
+        fetchWishlistsApi().catch(() => []),
+        fetchNotificationsApi().catch(() => []),
+        fetchRewardsApi().catch(() => ({ balance: 0, lifetimeEarned: 0, transactions: [] })),
+        fetchTicketsApi().catch(() => []),
+        fetchOrderMetaMapApi().catch(() => ({})),
+      ]);
+
+    const mergedOrders = [...fbOrders];
+    if (backendOrders) {
+      const seenOrd = new Set(mergedOrders.map((o) => o.id));
+      for (const bo of backendOrders) {
+        if (!seenOrd.has(bo.id)) mergedOrders.push(bo);
+      }
+    }
+    if (mergedOrders.length > 0) {
+      setOrders(mergedOrders.sort((a, b) => b.createdAt - a.createdAt));
+    }
+    if (fbLooks.length > 0) {
+      setSavedLooks((prev) => {
+        const seen = new Set(fbLooks.map((l) => l.id));
+        return [...fbLooks, ...prev.filter((l) => !seen.has(l.id))].sort(
+          (a, b) => b.createdAt - a.createdAt,
+        );
+      });
+    }
+    setWishlistCollections(wishlists);
+    setNotifications(notifs);
+    setRewards(rewardData);
+    setTickets(ticketList);
+    setOrderMetaMap(metaMap);
+
+    if (isAdmin) {
+      const [masterOrders, backendOwnerOrders] = await Promise.all([
+        acc.isLocalFallback ? Promise.resolve(readLocalAllOrders()) : fetchAllOrdersForOwner().catch(() => []),
+        fetchOrdersFromBackend({ owner: true }).catch(() => null),
+      ]);
+      const seenAll = new Set(masterOrders.map((o) => o.id));
+      const mergedAll = [...masterOrders];
+      if (backendOwnerOrders) {
+        for (const bo of backendOwnerOrders) {
+          if (!seenAll.has(bo.id)) mergedAll.push(bo);
+        }
+      }
+      setAllCustomerOrders(mergedAll.sort((a, b) => b.createdAt - a.createdAt));
+    }
+  }, []);
+
+  // Firebase Auth listener
+  useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) return;
+      let fbProfile: Awaited<ReturnType<typeof fetchUserProfile>> = null;
       try {
-        const profile = await fetchUserProfile(fbUser.uid);
-        const userGender = profile?.gender ?? 'male';
-        const emailLower = (profile?.email || fbUser.email || '').toLowerCase();
-        const hydratedAccount: UserAccount = {
-          uid: fbUser.uid,
-          email: emailLower,
-          displayName: profile?.displayName || fbUser.displayName || 'Ascent Member',
-          gender: userGender,
-          phone: profile?.phone,
-          phoneVerified: profile?.phoneVerified,
-          emailVerified: fbUser.emailVerified,
-          isLocalFallback: false,
-        };
-        setAccount(hydratedAccount);
-
-        const [fbInbox, fbOrders] = await Promise.all([
-          fetchInboxEmails(fbUser.uid),
-          fetchOrdersFromFirestore(fbUser.uid),
-        ]);
-        setInbox(fbInbox);
-        setOrders(fbOrders);
-
-        if (emailLower === APP_OWNER_EMAIL) {
-          const masterOrders = await fetchAllOrdersForOwner();
-          setAllCustomerOrders(masterOrders);
-        }
+        fbProfile = await fetchUserProfile(fbUser.uid);
       } catch (err) {
-        console.error('Could not hydrate Firebase user data:', err);
+        console.warn('Firestore profile lookup skipped (using verified Firebase Auth session):', err);
+      }
+      const emailLower = (fbProfile?.email || fbUser.email || '').trim().toLowerCase();
+      const hasVerifiedGoogle =
+        fbUser.emailVerified ||
+        fbUser.providerData.some((p) => p.providerId === 'google.com' && Boolean(p.email));
+      const hydratedAccount: UserAccount = {
+        uid: fbUser.uid,
+        email: emailLower,
+        displayName: fbProfile?.displayName || fbUser.displayName || emailLower.split('@')[0] || 'Ascent Member',
+        gender: fbProfile?.gender ?? 'male',
+        phone: fbProfile?.phone,
+        phoneVerified: fbProfile?.phoneVerified,
+        emailVerified: hasVerifiedGoogle,
+        isLocalFallback: false,
+      };
+      setAccount(hydratedAccount);
+      setProfile((prev) => {
+        const parts = hydratedAccount.displayName.split(' ');
+        return {
+          ...prev,
+          firstName: prev.firstName || parts[0] || '',
+          lastName: prev.lastName || parts.slice(1).join(' ') || '',
+          username: prev.username || emailLower.split('@')[0] || '',
+        };
+      });
+      try {
+        await hydrateAuthenticatedMarketplaceData(hydratedAccount);
+      } catch (err) {
+        console.warn('Marketplace hydration partially skipped:', err);
       }
     });
     return () => unsubscribe();
-  }, []);
+  }, [hydrateAuthenticatedMarketplaceData]);
 
-  const handleOpenAccountModal = (options?: {
-    mode?: 'register' | 'login';
-    prefillEmail?: string;
-    tab?: AccountTab;
-  }) => {
-    if (options?.mode) setAccountModalMode(options.mode);
-    if (options?.prefillEmail !== undefined) setAccountPrefillEmail(options.prefillEmail);
-    if (options?.tab) setAccountModalTab(options.tab);
-    else if (account?.email.toLowerCase() === APP_OWNER_EMAIL) setAccountModalTab('owner');
-    setAccountModalOpen(true);
+  // Derived sets & counts
+  const wishlistIds = useMemo(() => {
+    const set = new Set(quickWishlistIds);
+    for (const col of wishlistCollections) {
+      for (const pid of col.productIds) set.add(pid);
+    }
+    return set;
+  }, [quickWishlistIds, wishlistCollections]);
+
+  const totalCartCount = useMemo(
+    () => marketplaceCart.reduce((sum, item) => sum + item.quantity, 0),
+    [marketplaceCart],
+  );
+
+  const activeProduct = useMemo(
+    () => products.find((p) => p.id === selectedProductId) ?? products[0] ?? null,
+    [products, selectedProductId],
+  );
+
+  const garmentPriceOverrides = useMemo(
+    () => buildGarmentPriceOverrides(products),
+    [products],
+  );
+
+  const isAdmin = Boolean(account && isAuthorizedAdminEmail(account.email));
+
+  // Navigation handlers
+  const scrollTopSmooth = () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleEnterStudio = (overrideColor?: GarmentColor) => {
-    const finalGarment = selectedGarment ?? studioConfig.garment ?? 'tshirt';
-    const finalColor = overrideColor ?? selectedColor ?? studioConfig.color ?? 'black';
-    const validSides = getPrintableSidesForGarment(finalGarment);
+  const handleSelectTab = (tab: MarketplaceTab) => {
+    setActiveTab(tab);
+    setSecondaryView('none');
+    scrollTopSmooth();
+  };
 
-    setStudioConfig((prev) => {
-      const updatedLayers = prev.layers.map((layer) => ({
-        ...layer,
-        designId: resolveDesignForColor(layer.designId, finalColor),
-        removeBg: layer.removeBg !== false,
-      }));
+  const handleOpenSecondary = (view: SecondaryView) => {
+    setSecondaryView(view);
+    if (view !== 'studio') scrollTopSmooth();
+  };
 
-      return {
-        ...prev,
-        garment: finalGarment,
-        color: finalColor,
-        size: getValidSizeForGarment(finalGarment, prev.size),
-        activeSide: validSides.includes(prev.activeSide) ? prev.activeSide : 'front',
-        layers: updatedLayers,
-        selectedLayerId: prev.selectedLayerId ?? updatedLayers[0]?.id ?? null,
-      };
+  const handleOpenCategory = (categoryId: MarketplaceCategoryId) => {
+    setSelectedCategoryId(categoryId);
+    setSecondaryView('category_detail');
+    scrollTopSmooth();
+  };
+
+  const handleSubmitSearch = (q: string) => {
+    const trimmed = q.trim();
+    setSearchQuery(trimmed);
+    setSubmittedSearch(trimmed);
+    setSecondaryView('search');
+    if (trimmed) {
+      setRecentSearches((prev) => [trimmed, ...prev.filter((s) => s.toLowerCase() !== trimmed.toLowerCase())].slice(0, 8));
+      void recordAnalyticsEventApi({
+        type: 'search',
+        query: trimmed,
+        userUid: account?.uid,
+      });
+    }
+    scrollTopSmooth();
+  };
+
+  const handleViewProduct = (product: MarketplaceProduct) => {
+    setSelectedProductId(product.id);
+    setSecondaryView('product_detail');
+    setRecentlyViewedIds((prev) => [product.id, ...prev.filter((id) => id !== product.id)].slice(0, 12));
+    void recordAnalyticsEventApi({
+      type: 'view',
+      productId: product.id,
+      categoryId: product.primaryCategory,
+      userUid: account?.uid,
     });
-    setInitialStudioSheet(null);
-    setInStudio(true);
+    setProducts((prev) =>
+      prev.map((p) =>
+        p.id === product.id
+          ? { ...p, stats: { ...p.stats, views: p.stats.views + 1 } }
+          : p,
+      ),
+    );
+    scrollTopSmooth();
   };
 
-  const handleOnboardingRealGarmentUpload = async (file: File) => {
-    setOnboardingRealBusy(true);
-    try {
-      const dataUrl = await readGarmentFileAsDataUrl(file, 1280);
-      const baseTitle =
-        file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 48) ||
-        'Uploaded Real Garment';
-      setStudioConfig((prev) => ({
-        ...prev,
-        realGarment: {
-          frontImageDataUrl: dataUrl,
-          backImageDataUrl: prev.realGarment?.backImageDataUrl ?? null,
-          previewIn3D: true,
-          keepBackground: false,
-          edgeTolerance: 32,
-          spec: {
-            title: baseTitle,
-            category: 'tshirt',
-            colorNotes: 'Original uploaded colorway',
-            fabricDetails: 'Preserved original fabric texture, weave, and stitching',
-            structuralDetails: 'Exact original collar, sleeves, cuffs, pockets, and hem',
-            graphicsSummary: 'Preserved original logos, graphics, and text placement',
-            backgroundStyle: 'solid_light',
-            foregroundBox: [0.08, 0.1, 0.92, 0.9],
-          },
-          lastResult: null,
-        },
-      }));
-      setInitialStudioSheet('ai');
-      setInStudio(true);
+  const handleAddMarketplaceItem = (
+    product: MarketplaceProduct,
+    options?: { size?: string; color?: string },
+  ) => {
+    const selectedSize = options?.size ?? product.sizes[0];
+    const selectedColor = options?.color ?? product.colors[0];
+    const matchKey = `${product.id}__${selectedSize ?? ''}__${selectedColor ?? ''}`;
 
-      void inspectRealGarment(dataUrl)
-        .then((inspected) => {
-          setStudioConfig((prev) =>
-            prev.realGarment && prev.realGarment.frontImageDataUrl === dataUrl
-              ? {
-                  ...prev,
-                  realGarment: {
-                    ...prev.realGarment,
-                    spec: inspected,
-                  },
-                }
-              : prev,
-          );
-        })
-        .catch(() => {
-          // Keep source-of-truth photo locked even if spec endpoint is offline
-        });
-    } finally {
-      setOnboardingRealBusy(false);
+    setMarketplaceCart((prev) => {
+      const existingIdx = prev.findIndex(
+        (it) =>
+          !it.customizationMeta &&
+          `${it.productId}__${it.selectedSize ?? ''}__${it.selectedColor ?? ''}` === matchKey,
+      );
+      if (existingIdx !== -1) {
+        return prev.map((it, idx) =>
+          idx === existingIdx ? { ...it, quantity: Math.min(50, it.quantity + 1) } : it,
+        );
+      }
+      const nextItem: MarketplaceCartItem = {
+        id: `mp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        productId: product.id,
+        title: product.title,
+        brand: product.brand,
+        price: product.price,
+        previousPrice: product.previousPrice,
+        quantity: 1,
+        selectedSize,
+        selectedColor,
+        imageUrl: product.images[0],
+        garmentType: product.garmentType,
+        sellerId: product.sellerId,
+        sellerName: product.sellerName,
+        addedAt: Date.now(),
+      };
+      return [nextItem, ...prev];
+    });
+
+    void recordAnalyticsEventApi({
+      type: 'cart_add',
+      productId: product.id,
+      categoryId: product.primaryCategory,
+      userUid: account?.uid,
+    });
+    setProducts((prev) =>
+      prev.map((p) =>
+        p.id === product.id
+          ? { ...p, stats: { ...p.stats, cartAdds: p.stats.cartAdds + 1 } }
+          : p,
+      ),
+    );
+    showToast(`Added "${product.title}" to cart.`);
+  };
+
+  const handleBuyNow = (
+    product: MarketplaceProduct,
+    options?: { size?: string; color?: string },
+  ) => {
+    handleAddMarketplaceItem(product, options);
+    setCheckoutPromo({});
+    setSecondaryView('checkout');
+    scrollTopSmooth();
+  };
+
+  const handleToggleWishlist = async (product: MarketplaceProduct, collectionId?: string) => {
+    if (collectionId && account) {
+      const col = wishlistCollections.find((c) => c.id === collectionId);
+      if (col) {
+        const exists = col.productIds.includes(product.id);
+        const nextIds = exists
+          ? col.productIds.filter((id) => id !== product.id)
+          : [...col.productIds, product.id];
+        try {
+          const updated = await updateWishlistApi(col.id, { productIds: nextIds });
+          setWishlistCollections((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+          showToast(exists ? `Removed from ${col.name}.` : `Saved to ${col.name}.`);
+          return;
+        } catch {
+          // Fall through to local quick toggle
+        }
+      }
+    }
+
+    const adding = !quickWishlistIds.includes(product.id);
+    setQuickWishlistIds((prev) =>
+      adding ? [product.id, ...prev] : prev.filter((id) => id !== product.id),
+    );
+    if (adding) {
+      void recordAnalyticsEventApi({
+        type: 'wishlist_add',
+        productId: product.id,
+        categoryId: product.primaryCategory,
+        userUid: account?.uid,
+      });
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.id === product.id
+            ? { ...p, stats: { ...p.stats, wishlistAdds: p.stats.wishlistAdds + 1 } }
+            : p,
+        ),
+      );
+      showToast(`Saved "${product.title}" to your wishlist.`);
+    } else {
+      showToast(`Removed "${product.title}" from wishlist.`);
     }
   };
 
-  const handleApplyCatalogDesign = (
-    spec: UnifiedCatalogSpec,
-    targetColor: GarmentColor,
-  ) => {
-    const numStr = padDesignNumber(spec.number);
-    const nextId = `ascent-${numStr}-${targetColor}`;
-    setSelectedColor(targetColor);
+  const handleCustomizeProduct = (product: MarketplaceProduct) => {
+    const targetGarment: GarmentType =
+      product.garmentType && VALID_GARMENT_TYPES.includes(product.garmentType)
+        ? product.garmentType
+        : 'tshirt';
+    const targetColor: GarmentColor = product.garmentColor === 'white' ? 'white' : 'black';
+    const targetTone = targetColor === 'white' ? '#F1F5F9' : '#15161A';
+    const validSides = getPrintableSidesForGarment(targetGarment);
 
     setStudioConfig((prev) => {
+      const sanitizedLayers = sanitizeLayersForGarment(
+        targetGarment,
+        prev.layers.map((layer) => ({
+          ...layer,
+          designId: resolveDesignForColor(layer.designId, targetColor),
+          removeBg: layer.removeBg !== false,
+        })),
+      );
+      return {
+        ...prev,
+        garment: targetGarment,
+        color: targetColor,
+        fabricToneHex: targetTone,
+        size: getValidSizeForGarment(targetGarment, prev.size),
+        activeSide: validSides.includes(prev.activeSide) ? prev.activeSide : 'front',
+        layers: sanitizedLayers,
+        selectedLayerId:
+          sanitizedLayers.some((l) => l.id === prev.selectedLayerId)
+            ? prev.selectedLayerId
+            : sanitizedLayers[0]?.id ?? null,
+      };
+    });
+    setSecondaryView('studio');
+  };
+
+  // Cart drawer actions
+  const handleUpdateMarketplaceCartQty = (id: string, delta: number) => {
+    setMarketplaceCart((prev) =>
+      prev
+        .map((it) => (it.id === id ? { ...it, quantity: it.quantity + delta } : it))
+        .filter((it) => it.quantity > 0),
+    );
+    const matchingStudio = studioCart.find((it) => it.id === id);
+    if (matchingStudio) {
+      handleUpdateStudioCartQty(id, delta);
+    }
+  };
+
+  const handleRemoveMarketplaceCartItem = (id: string) => {
+    setMarketplaceCart((prev) => prev.filter((it) => it.id !== id));
+    const matchingStudio = studioCart.find((it) => it.id === id);
+    if (matchingStudio) {
+      handleRemoveStudioCartItem(id);
+    }
+  };
+
+  const handleSaveForLater = (item: MarketplaceCartItem) => {
+    setMarketplaceCart((prev) => prev.filter((it) => it.id !== item.id));
+    setSavedForLater((prev) => [item, ...prev.filter((it) => it.id !== item.id)]);
+    showToast(`Saved "${item.title}" for later.`);
+  };
+
+  const handleMoveToCart = (item: MarketplaceCartItem) => {
+    setSavedForLater((prev) => prev.filter((it) => it.id !== item.id));
+    setMarketplaceCart((prev) => [item, ...prev]);
+    showToast(`Moved "${item.title}" back to cart.`);
+  };
+
+  // Auth handlers
+  const handleCreateAccount = async (params: {
+    firstName: string;
+    lastName: string;
+    username: string;
+    email: string;
+    password: string;
+    country: CountryCode;
+    dateOfBirth: string;
+    gender: Gender;
+  }): Promise<{ ok: boolean; notice?: string; error?: string }> => {
+    const normalizedEmail = params.email.trim().toLowerCase();
+    const displayName = `${params.firstName.trim()} ${params.lastName.trim()}`.trim() || params.username.trim();
+    if (!isValidEmailFormat(normalizedEmail)) {
+      return { ok: false, error: 'Please enter a valid email address.' };
+    }
+    if (params.password.length < 6) {
+      return { ok: false, error: 'Password must be at least 6 characters.' };
+    }
+
+    const updateProfileFields = () => {
+      setProfile((prev) => ({
+        ...prev,
+        firstName: params.firstName.trim(),
+        lastName: params.lastName.trim(),
+        username: params.username.trim() || normalizedEmail.split('@')[0],
+        country: params.country,
+        dateOfBirth: params.dateOfBirth || undefined,
+      }));
+    };
+
+    try {
+      const { account: newAcc, verificationSent } = await registerWithEmailPassword({
+        displayName,
+        email: normalizedEmail,
+        password: params.password,
+        gender: params.gender,
+      });
+      setAccount(newAcc);
+      updateProfileFields();
+      await hydrateAuthenticatedMarketplaceData(newAcc);
+      setSecondaryView('none');
+      showToast('Welcome to Ascent Shop!');
+      return {
+        ok: true,
+        notice: verificationSent
+          ? `Account created! Verification email sent to ${normalizedEmail}.`
+          : 'Account created successfully.',
+      };
+    } catch (err) {
+      const parsed = formatAuthError(err);
+      if (parsed.code === 'auth/operation-not-allowed') {
+        try {
+          const localAcc = await registerLocalCredential({
+            displayName,
+            email: normalizedEmail,
+            password: params.password,
+            gender: params.gender,
+          });
+          setAccount(localAcc);
+          updateProfileFields();
+          setSecondaryView('none');
+          showToast('Account created locally.');
+          return { ok: true, notice: 'Account created!' };
+        } catch (localErr) {
+          return { ok: false, error: formatAuthError(localErr).message };
+        }
+      }
+      return { ok: false, error: parsed.message };
+    }
+  };
+
+  const handleSignIn = async (
+    email: string,
+    password: string,
+    _remember: boolean,
+    opts?: { stayOnAdmin?: boolean },
+  ): Promise<{ ok: boolean; error?: string; account?: UserAccount }> => {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!isValidEmailFormat(normalizedEmail)) {
+      return { ok: false, error: 'Please enter a valid email address.' };
+    }
+    if (password.length < 6) {
+      return { ok: false, error: 'Password must be at least 6 characters.' };
+    }
+
+    try {
+      const signedIn = await loginWithEmailPassword(normalizedEmail, password);
+      setAccount(signedIn);
+      await hydrateAuthenticatedMarketplaceData(signedIn);
+      if (!opts?.stayOnAdmin) {
+        setSecondaryView('none');
+      }
+      showToast(`Signed in as ${signedIn.displayName}`);
+      return { ok: true, account: signedIn };
+    } catch (err) {
+      const parsed = formatAuthError(err);
+      if (
+        parsed.code === 'auth/operation-not-allowed' ||
+        parsed.code === 'auth/invalid-credential' ||
+        parsed.code === 'auth/user-not-found'
+      ) {
+        try {
+          const verifiedLocal = await verifyLocalCredential(normalizedEmail, password);
+          setAccount(verifiedLocal);
+          await hydrateAuthenticatedMarketplaceData(verifiedLocal);
+          if (!opts?.stayOnAdmin) {
+            setSecondaryView('none');
+          }
+          showToast(`Signed in as ${verifiedLocal.displayName}`);
+          return { ok: true, account: verifiedLocal };
+        } catch (localErr) {
+          const localParsed = formatAuthError(localErr);
+          if (
+            parsed.code !== 'auth/operation-not-allowed' &&
+            localParsed.code === 'auth/user-not-found'
+          ) {
+            return { ok: false, error: parsed.message };
+          }
+          return { ok: false, error: localParsed.message };
+        }
+      }
+      return { ok: false, error: parsed.message };
+    }
+  };
+
+  const handleGoogleSignIn = async (opts?: {
+    stayOnAdmin?: boolean;
+    loginHint?: string;
+  }): Promise<{ ok: boolean; error?: string; account?: UserAccount }> => {
+    try {
+      const signedIn = await loginWithGoogle('male', { loginHint: opts?.loginHint });
+      setAccount(signedIn);
+      void hydrateAuthenticatedMarketplaceData(signedIn).catch(() => {});
+      if (!opts?.stayOnAdmin) {
+        setSecondaryView('none');
+      }
+      showToast(`Signed in with Google as ${signedIn.displayName}`);
+      return { ok: true, account: signedIn };
+    } catch (err) {
+      return { ok: false, error: formatAuthError(err).message };
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      if (account && !account.isLocalFallback) {
+        await logoutUser();
+      }
+    } catch {
+      // Ignore sign-out errors
+    }
+    setAccount(null);
+    setOrders([]);
+    setWishlistCollections([]);
+    setNotifications([]);
+    setRewards({ balance: 0, lifetimeEarned: 0, transactions: [] });
+    setTickets([]);
+    setOrderMetaMap({});
+    localStorage.removeItem(LOCAL_ACCOUNT_KEY);
+    showToast('Signed out.');
+  };
+
+  // Preserved 3D Studio helpers
+  const summarizeLayersForZone = (
+    layers: PlacedDesign[],
+    zones: StudioConfig['activeSide'][],
+  ): string => {
+    const matching = layers.filter((l) => zones.includes(l.side));
+    if (matching.length === 0) return 'None';
+    return matching
+      .map((l) => {
+        const meta = GRAPHIC_DESIGNS.find((d) => d.id === l.designId);
+        const label =
+          l.kind === 'custom_name'
+            ? `Name "${l.customText || l.label || 'Custom Text'}"`
+            : l.kind === 'jersey_number'
+              ? `#${l.customText || l.label || '10'}`
+              : l.kind === 'jersey_club_country'
+                ? `Club "${l.customText || l.label || 'ASCENT FC'}"`
+                : l.label || formatDesignLabel(meta);
+        return zones.length > 1
+          ? `[${l.side.replace('_', ' ')}] ${label}`
+          : label;
+      })
+      .join(' + ');
+  };
+
+  const handleAddStudioToCart = (thumbnailDataUrl: string) => {
+    const frontSummary = summarizeLayersForZone(studioConfig.layers, ['front']);
+    const backSummary = summarizeLayersForZone(studioConfig.layers, [
+      'back',
+      'left_sleeve',
+      'right_sleeve',
+    ]);
+    const rawBreakdown = calculateGarmentCustomizationPrice({
+      garment: studioConfig.garment,
+      color: studioConfig.color,
+      size: studioConfig.size,
+      layers: studioConfig.layers,
+    });
+    const techniqueId: PrintTechniqueId = getPrintTechnique(studioConfig.printTechnique).id;
+    let printSurchargeUsd = 0;
+    if (techniqueId !== 'dtg' && studioConfig.layers.length > 0) {
+      const zones = defaultPrintZonesForGarment(studioConfig.garment);
+      for (const l of studioConfig.layers) {
+        const zone = zones.find((z) => z.side === l.side) ?? zones[0];
+        const phys = normalizedToPhysicalPlacement(
+          zone,
+          { x: l.x, y: l.y, scale: l.scale, rotation: l.rotation },
+          studioConfig.size,
+        );
+        printSurchargeUsd += calculateTechniqueSurchargeUsd(techniqueId, phys.areaMm2, 1);
+      }
+      printSurchargeUsd = Math.round(printSurchargeUsd * 100) / 100;
+    }
+    const liveOverride = garmentPriceOverrides[studioConfig.garment];
+    const effectiveBase =
+      liveOverride && Number.isFinite(liveOverride.price) && liveOverride.price > 0
+        ? Math.round(liveOverride.price * 100) / 100
+        : rawBreakdown.basePrice;
+    const breakdown = {
+      ...rawBreakdown,
+      basePrice: effectiveBase,
+      designsTotal: Math.round((rawBreakdown.designsTotal + printSurchargeUsd) * 100) / 100,
+      customizationTotal: Math.round((rawBreakdown.customizationTotal + printSurchargeUsd) * 100) / 100,
+      unitPrice: Math.round((effectiveBase + rawBreakdown.customizationTotal + printSurchargeUsd) * 100) / 100,
+    };
+    const manifestId = studioConfig.manifestId || `manifest_${studioConfig.garment}_v1`;
+    const manifestVersion = studioConfig.manifestVersion || '1.0.0';
+    const itemId = `item_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const garmentLabel =
+      GARMENT_CATALOG.find((g) => g.id === studioConfig.garment)?.label ?? 'Custom Garment';
+
+    const newItem: CartItem = {
+      id: itemId,
+      config: {
+        ...structuredClone(studioConfig),
+        printTechnique: techniqueId,
+        manifestId,
+        manifestVersion,
+      },
+      unitPrice: breakdown.unitPrice,
+      basePrice: breakdown.basePrice,
+      designsTotal: breakdown.designsTotal,
+      namesTotal: breakdown.namesTotal,
+      customizationTotal: breakdown.customizationTotal,
+      printTechnique: techniqueId,
+      printSurchargeUsd,
+      manifestId,
+      manifestVersion,
+      pricingBreakdown: breakdown,
+      quantity: 1,
+      frontDesignName: frontSummary,
+      backDesignName: backSummary,
+      thumbnailDataUrl,
+      createdAt: Date.now(),
+    };
+
+    const techLabel = getPrintTechnique(techniqueId).shortLabel;
+    const mpItem: MarketplaceCartItem = {
+      id: itemId,
+      productId: `atelier-${studioConfig.garment}`,
+      title: `Custom ${garmentLabel}`,
+      brand: 'ASCENT Atelier',
+      price: breakdown.unitPrice,
+      quantity: 1,
+      selectedSize: studioConfig.size,
+      selectedColor: studioConfig.color === 'white' ? 'Optical White' : 'Midnight Black',
+      imageUrl: thumbnailDataUrl,
+      garmentType: studioConfig.garment,
+      sellerId: 'ascent-atelier',
+      sellerName: 'ASCENT Shop Official',
+      customizationSummary: `Front: ${frontSummary} · Back/Sleeves: ${backSummary} · Print: ${techLabel}`,
+      customizationMeta: {
+        garment: studioConfig.garment,
+        color: studioConfig.color,
+        size: studioConfig.size,
+        fabricToneHex: studioConfig.fabricToneHex,
+        layersCount: studioConfig.layers.length,
+        basePrice: breakdown.basePrice,
+        customizationTotal: breakdown.customizationTotal,
+      },
+      addedAt: Date.now(),
+    };
+
+    setStudioCart((prev) => [newItem, ...prev]);
+    setMarketplaceCart((prev) => [mpItem, ...prev]);
+    showToast(`Added Custom ${garmentLabel} to cart.`);
+
+    if (account && !account.isLocalFallback) {
+      void syncCartItemToFirestore(account.uid, newItem).catch((err) => {
+        console.error('Cart Firestore sync error:', err);
+      });
+    }
+  };
+
+  const handleUpdateStudioCartQty = (id: string, delta: number) => {
+    const target = studioCart.find((item) => item.id === id);
+    if (!target) return;
+    const nextQty = target.quantity + delta;
+    if (nextQty <= 0) {
+      handleRemoveStudioCartItem(id);
+      return;
+    }
+    setStudioCart((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, quantity: nextQty } : item)),
+    );
+    if (account && !account.isLocalFallback) {
+      void updateCartItemQtyInFirestore(account.uid, id, nextQty, target.config.size).catch(() => {});
+    }
+  };
+
+  const handleRemoveStudioCartItem = (id: string) => {
+    setStudioCart((prev) => prev.filter((item) => item.id !== id));
+    if (account && !account.isLocalFallback) {
+      void deleteCartItemFromFirestore(account.uid, id).catch(() => {});
+    }
+  };
+
+  const handleApplyCatalogDesign = (spec: UnifiedCatalogSpec, targetColor: GarmentColor) => {
+    const numStr = padDesignNumber(spec.number);
+    const nextId = `ascent-${numStr}-${targetColor}`;
+    setStudioConfig((prev) => {
+      const nextGarment = isJerseyOnlyGarment(prev.garment) ? 'tshirt' : prev.garment;
+      const nextSize = getValidSizeForGarment(nextGarment, prev.size);
       const activeSide = prev.activeSide;
       const targetLayer =
         (prev.selectedLayerId
           ? prev.layers.find((l) => l.id === prev.selectedLayerId && l.side === activeSide)
           : null) ?? prev.layers.find((l) => l.side === activeSide);
-
       const designObj = GRAPHIC_DESIGNS.find((d) => d.id === nextId);
       const specLabel = designObj ? formatDesignLabel(designObj) : `${numStr} · ${spec.name}`;
 
       if (targetLayer) {
         return {
           ...prev,
+          garment: nextGarment,
+          size: nextSize,
           color: targetColor,
           layers: prev.layers.map((l) =>
             l.id === targetLayer.id
@@ -461,23 +1338,7 @@ export default function App() {
         };
       }
 
-      const defaultY =
-        prev.garment === 'pant' ||
-        prev.garment === 'jeans' ||
-        prev.garment === 'cargo_pants' ||
-        prev.garment === 'joggers' ||
-        prev.garment === 'sweatpants'
-          ? 0.08
-          : prev.garment === 'purse' || prev.garment === 'phone'
-            ? 0
-            : 0.14;
-      const defaultScale =
-        prev.garment === 'cap' ||
-        prev.garment === 'purse' ||
-        prev.garment === 'lighter' ||
-        prev.garment === 'phone'
-          ? 0.76
-          : 0.85;
+      const defaultScale = 0.85;
       const created: PlacedDesign = {
         id: `layer_${Date.now().toString(36)}`,
         designId: nextId,
@@ -486,7 +1347,7 @@ export default function App() {
         sizeTier: scaleToSizeTier(defaultScale, 'design'),
         label: specLabel,
         x: 0,
-        y: defaultY,
+        y: 0.14,
         scale: defaultScale,
         rotation: 0,
         removeBg: true,
@@ -495,6 +1356,8 @@ export default function App() {
       };
       return {
         ...prev,
+        garment: nextGarment,
+        size: nextSize,
         color: targetColor,
         layers: [
           ...prev.layers.map((l) => ({
@@ -506,338 +1369,194 @@ export default function App() {
         selectedLayerId: created.id,
       };
     });
-
     setCatalogOpen(false);
-    setInStudio(true);
+    setSecondaryView('studio');
   };
 
-  const handleCreateAccount = async (params: {
-    displayName: string;
-    email: string;
-    password: string;
-    gender: Gender;
-    phone?: string;
-    phoneVerified?: boolean;
-  }): Promise<{ ok: boolean; notice?: string; error?: string }> => {
-    const normalizedEmail = params.email.trim().toLowerCase();
-    if (!isValidEmailFormat(normalizedEmail)) {
-      return { ok: false, error: 'Please enter a valid email address.' };
-    }
-    if (params.password.length < 6) {
-      return { ok: false, error: 'Password must be at least 6 characters.' };
-    }
-
+  const handleSaveLook = async (name: string) => {
+    setSavingLook(true);
     try {
-      const { account: newAcc, verificationSent } = await registerWithEmailPassword({
-        ...params,
-        email: normalizedEmail,
+      const saved = await saveLookToBackendApi({
+        name,
+        config: studioConfig,
+        thumbnailDataUrl: looksCapturePreview,
+        ownerUid: account?.uid,
+        ownerEmail: account?.email,
       });
-      setAccount(newAcc);
-
-      if (normalizedEmail === APP_OWNER_EMAIL) {
-        setAllCustomerOrders(await fetchAllOrdersForOwner());
-      }
-
-      try {
-        const fbInbox = await fetchInboxEmails(newAcc.uid);
-        setInbox(fbInbox);
-      } catch {
-        setInbox((prev) => [
-          {
-            id: `welcome_${Date.now()}`,
-            toEmail: normalizedEmail,
-            subject: 'Welcome to Ascent Shop — Account Confirmed',
-            body: `Hello ${params.displayName},\n\nWelcome to Ascent Shop Atelier! Your account is active.\n\n— Ascent Shop Atelier`,
-            type: 'welcome',
-            createdAt: Date.now(),
-          },
-          ...prev,
-        ]);
-      }
-
-      return {
-        ok: true,
-        notice: verificationSent
-          ? `Account created! Verification email sent to ${normalizedEmail} and saved in your Account Inbox.`
-          : `Account created and welcome email delivered to your Account Inbox.`,
-      };
-    } catch (err) {
-      const parsed = formatAuthError(err);
-      if (parsed.code === 'auth/operation-not-allowed') {
-        try {
-          const localAcc = await registerLocalCredential({
-            ...params,
-            email: normalizedEmail,
-          });
-          const welcomeEmail: EmailMessage = {
-            id: `welcome_${Date.now()}`,
-            toEmail: normalizedEmail,
-            subject: 'Welcome to Ascent Shop — Account Confirmed',
-            body: `Hello ${params.displayName},\n\nWelcome to Ascent Shop! Customize any of our 24 3D products with 173 prints, custom photos, and your sketched 3D avatar.\n\n— Ascent Shop Atelier`,
-            type: 'welcome',
-            createdAt: Date.now(),
-          };
-          setAccount(localAcc);
-          setInbox((prev) => [welcomeEmail, ...prev]);
-
-          if (normalizedEmail === APP_OWNER_EMAIL) {
-            setAllCustomerOrders(readLocalAllOrders());
-          }
-
-          return {
-            ok: true,
-            notice: 'Account created & welcome email delivered to your Account Inbox!',
-          };
-        } catch (localErr) {
-          return { ok: false, error: formatAuthError(localErr).message };
-        }
-      }
-      return { ok: false, error: parsed.message };
-    }
-  };
-
-  const handleSignIn = async (
-    email: string,
-    password: string,
-  ): Promise<{ ok: boolean; error?: string }> => {
-    const normalizedEmail = email.trim().toLowerCase();
-    if (!isValidEmailFormat(normalizedEmail)) {
-      return { ok: false, error: 'Please enter a valid email address.' };
-    }
-    if (password.length < 6) {
-      return { ok: false, error: 'Password must be at least 6 characters.' };
-    }
-
-    try {
-      const signedIn = await loginWithEmailPassword(normalizedEmail, password);
-      setAccount(signedIn);
-      const [fbInbox, fbOrders] = await Promise.all([
-        fetchInboxEmails(signedIn.uid),
-        fetchOrdersFromFirestore(signedIn.uid),
-      ]);
-      setInbox(fbInbox);
-      setOrders(fbOrders);
-      if (signedIn.email.toLowerCase() === APP_OWNER_EMAIL) {
-        const masterOrders = await fetchAllOrdersForOwner();
-        setAllCustomerOrders(masterOrders);
-      }
-      return { ok: true };
-    } catch (err) {
-      const parsed = formatAuthError(err);
-      if (
-        parsed.code === 'auth/operation-not-allowed' ||
-        parsed.code === 'auth/invalid-credential' ||
-        parsed.code === 'auth/user-not-found'
-      ) {
-        try {
-          const verifiedLocal = await verifyLocalCredential(normalizedEmail, password);
-          setAccount(verifiedLocal);
-          if (verifiedLocal.email.toLowerCase() === APP_OWNER_EMAIL) {
-            setAllCustomerOrders(readLocalAllOrders());
-          }
-          return { ok: true };
-        } catch (localErr) {
-          const localParsed = formatAuthError(localErr);
-          if (
-            parsed.code !== 'auth/operation-not-allowed' &&
-            localParsed.code === 'auth/user-not-found'
-          ) {
-            return { ok: false, error: parsed.message };
-          }
-          return { ok: false, error: localParsed.message };
-        }
-      }
-      return { ok: false, error: parsed.message };
-    }
-  };
-
-  const handleGoogleSignIn = async (): Promise<{ ok: boolean; error?: string }> => {
-    try {
-      const signedIn = await loginWithGoogle('male');
-      setAccount(signedIn);
-      const [fbInbox, fbOrders] = await Promise.all([
-        fetchInboxEmails(signedIn.uid),
-        fetchOrdersFromFirestore(signedIn.uid),
-      ]);
-      setInbox(fbInbox);
-      setOrders(fbOrders);
-      if (signedIn.email.toLowerCase() === APP_OWNER_EMAIL) {
-        const masterOrders = await fetchAllOrdersForOwner();
-        setAllCustomerOrders(masterOrders);
-      }
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, error: formatAuthError(err).message };
-    }
-  };
-
-  const handleUpdateAccountGender = (gender: Gender) => {
-    setAccount((prev) => {
-      if (!prev) return prev;
-      const updated = { ...prev, gender };
-      if (!prev.isLocalFallback) {
-        void saveUserProfile({
-          uid: prev.uid,
-          email: prev.email,
-          displayName: prev.displayName,
-          gender,
-          phone: prev.phone,
-          phoneVerified: prev.phoneVerified,
-        });
-      }
-      return updated;
-    });
-  };
-
-  const handleUpdateAccountPhone = (phone: string, phoneVerified: boolean) => {
-    setAccount((prev) => {
-      if (!prev) return prev;
-      const updated = { ...prev, phone, phoneVerified };
-      if (!prev.isLocalFallback) {
-        void saveUserProfile({
-          uid: prev.uid,
-          email: prev.email,
-          displayName: prev.displayName,
-          gender: prev.gender,
-          phone,
-          phoneVerified,
-        });
-      }
-      return updated;
-    });
-  };
-
-  const handleRefreshOwnerOrders = async () => {
-    const master = await fetchAllOrdersForOwner();
-    setAllCustomerOrders(master);
-  };
-
-  const handleUpdateOrderStatus = async (orderId: string, status: OrderStatus) => {
-    await updateOrderStatusInOwnerDirectory(orderId, status);
-    setAllCustomerOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, status } : o)),
-    );
-    setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)));
-  };
-
-  const handleSignOut = async () => {
-    try {
+      setSavedLooks((prev) => [saved, ...prev.filter((l) => l.id !== saved.id)]);
       if (account && !account.isLocalFallback) {
-        await logoutUser();
+        void saveLookToFirestore(account.uid, saved).catch(() => {});
       }
-    } catch {
-      // Ignore sign-out errors
+      showToast(`Saved look "${name}".`);
+    } finally {
+      setSavingLook(false);
     }
-    setAccount(null);
-    setInbox([]);
-    setOrders([]);
-    localStorage.removeItem(LOCAL_ACCOUNT_KEY);
   };
 
-  const summarizeLayersForZone = (
-    layers: PlacedDesign[],
-    zones: StudioConfig['activeSide'][],
-  ): string => {
-    const matching = layers.filter((l) => zones.includes(l.side));
-    if (matching.length === 0) return 'None';
-    return matching
-      .map((l) => {
-        const meta = GRAPHIC_DESIGNS.find((d) => d.id === l.designId);
-        const label =
-          l.kind === 'custom_name'
-            ? `Name "${l.customText || l.label || 'Custom Text'}"`
-            : l.label || formatDesignLabel(meta);
-        return zones.length > 1
-          ? `[${formatSideLabel(l.side, studioConfig.garment)}] ${label}`
-          : label;
-      })
-      .join(' + ');
-  };
-
-  const handleAddToCart = (thumbnailDataUrl: string) => {
-    const isRealGarment = Boolean(studioConfig.realGarment?.previewIn3D);
-    const frontSummary = isRealGarment
-      ? `${studioConfig.realGarment!.spec.title} (Real Front)`
-      : summarizeLayersForZone(studioConfig.layers, ['front']);
-    const backAndSleevesSummary = isRealGarment
-      ? studioConfig.realGarment?.backImageDataUrl
-        ? 'Real Back Photo Preserved'
-        : 'Front Source Locked'
-      : summarizeLayersForZone(studioConfig.layers, [
-          'back',
-          'left_sleeve',
-          'right_sleeve',
-        ]);
-
-    const breakdown = calculateGarmentCustomizationPrice({
-      garment: studioConfig.garment,
-      color: studioConfig.color,
-      size: studioConfig.size,
-      layers: studioConfig.layers,
-      lighterColorHex: studioConfig.lighterColorHex,
+  const handleLoadLook = (look: SavedLookRecord) => {
+    const validSides = getPrintableSidesForGarment(look.garment);
+    const sanitizedLayers = sanitizeLayersForGarment(look.garment, look.layers);
+    setStudioConfig({
+      garment: look.garment,
+      color: look.color,
+      fabricToneHex: look.fabricToneHex,
+      size: getValidSizeForGarment(look.garment, look.size),
+      activeSide: validSides[0] ?? 'front',
+      layers: sanitizedLayers,
+      selectedLayerId: sanitizedLayers[0]?.id ?? null,
     });
+    setLooksModalOpen(false);
+    setSecondaryView('studio');
+  };
 
-    const newItem: CartItem = {
-      id: `item_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      config: structuredClone(studioConfig),
-      unitPrice: breakdown.unitPrice,
-      basePrice: breakdown.basePrice,
-      designsTotal: breakdown.designsTotal,
-      namesTotal: breakdown.namesTotal,
-      customizationTotal: breakdown.customizationTotal,
-      pricingBreakdown: breakdown,
-      quantity: 1,
-      frontDesignName: frontSummary,
-      backDesignName: backAndSleevesSummary,
-      thumbnailDataUrl,
-      createdAt: Date.now(),
+  const handleDeleteLook = async (lookId: string) => {
+    setSavedLooks((prev) => prev.filter((l) => l.id !== lookId));
+    await deleteSavedLookApi(lookId);
+    if (account && !account.isLocalFallback) {
+      await deleteLookFromFirestore(account.uid, lookId);
+    }
+  };
+
+  // Unified Marketplace Order Submission
+  const handlePlaceMarketplaceOrder = async (payload: {
+    customerName: string;
+    customerEmail: string;
+    phone: string;
+    shippingAddress: string;
+    city: string;
+    country: CountryCode;
+    shippingMethod: 'standard' | 'express';
+    paymentMethod: PaymentMethod;
+    promoCode?: string;
+    totalUsd: number;
+  }): Promise<OrderRecord> => {
+    const now = Date.now();
+    const orderNumber = `ASC-${Math.floor(100000 + Math.random() * 900000)}`;
+    const itemsCount = marketplaceCart.reduce((s, it) => s + it.quantity, 0);
+    const itemsSummary = marketplaceCart
+      .map((it) => {
+        const meta = [it.selectedColor, it.selectedSize].filter(Boolean).join(', ');
+        return `${it.quantity}x ${it.title}${meta ? ` (${meta})` : ''}${it.customizationSummary ? ` — ${it.customizationSummary}` : ''}`;
+      })
+      .join(' | ')
+      .slice(0, 980);
+
+    // If every item is a studio garment, run HMAC server validation
+    const allStudio =
+      marketplaceCart.length > 0 &&
+      studioCart.length > 0 &&
+      marketplaceCart.every((mi) => studioCart.some((si) => si.id === mi.id));
+
+    let verifiedFields: Partial<OrderRecord> = {};
+    if (allStudio) {
+      try {
+        const validated = await validateCheckoutWithServer(studioCart, payload.promoCode);
+        verifiedFields = {
+          basePriceTotal: validated.basePriceTotal,
+          designsTotal: validated.designsTotal,
+          namesTotal: validated.namesTotal,
+          customizationTotal: validated.customizationTotal,
+          customizations: validated.customizations,
+          pricingBreakdownText: validated.pricingBreakdownText,
+          serverVerified: true,
+          verificationSignature: validated.verificationSignature,
+          ...(validated.promoCode ? { promoCode: validated.promoCode } : {}),
+          ...(validated.discountAmount > 0 ? { discountAmount: validated.discountAmount } : {}),
+        };
+      } catch {
+        // Proceed with marketplace order payload
+      }
+    }
+
+    const cleanPhone = sanitizePhoneForFirestore(payload.phone);
+    const order: OrderRecord = {
+      id: `order_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      orderNumber,
+      customerName: payload.customerName.trim(),
+      customerEmail: payload.customerEmail.trim().toLowerCase(),
+      phone: cleanPhone,
+      phoneVerified: Boolean(account?.phoneVerified),
+      shippingAddress: `${payload.shippingAddress.trim()}`,
+      city: `${payload.city.trim()}, ${payload.country}`,
+      paymentMethod: payload.paymentMethod,
+      itemsSummary: itemsSummary || 'Ascent Shop Order',
+      itemsCount: Math.max(1, itemsCount),
+      ...verifiedFields,
+      ...(payload.promoCode && !verifiedFields.promoCode ? { promoCode: payload.promoCode } : {}),
+      totalAmount: Math.max(1, Number(payload.totalUsd.toFixed(2))),
+      currencyAtOrder: profile.currency,
+      status: 'confirmed',
+      createdAt: now,
     };
 
-    setCart((prev) => [newItem, ...prev]);
-
-    if (account && !account.isLocalFallback) {
-      void syncCartItemToFirestore(account.uid, newItem).catch((err) => {
-        console.error('Cart Firestore sync error:', err);
-      });
-    }
-  };
-
-  const handleUpdateCartQuantity = (id: string, delta: number) => {
-    const target = cart.find((item) => item.id === id);
-    if (!target) return;
-    const nextQty = target.quantity + delta;
-
-    if (nextQty <= 0) {
-      handleRemoveCartItem(id);
-      return;
-    }
-
-    setCart((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, quantity: nextQty } : item)),
+    const persisted = await persistOrderToBackend(
+      order,
+      allStudio ? studioCart : [],
+      payload.promoCode,
     );
 
+    const savedOrder = persisted ?? order;
+
     if (account && !account.isLocalFallback) {
-      void updateCartItemQtyInFirestore(
-        account.uid,
-        id,
-        nextQty,
-        target.config.size,
-      ).catch((err) => {
-        console.error('Cart quantity Firestore sync error:', err);
+      const emailMsg: EmailMessage = {
+        id: `order_email_${now}`,
+        toEmail: savedOrder.customerEmail,
+        subject: `Ascent Shop Order Placed · ${savedOrder.orderNumber}`,
+        body: `Hello ${savedOrder.customerName},\n\nYour order (${savedOrder.orderNumber}) has been received.\n\nItems:\n${savedOrder.itemsSummary}\n\nPayment: ${
+          savedOrder.paymentMethod === 'cash_whatsapp'
+            ? `Cash on Delivery / WhatsApp (${OWNER_WHATSAPP_DISPLAY})`
+            : 'Online Payment — Pending Provider Verification'
+        }\nTotal: $${savedOrder.totalAmount.toFixed(2)}\n\n— Ascent Shop`,
+        type: 'order',
+        createdAt: now,
+      };
+      await Promise.all([
+        recordOrderInOwnerDirectory(savedOrder, account.uid).catch(() => {}),
+        createOrderInFirestore(account.uid, savedOrder).catch(() => {}),
+        recordInboxEmail(account.uid, emailMsg).catch(() => {}),
+        ...studioCart.map((item) => deleteCartItemFromFirestore(account.uid, item.id).catch(() => {})),
+      ]);
+    } else if (account?.isLocalFallback) {
+      await recordOrderInOwnerDirectory(savedOrder, account.uid).catch(() => {});
+    }
+
+    // Record real purchase analytics events
+    for (const it of marketplaceCart) {
+      void recordAnalyticsEventApi({
+        type: 'purchase',
+        productId: it.productId,
+        userUid: account?.uid,
+        valueUsd: it.price * it.quantity,
       });
     }
-  };
+    setProducts((prev) =>
+      prev.map((p) => {
+        const boughtQty = marketplaceCart
+          .filter((it) => it.productId === p.id)
+          .reduce((s, it) => s + it.quantity, 0);
+        return boughtQty > 0
+          ? { ...p, stats: { ...p.stats, purchases: p.stats.purchases + boughtQty } }
+          : p;
+      }),
+    );
 
-  const handleRemoveCartItem = (id: string) => {
-    setCart((prev) => prev.filter((item) => item.id !== id));
-    if (account && !account.isLocalFallback) {
-      void deleteCartItemFromFirestore(account.uid, id).catch((err) => {
-        console.error('Cart delete Firestore sync error:', err);
-      });
+    // Refresh order tracking meta & rewards
+    if (account) {
+      void fetchOrderMetaMapApi().then(setOrderMetaMap).catch(() => {});
+      void fetchRewardsApi().then(setRewards).catch(() => {});
     }
+
+    setOrders((prev) => [savedOrder, ...prev]);
+    setAllCustomerOrders((prev) => [savedOrder, ...prev]);
+    setMarketplaceCart([]);
+    setStudioCart([]);
+    setCheckoutPromo({});
+    showToast(`Order ${savedOrder.orderNumber} placed.`);
+    return savedOrder;
   };
 
-  const handlePlaceOrder = async (shipping: {
+  // Studio-only order placement wrapper (kept compatible with StudioView prop)
+  const handlePlaceStudioOrder = async (shipping: {
     customerName: string;
     customerEmail: string;
     phone: string;
@@ -848,215 +1567,493 @@ export default function App() {
     cardBrand?: string;
     cardLast4?: string;
     whatsappNotified?: boolean;
+    promoCode?: string;
   }): Promise<OrderRecord> => {
-    const validated = await validateCheckoutWithServer(cart);
-    const itemsCount = validated.itemsCount;
-    const totalAmount = validated.totalAmount;
-    const itemsSummary = cart
-      .map((item) => {
-        if (item.config.realGarment?.previewIn3D) {
-          return `${item.quantity}x Real Garment: ${item.config.realGarment.spec.title} (${item.config.realGarment.spec.colorNotes}, ${item.config.size})`;
-        }
-        const baseLabel =
-          GARMENT_CATALOG.find((g) => g.id === item.config.garment)?.label ?? 'Product';
-        const phoneSuffix =
-          item.config.garment === 'phone'
-            ? ` · ${getPhoneCaseModel(item.config.phoneModelId).name}`
-            : '';
-        return `${item.quantity}x ${baseLabel}${phoneSuffix} (${item.config.color}, ${item.config.size}, Front: ${item.frontDesignName}, Back/Sleeves: ${item.backDesignName})`;
-      })
-      .join(' | ');
-
-    const orderNumber = `ASC-${Math.floor(100000 + Math.random() * 900000)}`;
-    const now = Date.now();
-    const order: OrderRecord = {
-      id: `order_${now}_${Math.random().toString(36).slice(2, 6)}`,
-      orderNumber,
+    const validated = await validateCheckoutWithServer(studioCart, shipping.promoCode);
+    return handlePlaceMarketplaceOrder({
       customerName: shipping.customerName,
       customerEmail: shipping.customerEmail,
       phone: shipping.phone,
-      phoneVerified: shipping.phoneVerified,
       shippingAddress: shipping.shippingAddress,
       city: shipping.city,
+      country: profile.country,
+      shippingMethod: 'standard',
       paymentMethod: shipping.paymentMethod,
-      ...(shipping.cardBrand ? { cardBrand: shipping.cardBrand } : {}),
-      ...(shipping.cardLast4 ? { cardLast4: shipping.cardLast4 } : {}),
-      ...(shipping.whatsappNotified !== undefined
-        ? { whatsappNotified: shipping.whatsappNotified }
-        : {}),
-      itemsSummary,
-      itemsCount,
-      basePriceTotal: validated.basePriceTotal,
-      designsTotal: validated.designsTotal,
-      namesTotal: validated.namesTotal,
-      customizationTotal: validated.customizationTotal,
-      customizations: validated.customizations,
-      pricingBreakdownText: validated.pricingBreakdownText,
-      serverVerified: true,
-      verificationSignature: validated.verificationSignature,
-      totalAmount,
-      status: 'confirmed',
-      createdAt: now,
-    };
+      promoCode: shipping.promoCode,
+      totalUsd: validated.totalAmount,
+    });
+  };
 
-    const paymentLine =
-      shipping.paymentMethod === 'credit_card'
-        ? `Payment Method: ${shipping.cardBrand || 'Card'} ending in •••• ${shipping.cardLast4 || '0000'} (Paid)`
-        : `Payment Method: Cash via WhatsApp (${OWNER_WHATSAPP_DISPLAY})`;
-
-    const totalLabel =
-      shipping.paymentMethod === 'credit_card'
-        ? `Total Paid: $${totalAmount.toFixed(2)}`
-        : `Total Due on Delivery: $${totalAmount.toFixed(2)}`;
-
-    const emailBody = `Hello ${shipping.customerName},\n\nThank you for designing with Ascent Shop! Your order (${orderNumber}) is confirmed.\n\nItems:\n${itemsSummary}\n\nPrice Breakdown:\n${validated.pricingBreakdownText}\n\nDelivery Address: ${shipping.shippingAddress}, ${shipping.city}\nPhone: ${shipping.phone}${shipping.phoneVerified ? ' (Verified)' : ''}\n${paymentLine}\n${totalLabel}\n\n— Ascent Shop Atelier`.slice(0, 1950);
-
-    const emailMsg: EmailMessage = {
-      id: `order_email_${now}`,
-      toEmail: shipping.customerEmail,
-      subject: `Ascent Shop Order Confirmed · ${orderNumber}`,
-      body: emailBody,
-      type: 'order',
-      createdAt: now,
-    };
-
-    await recordOrderInOwnerDirectory(order, account?.uid);
-
-    if (account && !account.isLocalFallback) {
-      await Promise.all([
-        createOrderInFirestore(account.uid, order),
-        recordInboxEmail(account.uid, emailMsg),
-        ...cart.map((item) => deleteCartItemFromFirestore(account.uid, item.id)),
-      ]);
-    }
-
-    setAllCustomerOrders((prev) => [order, ...prev]);
-    setOrders((prev) => [order, ...prev]);
-    setInbox((prev) => [emailMsg, ...prev]);
-    setCart([]);
-
-    return order;
+  const handleMarkNotificationRead = (id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    void markNotificationReadApi(id);
   };
 
   const activeLayerForModal =
     (studioConfig.selectedLayerId
       ? studioConfig.layers.find((l) => l.id === studioConfig.selectedLayerId)
-      : null) ??
-    studioConfig.layers.find((l) => l.side === studioConfig.activeSide);
+      : null) ?? studioConfig.layers.find((l) => l.side === studioConfig.activeSide);
 
-  return (
-    <>
-      {!inStudio ? (
-        <OnboardingFlow
-          step={onboardingStep}
-          garment={selectedGarment}
-          color={selectedColor}
-          lighterColorHex={studioConfig.lighterColorHex}
-          phoneModelId={studioConfig.phoneModelId}
-          account={account}
-          onSelectGarment={(g) => {
-            setSelectedGarment(g);
-            const validSides = getPrintableSidesForGarment(g);
-            setStudioConfig((prev) => ({
-              ...prev,
-              garment: g,
-              size: getValidSizeForGarment(g, prev.size),
-              activeSide: validSides.includes(prev.activeSide) ? prev.activeSide : 'front',
-              phoneModelId:
-                g === 'phone'
-                  ? prev.phoneModelId || DEFAULT_PHONE_MODEL_ID
-                  : prev.phoneModelId,
-            }));
-          }}
-          onSelectPhoneModel={(modelId) => {
-            setSelectedGarment('phone');
-            setStudioConfig((prev) => ({
-              ...prev,
-              garment: 'phone',
-              size: 'OS',
-              activeSide: 'front',
-              phoneModelId: modelId,
-            }));
-          }}
-          onSelectColor={(c) => {
-            setSelectedColor(c);
-            handleEnterStudio(c);
-          }}
-          onSelectLighterColor={(hex, _trimHex, edition) => {
-            setSelectedGarment('lighter');
-            setSelectedColor(edition);
-            setStudioConfig((prev) => ({
-              ...prev,
-              garment: 'lighter',
-              color: edition,
-              size: 'OS',
-              activeSide: 'front',
-              lighterColorHex: hex,
-              layers: prev.layers.map((layer) => ({
-                ...layer,
-                designId: resolveDesignForColor(layer.designId, edition),
-                removeBg: layer.removeBg !== false,
-              })),
-            }));
-            setInStudio(true);
-          }}
-          onSetStep={setOnboardingStep}
-          onEnterStudio={() => handleEnterStudio()}
-          onUploadRealGarment={(file) => void handleOnboardingRealGarmentUpload(file)}
-          realGarmentBusy={onboardingRealBusy}
-          onOpenCatalog={() => setCatalogOpen(true)}
-          onOpenAccountModal={handleOpenAccountModal}
-        />
-      ) : (
+  // Full-screen preserved 3D Studio mode
+  if (secondaryView === 'studio') {
+    return (
+      <>
         <StudioView
           config={studioConfig}
           account={account}
-          cart={cart}
-          initialSheet={initialStudioSheet}
-          onConsumeInitialSheet={() => setInitialStudioSheet(null)}
+          cart={studioCart}
+          savedLooksCount={savedLooks.length}
+          activeModel3dUrl={
+            products.find((p) => p.garmentType === studioConfig.garment && p.model3dUrl)
+              ?.model3dUrl
+          }
+          priceOverrides={garmentPriceOverrides}
           onChangeConfig={setStudioConfig}
-          onAddToCart={handleAddToCart}
-          onUpdateCartQuantity={handleUpdateCartQuantity}
-          onRemoveCartItem={handleRemoveCartItem}
-          onPlaceOrder={handlePlaceOrder}
+          onAddToCart={handleAddStudioToCart}
+          onUpdateCartQuantity={handleUpdateStudioCartQty}
+          onRemoveCartItem={handleRemoveStudioCartItem}
+          onPlaceOrder={handlePlaceStudioOrder}
           onOpenCatalog={() => setCatalogOpen(true)}
-          onOpenAccountModal={(tab) => handleOpenAccountModal({ tab })}
-          onBackToWelcome={() => {
-            setInitialStudioSheet(null);
-            setOnboardingStep(1);
-            setInStudio(false);
+          onOpen3DCatalog={() => setCatalog3DOpen(true)}
+          onOpenLooksModal={(thumb) => {
+            setLooksCapturePreview(thumb);
+            setLooksModalOpen(true);
           }}
+          onOpenSizeGuide={() => setSizeGuideOpen(true)}
+          onOpenAccountModal={() => {
+            setActiveTab('account');
+            setSecondaryView('none');
+          }}
+          onBackToWelcome={() => setSecondaryView('none')}
+        />
+
+        <Catalog40Modal
+          open={catalogOpen}
+          currentColor={studioConfig.color}
+          activeDesignId={activeLayerForModal?.designId}
+          onClose={() => setCatalogOpen(false)}
+          onApplyDesign={handleApplyCatalogDesign}
+        />
+
+        <Catalog3DMockupModal
+          open={catalog3DOpen}
+          initialGarment={studioConfig.garment}
+          initialColor={studioConfig.color}
+          initialToneHex={studioConfig.fabricToneHex}
+          initialSize={studioConfig.size}
+          priceOverrides={garmentPriceOverrides}
+          onClose={() => setCatalog3DOpen(false)}
+          onSelectForStudio={({ garment, color, fabricToneHex, size, side }) => {
+            setStudioConfig((prev) => ({
+              ...prev,
+              garment,
+              color,
+              fabricToneHex,
+              size,
+              activeSide: side,
+              selectedLayerId: null,
+            }));
+          }}
+        />
+
+        <SizeGuideModal
+          open={sizeGuideOpen}
+          garment={studioConfig.garment}
+          currentSize={studioConfig.size}
+          onSelectSize={(sz) => setStudioConfig((prev) => ({ ...prev, size: sz }))}
+          onClose={() => setSizeGuideOpen(false)}
+        />
+
+        <SavedLooksModal
+          open={looksModalOpen}
+          looks={savedLooks}
+          currentConfig={studioConfig}
+          saving={savingLook}
+          onSaveLook={handleSaveLook}
+          onLoadLook={handleLoadLook}
+          onDeleteLook={handleDeleteLook}
+          onClose={() => setLooksModalOpen(false)}
+        />
+      </>
+    );
+  }
+
+  return (
+    <>
+      {showIntro && <AnimatedIntro onComplete={() => setShowIntro(false)} />}
+
+      <MarketplaceShell
+        activeTab={activeTab}
+        secondaryView={secondaryView}
+        onSelectTab={handleSelectTab}
+        onOpenSecondary={handleOpenSecondary}
+        onOpenCategory={handleOpenCategory}
+        onViewProduct={handleViewProduct}
+        searchQuery={searchQuery}
+        onChangeSearchQuery={setSearchQuery}
+        onSubmitSearch={handleSubmitSearch}
+        recentSearches={recentSearches}
+        products={products}
+        cartCount={totalCartCount}
+        onOpenCart={() => setCartOpen(true)}
+        onOpenAiAssistant={() => setAiDrawerOpen(true)}
+        notifications={notifications}
+        onMarkNotificationRead={handleMarkNotificationRead}
+        account={account}
+        theme={profile.theme}
+        onToggleTheme={() =>
+          setProfile((prev) => ({ ...prev, theme: prev.theme === 'dark' ? 'light' : 'dark' }))
+        }
+        locale={profile.language}
+        onChangeLocale={(language: LocaleCode) => setProfile((prev) => ({ ...prev, language }))}
+        currency={profile.currency}
+        onChangeCurrency={(currency: CurrencyCode) => {
+          setProfile((prev) => ({ ...prev, currency }));
+          if (currency === 'IQD' && (!fxSnapshot || fxSnapshot.isStale)) {
+            void fetchFxRatesApi().then(setFxSnapshot).catch(() => {});
+          }
+        }}
+        country={profile.country}
+        onChangeCountry={(country: CountryCode) => setProfile((prev) => ({ ...prev, country }))}
+        maintenanceBanner={settings.maintenanceBanner}
+        isAdmin={isAdmin}
+        onOpenAdmin={() => handleOpenSecondary('admin')}
+        flashSaleEnabled={Boolean(settings.flashSaleEnabled)}
+        flashSaleHeadline={settings.flashSaleHeadline}
+        flashSaleEndsAt={settings.flashSaleEndsAt}
+        activeEvent={activeEvent}
+        fx={fxSnapshot}
+        enabledLanguages={enabledLanguages}
+      >
+        {secondaryView === 'search' ? (
+          <SearchPage
+            query={submittedSearch}
+            products={products}
+            currency={profile.currency}
+            locale={profile.language}
+            fx={fxSnapshot}
+            wishlistIds={wishlistIds}
+            recentSearches={recentSearches}
+            onBack={() => setSecondaryView('none')}
+            onSubmitSearch={handleSubmitSearch}
+            onViewProduct={handleViewProduct}
+            onAddToCart={handleAddMarketplaceItem}
+            onToggleWishlist={handleToggleWishlist}
+            onCustomize={handleCustomizeProduct}
+          />
+        ) : secondaryView === 'category_detail' ? (
+          <CategoryDetailView
+            categoryId={selectedCategoryId}
+            products={products}
+            currency={profile.currency}
+            fx={fxSnapshot}
+            wishlistIds={wishlistIds}
+            onBack={() => {
+              setActiveTab('categories');
+              setSecondaryView('none');
+            }}
+            onViewProduct={handleViewProduct}
+            onAddToCart={handleAddMarketplaceItem}
+            onToggleWishlist={handleToggleWishlist}
+            onCustomize={handleCustomizeProduct}
+          />
+        ) : secondaryView === 'product_detail' && activeProduct ? (
+          <ProductDetailPage
+            product={activeProduct}
+            allProducts={products}
+            reviews={reviews.filter((r) => r.productId === activeProduct.id && r.status === 'published')}
+            currency={profile.currency}
+            locale={profile.language}
+            fx={fxSnapshot}
+            account={account}
+            wishlistIds={wishlistIds}
+            wishlistCollections={wishlistCollections}
+            onBack={() => setSecondaryView('none')}
+            onAddToCart={handleAddMarketplaceItem}
+            onBuyNow={handleBuyNow}
+            onToggleWishlist={handleToggleWishlist}
+            onCustomize={handleCustomizeProduct}
+            onViewProduct={handleViewProduct}
+            onReviewCreated={(newReview) => {
+              setReviews((prev) => [newReview, ...prev]);
+              setProducts((prev) =>
+                prev.map((p) =>
+                  p.id === newReview.productId
+                    ? {
+                        ...p,
+                        stats: {
+                          ...p.stats,
+                          reviewCount: p.stats.reviewCount + 1,
+                          ratingSum: p.stats.ratingSum + newReview.rating,
+                        },
+                      }
+                    : p,
+                ),
+              );
+              if (account) void fetchRewardsApi().then(setRewards).catch(() => {});
+            }}
+            onToast={showToast}
+          />
+        ) : secondaryView === 'checkout' ? (
+          <CheckoutFlow
+            items={marketplaceCart}
+            currency={profile.currency}
+            locale={profile.language}
+            fx={fxSnapshot}
+            defaultCountry={profile.country}
+            account={account}
+            promoCode={checkoutPromo.code}
+            discountAmount={checkoutPromo.discount}
+            settings={settings}
+            onCancel={() => setSecondaryView('none')}
+            onSubmitOrder={handlePlaceMarketplaceOrder}
+            onDone={() => {
+              setActiveTab('account');
+              setSecondaryView('none');
+            }}
+          />
+        ) : secondaryView === 'admin' ? (
+          <AdminDashboard
+            account={account}
+            products={products}
+            orders={allCustomerOrders.length > 0 ? allCustomerOrders : orders}
+            orderMetaMap={orderMetaMap}
+            reviews={reviews}
+            currency={profile.currency}
+            onProductsUpdated={(nextList) =>
+              setProducts(attachMarketplaceMedia(nextList.filter((p) => !p.hiddenFromStore && p.status !== 'archived')))
+            }
+            onSettingsUpdated={(nextSettings) => {
+              setSettings(nextSettings);
+              void fetchPublicSettingsApi()
+                .then((pub) => {
+                  setActiveEvent(pub.activeEvent ?? null);
+                  if (pub.fx) setFxSnapshot(pub.fx);
+                  if (Array.isArray(pub.languages)) setEnabledLanguages(pub.languages);
+                  if (Array.isArray(pub.coupons)) setLiveCoupons(pub.coupons);
+                })
+                .catch(() => {});
+            }}
+            onOrderMetaUpdated={(meta) =>
+              setOrderMetaMap((prev) => ({ ...prev, [meta.orderId]: meta }))
+            }
+            onOpenAuth={() => setSecondaryView('welcome_auth')}
+            onLogin={(email, password, remember) =>
+              handleSignIn(email, password, remember, { stayOnAdmin: true })
+            }
+            onGoogleSignIn={(opts) =>
+              handleGoogleSignIn({ stayOnAdmin: true, loginHint: opts?.loginHint })
+            }
+            onSignOut={handleSignOut}
+            onVerifiedOwner={(verifiedEmail) => {
+              setAccount((prev) => {
+                if (!prev) return prev;
+                const updated: UserAccount = {
+                  ...prev,
+                  email: verifiedEmail,
+                  emailVerified: true,
+                  isLocalFallback: false,
+                };
+                void hydrateAuthenticatedMarketplaceData(updated);
+                return updated;
+              });
+            }}
+            onEventsChanged={() => {
+              void fetchPublicSettingsApi()
+                .then((pub) => {
+                  setActiveEvent(pub.activeEvent ?? null);
+                  if (pub.fx) setFxSnapshot(pub.fx);
+                  if (Array.isArray(pub.languages)) setEnabledLanguages(pub.languages);
+                  if (Array.isArray(pub.coupons)) setLiveCoupons(pub.coupons);
+                })
+                .catch(() => {});
+              void fetchMarketplaceProducts()
+                .then((list) => {
+                  if (list.length > 0) setProducts(attachMarketplaceMedia(list));
+                })
+                .catch(() => {});
+            }}
+            onToast={showToast}
+          />
+        ) : secondaryView === 'help' ? (
+          <HelpCenterPage
+            account={account}
+            tickets={tickets}
+            onTicketCreated={(t) => setTickets((prev) => [t, ...prev])}
+            onTicketUpdated={(t) => setTickets((prev) => prev.map((x) => (x.id === t.id ? t : x)))}
+            onToast={showToast}
+          />
+        ) : activeTab === 'home' ? (
+          <HomePage
+            products={products}
+            loading={productsLoading}
+            currency={profile.currency}
+            locale={profile.language}
+            fx={fxSnapshot}
+            activeEvent={activeEvent}
+            wishlistIds={wishlistIds}
+            recentlyViewedIds={recentlyViewedIds}
+            recentSearches={recentSearches}
+            onViewProduct={handleViewProduct}
+            onAddToCart={handleAddMarketplaceItem}
+            onToggleWishlist={handleToggleWishlist}
+            onCustomize={handleCustomizeProduct}
+            onOpenCategory={handleOpenCategory}
+            onSelectTab={handleSelectTab}
+            onOpenStudio={() => setSecondaryView('studio')}
+            onOpen3DCatalog={() => setCatalog3DOpen(true)}
+            onSubmitSearch={handleSubmitSearch}
+          />
+        ) : activeTab === 'rising' ? (
+          <RisingProductsPage
+            products={products}
+            currency={profile.currency}
+            fx={fxSnapshot}
+            wishlistIds={wishlistIds}
+            onViewProduct={handleViewProduct}
+            onAddToCart={handleAddMarketplaceItem}
+            onToggleWishlist={handleToggleWishlist}
+            onCustomize={handleCustomizeProduct}
+          />
+        ) : activeTab === 'trending' ? (
+          <TrendingNowPage
+            products={products}
+            currency={profile.currency}
+            fx={fxSnapshot}
+            wishlistIds={wishlistIds}
+            onViewProduct={handleViewProduct}
+            onAddToCart={handleAddMarketplaceItem}
+            onToggleWishlist={handleToggleWishlist}
+            onCustomize={handleCustomizeProduct}
+            onToast={showToast}
+          />
+        ) : activeTab === 'favorites' ? (
+          <CustomerFavoritesPage
+            products={products}
+            reviews={reviews}
+            currency={profile.currency}
+            fx={fxSnapshot}
+            wishlistIds={wishlistIds}
+            onViewProduct={handleViewProduct}
+            onAddToCart={handleAddMarketplaceItem}
+            onToggleWishlist={handleToggleWishlist}
+            onCustomize={handleCustomizeProduct}
+          />
+        ) : activeTab === 'categories' ? (
+          <CategoriesPage products={products} onOpenCategory={handleOpenCategory} />
+        ) : (
+          <AccountDashboard
+            account={account}
+            profile={profile}
+            orders={orders}
+            orderMetaMap={orderMetaMap}
+            products={products}
+            reviews={reviews}
+            notifications={notifications}
+            wishlistCollections={wishlistCollections}
+            quickWishlistIds={quickWishlistIds}
+            recentlyViewedIds={recentlyViewedIds}
+            coupons={liveCoupons}
+            fx={fxSnapshot}
+            rewards={rewards}
+            onUpdateProfile={(patch) => setProfile((prev) => ({ ...prev, ...patch }))}
+            onUpdateTheme={(theme: ThemeMode) => setProfile((prev) => ({ ...prev, theme }))}
+            onUpdateLocale={(language: LocaleCode) => setProfile((prev) => ({ ...prev, language }))}
+            onUpdateCurrency={(currency: CurrencyCode) => setProfile((prev) => ({ ...prev, currency }))}
+            onUpdateCountry={(country: CountryCode) => setProfile((prev) => ({ ...prev, country }))}
+            onSignOut={handleSignOut}
+            onOpenAuth={() => setSecondaryView('welcome_auth')}
+            onOpenAdmin={() => setSecondaryView('admin')}
+            onOpenHelp={() => setSecondaryView('help')}
+            onViewProduct={handleViewProduct}
+            onAddToCart={handleAddMarketplaceItem}
+            onWishlistChange={setWishlistCollections}
+            onOrderMetaUpdated={(meta) =>
+              setOrderMetaMap((prev) => ({ ...prev, [meta.orderId]: meta }))
+            }
+            onToast={showToast}
+          />
+        )}
+      </MarketplaceShell>
+
+      <CartDrawer
+        open={cartOpen}
+        items={marketplaceCart}
+        savedForLater={savedForLater}
+        currency={profile.currency}
+        locale={profile.language}
+        fx={fxSnapshot}
+        country={profile.country}
+        settings={settings}
+        onClose={() => setCartOpen(false)}
+        onUpdateQty={handleUpdateMarketplaceCartQty}
+        onRemove={handleRemoveMarketplaceCartItem}
+        onSaveForLater={handleSaveForLater}
+        onMoveToCart={handleMoveToCart}
+        onProceedCheckout={(code, discount) => {
+          setCheckoutPromo({ code, discount });
+          setCartOpen(false);
+          setSecondaryView('checkout');
+          scrollTopSmooth();
+        }}
+      />
+
+      <AiAssistantDrawer
+        open={aiDrawerOpen}
+        products={products}
+        currency={profile.currency}
+        onClose={() => setAiDrawerOpen(false)}
+        onViewProduct={(p) => {
+          setAiDrawerOpen(false);
+          handleViewProduct(p);
+        }}
+      />
+
+      {secondaryView === 'welcome_auth' && (
+        <WelcomeAuthScreen
+          onClose={() => setSecondaryView('none')}
+          onContinueGuest={() => {
+            setSecondaryView('none');
+            showToast('Continuing as guest.');
+          }}
+          onLogin={handleSignIn}
+          onRegister={handleCreateAccount}
+          onGoogleSignIn={handleGoogleSignIn}
+          onOpenAdmin={() => setSecondaryView('admin')}
         />
       )}
 
-      <Catalog40Modal
-        open={catalogOpen}
-        currentColor={studioConfig.color}
-        activeDesignId={activeLayerForModal?.designId}
-        onClose={() => setCatalogOpen(false)}
-        onApplyDesign={handleApplyCatalogDesign}
+      <Catalog3DMockupModal
+        open={catalog3DOpen}
+        initialGarment={studioConfig.garment}
+        initialColor={studioConfig.color}
+        initialToneHex={studioConfig.fabricToneHex}
+        initialSize={studioConfig.size}
+        priceOverrides={garmentPriceOverrides}
+        onClose={() => setCatalog3DOpen(false)}
+        onSelectForStudio={({ garment, color, fabricToneHex, size, side }) => {
+          setStudioConfig((prev) => ({
+            ...prev,
+            garment,
+            color,
+            fabricToneHex,
+            size,
+            activeSide: side,
+            selectedLayerId: null,
+          }));
+          setSecondaryView('studio');
+        }}
       />
 
-      <AccountModal
-        open={accountModalOpen}
-        initialMode={accountModalMode}
-        initialTab={accountModalTab}
-        prefillEmail={accountPrefillEmail}
-        account={account}
-        preferredGender={account?.gender ?? 'male'}
-        inbox={inbox}
-        orders={orders}
-        allCustomerOrders={allCustomerOrders}
-        onClose={() => setAccountModalOpen(false)}
-        onCreateAccount={handleCreateAccount}
-        onSignIn={handleSignIn}
-        onGoogleSignIn={handleGoogleSignIn}
-        onUpdateGender={handleUpdateAccountGender}
-        onUpdatePhone={handleUpdateAccountPhone}
-        onUpdateOrderStatus={handleUpdateOrderStatus}
-        onRefreshOwnerOrders={handleRefreshOwnerOrders}
-        onSignOut={handleSignOut}
-      />
+      {toastMsg && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-20 left-1/2 z-[120] -translate-x-1/2 rounded-xl border border-[#2563EB]/40 bg-[#0B122E] px-4 py-2.5 text-[13px] font-semibold text-white shadow-xl lg:bottom-6"
+        >
+          {toastMsg}
+        </div>
+      )}
     </>
   );
 }

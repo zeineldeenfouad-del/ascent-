@@ -3,17 +3,202 @@ import crypto from 'crypto';
 import express, { type Request, type Response } from 'express';
 import fs from 'fs';
 import path from 'path';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 import {
+  applyPromoDiscount,
   calculateGarmentCustomizationPrice,
+  PROMO_CODES,
   validateAndRecomputeCartOrder,
-} from './src/lib/pricing';
-import type { GarmentColor, GarmentSize, GarmentType, PlacedDesign } from './src/types/studio';
+  type RecomputedOrderValidation,
+} from './src/lib/pricing.ts';
+import { buildGarmentPriceOverrides } from './src/lib/adminPricing.ts';
+import {
+  APP_OWNER_EMAIL,
+  APPAREL_SIZES,
+  GARMENT_CATALOG,
+  GARMENT_COLOR_PRESETS,
+  isJerseyOnlyGarment,
+  sanitizeLayersForGarment,
+  SIZE_MEASUREMENTS,
+  VALID_GARMENT_TYPES,
+  type GarmentColor,
+  type GarmentSize,
+  type GarmentType,
+  type OrderRecord,
+  type OrderStatus,
+  type OwnerMessage,
+  type PlacedDesign,
+  type SavedLookRecord,
+} from './src/types/studio.ts';
+import {
+  createDefaultStore,
+  hydrateStore,
+  type AscentStoreData,
+} from './server/marketplaceStore.ts';
+import { registerMarketplaceRoutes } from './server/marketplaceRoutes.ts';
+import { computeFxSnapshot, fetchLiveUsdToIqdRate } from './server/fxService.ts';
+import { enqueueOrderProductionJobs, type TransientLayerArtwork } from './server/productionQueue.ts';
+import { sanitizeSvgPayload } from './server/svgSanitizer.ts';
+import { convertUsdToIqd } from './src/lib/i18n.ts';
+import {
+  applyEventDiscountToProduct,
+  getBaghdadDateParts,
+  resolveActiveStoreEvent,
+} from './src/lib/events.ts';
+import { isProductPurchasable } from './src/lib/productAssets.ts';
+import {
+  isAuthorizedAdminEmail,
+  type MarketplaceOrderStatus,
+} from './src/types/marketplace.ts';
+import { ORDER_STATUS_LABELS, ORDER_STATUS_SEQUENCE } from './src/lib/marketplace.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 const PRICING_SIGNING_KEY =
   process.env.PRICING_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+
+const FIREBASE_PROJECT_ID = (() => {
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { projectId?: string };
+    return parsed.projectId || '';
+  } catch {
+    return '';
+  }
+})();
+
+interface VerifiedFirebaseUser {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+}
+
+let cachedGoogleCerts: { certs: Record<string, string>; expiresAt: number } | null = null;
+
+async function fetchGooglePublicCerts(): Promise<Record<string, string>> {
+  if (cachedGoogleCerts && Date.now() < cachedGoogleCerts.expiresAt) {
+    return cachedGoogleCerts.certs;
+  }
+  const resp = await fetch(
+    'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com',
+  );
+  if (!resp.ok) {
+    throw new Error('Unable to fetch Firebase public signing certificates.');
+  }
+  const certs = (await resp.json()) as Record<string, string>;
+  const cacheControl = resp.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const ttlMs = maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) * 1000 : 3600_000;
+  cachedGoogleCerts = { certs, expiresAt: Date.now() + ttlMs };
+  return certs;
+}
+
+async function verifyFirebaseBearerToken(req: Request): Promise<VerifiedFirebaseUser | null> {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  const parts = token.split('.');
+  if (parts.length !== 3 || !FIREBASE_PROJECT_ID) return null;
+
+  try {
+    const [headerB64, payloadB64, sigB64] = parts;
+    const header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8')) as {
+      alg?: string;
+      kid?: string;
+    };
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+      aud?: string;
+      iss?: string;
+      sub?: string;
+      exp?: number;
+      iat?: number;
+      email?: string;
+      email_verified?: boolean;
+    };
+
+    if (header.alg !== 'RS256' || !header.kid) return null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      payload.aud !== FIREBASE_PROJECT_ID ||
+      payload.iss !== `https://securetoken.google.com/${FIREBASE_PROJECT_ID}` ||
+      !payload.sub ||
+      typeof payload.exp !== 'number' ||
+      payload.exp <= nowSec ||
+      typeof payload.iat !== 'number' ||
+      payload.iat > nowSec + 300
+    ) {
+      return null;
+    }
+
+    let certs = await fetchGooglePublicCerts();
+    let cert = certs[header.kid];
+    if (!cert) {
+      cachedGoogleCerts = null;
+      certs = await fetchGooglePublicCerts();
+      cert = certs[header.kid];
+    }
+    if (!cert) return null;
+
+    const verifier = crypto.createVerify('RSA-SHA256');
+    verifier.update(`${headerB64}.${payloadB64}`);
+    verifier.end();
+    const sigBuf = Buffer.from(sigB64, 'base64url');
+    if (!verifier.verify(cert, sigBuf)) return null;
+
+    return {
+      uid: payload.sub,
+      email: typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '',
+      emailVerified: Boolean(payload.email_verified),
+    };
+  } catch {
+    return null;
+  }
+}
+
+const DATA_DIR = path.resolve(process.cwd(), '.data');
+const STORE_FILE = path.join(DATA_DIR, 'ascent-store.json');
+
+function readStore(): AscentStoreData {
+  try {
+    if (!fs.existsSync(STORE_FILE)) {
+      return createDefaultStore();
+    }
+    const raw = fs.readFileSync(STORE_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<AscentStoreData>;
+    return hydrateStore(parsed);
+  } catch {
+    return createDefaultStore();
+  }
+}
+
+function writeStore(data: AscentStoreData): void {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(STORE_FILE, JSON.stringify(data, null, 2), 'utf8');
+}
+
+function signOrderPayload(validated: RecomputedOrderValidation): string {
+  const canonicalPayload = JSON.stringify({
+    itemsCount: validated.itemsCount,
+    basePriceTotal: validated.basePriceTotal,
+    designsTotal: validated.designsTotal,
+    namesTotal: validated.namesTotal,
+    promoCode: validated.promoCode ?? '',
+    discountAmount: validated.discountAmount ?? 0,
+    totalAmount: validated.totalAmount,
+    items: validated.items.map((it) => ({
+      id: it.id,
+      garment: it.garment,
+      quantity: it.quantity,
+      unitPrice: it.unitPrice,
+    })),
+  });
+
+  return crypto
+    .createHmac('sha256', PRICING_SIGNING_KEY)
+    .update(canonicalPayload)
+    .digest('hex')
+    .slice(0, 32);
+}
 
 function createGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -49,24 +234,14 @@ async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
   throw lastErr;
 }
 
-function sanitizeSvgMarkup(raw: string): string {
+function sanitizeAiSvgOutput(raw: string): string {
   const trimmed = raw.trim();
   const svgStart = trimmed.indexOf('<svg');
   const svgEnd = trimmed.lastIndexOf('</svg>');
   if (svgStart === -1 || svgEnd === -1) {
     throw new Error('AI did not return a valid SVG graphic.');
   }
-
-  let svg = trimmed.slice(svgStart, svgEnd + 6);
-  // Strip potentially unsafe elements or event attributes
-  svg = svg
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
-    .replace(/<(iframe|object|embed|link|meta)[^>]*>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/javascript:/gi, '')
-    .replace(/(href|xlink:href)\s*=\s*["']https?:\/\/[^"']*["']/gi, '');
-
+  let svg = sanitizeSvgPayload(trimmed.slice(svgStart, svgEnd + 6)).sanitized;
   if (!/viewBox\s*=/i.test(svg)) {
     svg = svg.replace('<svg', '<svg viewBox="0 0 512 512"');
   }
@@ -109,7 +284,38 @@ async function startServer() {
   app.use(express.json({ limit: '14mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, model: 'gemini-4-hydrogen' });
+    res.json({ ok: true, model: 'gemini-helium', timezone: 'Asia/Baghdad' });
+  });
+
+  app.get('/api/catalog', (_req: Request, res: Response) => {
+    const store = readStore();
+    const overrides = buildGarmentPriceOverrides(store.products);
+    const mergedGarments = GARMENT_CATALOG.map((g) => {
+      const ov = overrides[g.id];
+      return ov ? { ...g, price: ov.price, previousPrice: ov.previousPrice, dealLabel: ov.dealLabel } : g;
+    });
+    res.json({
+      ok: true,
+      garments: mergedGarments,
+      priceOverrides: overrides,
+      colorPresets: GARMENT_COLOR_PRESETS,
+      sizeMeasurements: SIZE_MEASUREMENTS,
+      promoCodes: store.coupons.filter((c) => c.active),
+      totalArtworkCount: 173,
+      updatedAt: Date.now(),
+    });
+  });
+
+  app.post('/api/promo/validate', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as { code?: string; subtotal?: number };
+    const subtotal = Math.max(0, Number(body.subtotal) || 0);
+    const store = readStore();
+    const result = applyPromoDiscount(subtotal, body.code, store.coupons);
+    if (!result.valid) {
+      res.status(400).json({ ok: false, ...result });
+      return;
+    }
+    res.json({ ok: true, ...result });
   });
 
   // Server-authoritative live clothing customization price calculation
@@ -120,15 +326,24 @@ async function startServer() {
         color?: GarmentColor;
         size?: GarmentSize;
         layers?: PlacedDesign[];
-        lighterColorHex?: string;
       };
-      const breakdown = calculateGarmentCustomizationPrice({
-        garment: body.garment ?? 'tshirt',
+      const store = readStore();
+      const overrides = buildGarmentPriceOverrides(store.products);
+      const garment = body.garment ?? 'tshirt';
+      const rawBreakdown = calculateGarmentCustomizationPrice({
+        garment,
         color: body.color,
         size: body.size,
         layers: Array.isArray(body.layers) ? body.layers : [],
-        lighterColorHex: body.lighterColorHex,
       });
+      const ov = overrides[garment];
+      const breakdown = ov
+        ? {
+            ...rawBreakdown,
+            basePrice: ov.price,
+            unitPrice: Math.round((ov.price + rawBreakdown.customizationTotal) * 100) / 100,
+          }
+        : rawBreakdown;
       res.json({ ok: true, breakdown });
     } catch (err) {
       res.status(400).json({
@@ -137,10 +352,11 @@ async function startServer() {
     }
   });
 
-  // Server-authoritative checkout validation & HMAC pricing signature (ignores any client-manipulated prices)
+  // Server-authoritative checkout validation & HMAC pricing signature
   app.post('/api/orders/validate-checkout', (req: Request, res: Response) => {
     try {
       const body = (req.body ?? {}) as {
+        promoCode?: string;
         items?: Array<{
           id?: string;
           quantity?: number;
@@ -149,13 +365,11 @@ async function startServer() {
             color?: GarmentColor;
             size?: GarmentSize;
             layers?: PlacedDesign[];
-            lighterColorHex?: string;
           };
           garment?: GarmentType;
           color?: GarmentColor;
           size?: GarmentSize;
           layers?: PlacedDesign[];
-          lighterColorHex?: string;
         }>;
       };
 
@@ -165,31 +379,34 @@ async function startServer() {
         return;
       }
 
-      const validated = validateAndRecomputeCartOrder(rawItems);
+      const store = readStore();
+      const activeEvent = resolveActiveStoreEvent(store.events, new Date());
+      // Block checkout for any unavailable, hidden, archived, or out-of-stock item
+      for (const item of rawItems) {
+        const garmentId = item.config?.garment ?? item.garment;
+        const matched = store.products.find(
+          (p) => (item.id && p.id === item.id) || (garmentId && p.garmentType === garmentId),
+        );
+        if (matched) {
+          const check = isProductPurchasable(matched);
+          if (!check.purchasable) {
+            res.status(400).json({ error: check.reason || `"${matched.title}" is currently unavailable.` });
+            return;
+          }
+        }
+      }
+      const discountedProducts = store.products.map((p) => applyEventDiscountToProduct(p, activeEvent));
+      const priceOverrides = buildGarmentPriceOverrides(discountedProducts);
+      const validated = validateAndRecomputeCartOrder(rawItems, body.promoCode, {
+        liveCoupons: store.coupons,
+        priceOverrides,
+      });
       if (validated.items.length === 0 || validated.totalAmount <= 0) {
         res.status(400).json({ error: 'No valid products found in checkout payload.' });
         return;
       }
 
-      const canonicalPayload = JSON.stringify({
-        itemsCount: validated.itemsCount,
-        basePriceTotal: validated.basePriceTotal,
-        designsTotal: validated.designsTotal,
-        namesTotal: validated.namesTotal,
-        totalAmount: validated.totalAmount,
-        items: validated.items.map((it) => ({
-          id: it.id,
-          garment: it.garment,
-          quantity: it.quantity,
-          unitPrice: it.unitPrice,
-        })),
-      });
-
-      const verificationSignature = crypto
-        .createHmac('sha256', PRICING_SIGNING_KEY)
-        .update(canonicalPayload)
-        .digest('hex')
-        .slice(0, 32);
+      const verificationSignature = signOrderPayload(validated);
 
       res.json({
         ok: true,
@@ -203,254 +420,529 @@ async function startServer() {
     }
   });
 
-  // 0. AI 3D Face Landmark & Skin-Tone Analyzer for Sculpted 3D Head Projection
-  app.post('/api/ai/analyze-face', async (req: Request, res: Response) => {
+  app.get('/api/orders', async (req: Request, res: Response) => {
+    const authUser = await verifyFirebaseBearerToken(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required to access order records.' });
+      return;
+    }
+
+    const store = readStore();
+    const isOwnerQuery = req.query.owner === '1';
+    const isStoreOwner = isAuthorizedAdminEmail(authUser.email) || authUser.email === APP_OWNER_EMAIL;
+
+    if (isOwnerQuery) {
+      if (!isStoreOwner) {
+        res.status(403).json({ error: 'Owner authorization required.' });
+        return;
+      }
+      res.json({
+        ok: true,
+        orders: [...store.orders].sort((a, b) => b.createdAt - a.createdAt),
+      });
+      return;
+    }
+
+    const emailFilter =
+      typeof req.query.email === 'string' ? req.query.email.trim().toLowerCase() : authUser.email;
+    if (emailFilter !== authUser.email && !isStoreOwner) {
+      res.status(403).json({ error: 'You may only view orders belonging to your account.' });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      orders: store.orders
+        .filter((o) => o.customerEmail.toLowerCase() === emailFilter)
+        .sort((a, b) => b.createdAt - a.createdAt),
+    });
+  });
+
+  app.post('/api/orders', (req: Request, res: Response) => {
     try {
-      const { imageBase64, mimeType } = req.body as {
-        imageBase64?: string;
-        mimeType?: string;
+      const raw = (req.body ?? {}) as Partial<OrderRecord> & {
+        cartItems?: Array<{
+          id?: string;
+          quantity?: number;
+          config?: {
+            garment?: GarmentType;
+            color?: GarmentColor;
+            fabricToneHex?: string;
+            size?: GarmentSize;
+            layers?: PlacedDesign[];
+            printTechnique?: string;
+            manifestId?: string;
+            manifestVersion?: string;
+          };
+        }>;
       };
-      if (!imageBase64 || typeof imageBase64 !== 'string') {
-        res.status(400).json({ error: 'Face photo data is required.' });
+      const orderNumber = String(raw.orderNumber ?? '').trim().slice(0, 32);
+      const customerName = String(raw.customerName ?? '').trim().slice(0, 80);
+      const customerEmail = String(raw.customerEmail ?? '').trim().toLowerCase().slice(0, 160);
+      const phone = String(raw.phone ?? '').trim().slice(0, 40);
+      const shippingAddress = String(raw.shippingAddress ?? '').trim().slice(0, 240);
+      const city = String(raw.city ?? '').trim().slice(0, 80);
+      const itemsSummary = String(raw.itemsSummary ?? '').trim().slice(0, 1000);
+
+      const storePre = readStore();
+      const recomputed =
+        Array.isArray(raw.cartItems) && raw.cartItems.length > 0
+          ? validateAndRecomputeCartOrder(raw.cartItems, raw.promoCode, {
+              liveCoupons: storePre.coupons,
+              priceOverrides: buildGarmentPriceOverrides(storePre.products),
+            })
+          : null;
+      const totalAmount = recomputed ? recomputed.totalAmount : Number(raw.totalAmount);
+
+      if (
+        !orderNumber ||
+        !customerName ||
+        !customerEmail ||
+        !phone ||
+        !shippingAddress ||
+        !city ||
+        !itemsSummary ||
+        !Number.isFinite(totalAmount) ||
+        totalAmount <= 0
+      ) {
+        res.status(400).json({ error: 'Invalid or incomplete order payload.' });
         return;
       }
 
-      const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/, '');
-      const cleanMime =
-        typeof mimeType === 'string' && mimeType.startsWith('image/')
-          ? mimeType
-          : 'image/jpeg';
-
-      const ai = createGeminiClient();
-      const response = await withRetry(() =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: {
-            parts: [
-              {
-                inlineData: {
-                  mimeType: cleanMime,
-                  data: cleanBase64,
-                },
-              },
-              {
-                text: 'Analyze the human face in this image for 3D sculpted mannequin head mapping. Estimate normalized [x, y] coordinates (0..1 from top-left) for leftEye, rightEye, noseTip, mouthCenter, plus natural skinToneHex, hairToneHex, and 3D sculptural proportions (jawWidth 0.8..1.2, noseDepth 0.8..1.35, cheekProminence 0.8..1.25).',
-              },
-            ],
-          },
-          config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                skinToneHex: { type: Type.STRING },
-                hairToneHex: { type: Type.STRING },
-                leftEye: { type: Type.ARRAY, items: { type: Type.NUMBER } },
-                rightEye: { type: Type.ARRAY, items: { type: Type.NUMBER } },
-                noseTip: { type: Type.ARRAY, items: { type: Type.NUMBER } },
-                mouthCenter: { type: Type.ARRAY, items: { type: Type.NUMBER } },
-                jawWidth: { type: Type.NUMBER },
-                noseDepth: { type: Type.NUMBER },
-                cheekProminence: { type: Type.NUMBER },
-                browThickness: { type: Type.NUMBER },
-                expression: { type: Type.STRING },
-              },
-              required: [
-                'skinToneHex',
-                'hairToneHex',
-                'leftEye',
-                'rightEye',
-                'noseTip',
-                'mouthCenter',
-                'jawWidth',
-                'noseDepth',
-                'cheekProminence',
-              ],
-            },
-          },
-        }),
-      );
-
-      const rawJson = (response.text ?? '').trim();
-      const parsed = JSON.parse(rawJson || '{}') as Record<string, unknown>;
-      const clampPt = (val: unknown, def: [number, number]): [number, number] => {
-        if (!Array.isArray(val) || val.length < 2) return def;
-        const x = Math.min(0.85, Math.max(0.15, Number(val[0]) || def[0]));
-        const y = Math.min(0.88, Math.max(0.15, Number(val[1]) || def[1]));
-        return [x, y];
+      const id = String(raw.id || `order_${Date.now()}`).slice(0, 120);
+      const order: OrderRecord = {
+        id,
+        orderNumber,
+        customerName,
+        customerEmail,
+        phone,
+        phoneVerified: Boolean(raw.phoneVerified),
+        shippingAddress,
+        city,
+        paymentMethod: raw.paymentMethod === 'credit_card' ? 'credit_card' : 'cash_whatsapp',
+        ...(raw.cardBrand ? { cardBrand: String(raw.cardBrand).slice(0, 24) } : {}),
+        ...(raw.cardLast4 && /^\d{4}$/.test(String(raw.cardLast4))
+          ? { cardLast4: String(raw.cardLast4) }
+          : {}),
+        ...(raw.whatsappNotified !== undefined
+          ? { whatsappNotified: Boolean(raw.whatsappNotified) }
+          : {}),
+        itemsSummary,
+        itemsCount: recomputed
+          ? recomputed.itemsCount
+          : Math.max(1, Math.min(100, Math.round(Number(raw.itemsCount) || 1))),
+        ...(recomputed
+          ? {
+              basePriceTotal: recomputed.basePriceTotal,
+              designsTotal: recomputed.designsTotal,
+              namesTotal: recomputed.namesTotal,
+              customizationTotal: recomputed.customizationTotal,
+              customizations: recomputed.customizations,
+              pricingBreakdownText: recomputed.pricingBreakdownText,
+              serverVerified: true,
+              verificationSignature: signOrderPayload(recomputed),
+              ...(recomputed.promoCode ? { promoCode: recomputed.promoCode } : {}),
+              ...(recomputed.discountAmount > 0
+                ? { discountAmount: recomputed.discountAmount }
+                : {}),
+            }
+          : {
+              ...(typeof raw.basePriceTotal === 'number'
+                ? { basePriceTotal: raw.basePriceTotal }
+                : {}),
+              ...(typeof raw.designsTotal === 'number'
+                ? { designsTotal: raw.designsTotal }
+                : {}),
+              ...(typeof raw.namesTotal === 'number' ? { namesTotal: raw.namesTotal } : {}),
+              ...(typeof raw.customizationTotal === 'number'
+                ? { customizationTotal: raw.customizationTotal }
+                : {}),
+              ...(Array.isArray(raw.customizations)
+                ? { customizations: raw.customizations.slice(0, 30) }
+                : {}),
+              ...(raw.pricingBreakdownText
+                ? { pricingBreakdownText: String(raw.pricingBreakdownText).slice(0, 1400) }
+                : {}),
+              serverVerified: Boolean(raw.serverVerified),
+              ...(raw.verificationSignature
+                ? { verificationSignature: String(raw.verificationSignature).slice(0, 128) }
+                : {}),
+              ...(raw.promoCode ? { promoCode: String(raw.promoCode).slice(0, 24) } : {}),
+              ...(typeof raw.discountAmount === 'number'
+                ? { discountAmount: Math.max(0, raw.discountAmount) }
+                : {}),
+            }),
+        totalAmount,
+        status: 'confirmed',
+        createdAt: Number(raw.createdAt) || Date.now(),
       };
-      const cleanHex = (val: unknown, fallback: string) =>
-        typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim())
-          ? val.trim()
-          : fallback;
 
-      res.json({
-        skinToneHex: cleanHex(parsed.skinToneHex, '#D8A47F'),
-        hairToneHex: cleanHex(parsed.hairToneHex, '#1C1A19'),
-        leftEye: clampPt(parsed.leftEye, [0.39, 0.43]),
-        rightEye: clampPt(parsed.rightEye, [0.61, 0.43]),
-        noseTip: clampPt(parsed.noseTip, [0.5, 0.56]),
-        mouthCenter: clampPt(parsed.mouthCenter, [0.5, 0.70]),
-        jawWidth: Math.min(1.2, Math.max(0.82, Number(parsed.jawWidth) || 1.0)),
-        noseDepth: Math.min(1.35, Math.max(0.82, Number(parsed.noseDepth) || 1.05)),
-        cheekProminence: Math.min(1.25, Math.max(0.82, Number(parsed.cheekProminence) || 1.0)),
-        browThickness: Math.min(1.4, Math.max(0.7, Number(parsed.browThickness) || 1.0)),
-        expression: typeof parsed.expression === 'string' ? parsed.expression : 'neutral',
+      const store = readStore();
+      const fxSnap = computeFxSnapshot(store.fxConfig, store.fxCache);
+      const currencyAtOrder: 'USD' | 'IQD' =
+        (raw as { currencyAtOrder?: string }).currencyAtOrder === 'IQD' ? 'IQD' : 'USD';
+      const lockedUsdToIqdRate = fxSnap.effectiveRate;
+      const totalIqdAtOrder = convertUsdToIqd(
+        totalAmount,
+        lockedUsdToIqdRate,
+        fxSnap.iqdRoundingStep,
+      );
+      order.currencyAtOrder = currencyAtOrder;
+      order.lockedUsdToIqdRate = lockedUsdToIqdRate;
+      order.totalIqdAtOrder = totalIqdAtOrder;
+      order.rateSource = fxSnap.source;
+
+      // Freeze immutable customization snapshot & auto-queue production bundles for customized items
+      if (Array.isArray(raw.cartItems) && raw.cartItems.length > 0) {
+        const transientArtworkByLayerId: Record<string, TransientLayerArtwork> = {};
+        const snapItems = raw.cartItems
+          .map((ci, idx) => {
+            const cfg = ci.config ?? {};
+            const gType: GarmentType = cfg.garment ?? 'tshirt';
+            const manifest =
+              store.garmentManifests.find((m) => m.garmentType === gType && m.status === 'published') ??
+              store.garmentManifests.find((m) => m.garmentType === gType);
+            const layers = (Array.isArray(cfg.layers) ? cfg.layers : []).slice(0, 12).map((l) => {
+              const layerId = String(l.id || `layer_${idx}_${Math.random().toString(36).slice(2, 6)}`);
+              const rawLayer = l as unknown as Record<string, unknown>;
+              transientArtworkByLayerId[layerId] = {
+                ...(typeof rawLayer.dataUrl === 'string' ? { dataUrl: rawLayer.dataUrl } : {}),
+                ...(typeof rawLayer.svgText === 'string' ? { svgText: rawLayer.svgText } : {}),
+                ...(typeof rawLayer.mirrored === 'boolean' ? { mirrored: rawLayer.mirrored } : {}),
+                ...(typeof rawLayer.customText === 'string' ? { customText: rawLayer.customText } : {}),
+                ...(typeof rawLayer.textColor === 'string' ? { textColor: rawLayer.textColor } : {}),
+              };
+              return {
+                id: layerId,
+                side: l.side,
+                label: String(l.label || l.customText || l.designId || 'Artwork').slice(0, 80),
+                kind: l.kind ?? 'design',
+                x: Number(l.x) || 0,
+                y: Number(l.y) || 0,
+                scale: Number(l.scale) || 0.85,
+                rotation: Number(l.rotation) || 0,
+                opacity: typeof l.opacity === 'number' ? Math.max(0.1, Math.min(1, l.opacity)) : 1,
+              };
+            });
+            return {
+              id: String(ci.id || `item_${idx + 1}`),
+              garment: gType,
+              size: (cfg.size ?? 'M') as GarmentSize,
+              color: (cfg.color === 'white' ? 'white' : 'black') as GarmentColor,
+              ...(cfg.fabricToneHex ? { fabricToneHex: String(cfg.fabricToneHex).slice(0, 12) } : {}),
+              printTechnique: String(cfg.printTechnique || 'dtg').slice(0, 32),
+              manifestId: String(cfg.manifestId || manifest?.id || `manifest_${gType}_v1`).slice(0, 64),
+              manifestVersion: String(cfg.manifestVersion || manifest?.version || '1.0.0').slice(0, 24),
+              quantity: Math.max(1, Math.min(50, Math.round(Number(ci.quantity) || 1))),
+              layers,
+            };
+          })
+          .filter((si) => si.layers.length > 0);
+
+        if (snapItems.length > 0) {
+          order.customizationSnapshot = {
+            manifestIds: Array.from(new Set(snapItems.map((si) => si.manifestId))),
+            printTechniques: Array.from(new Set(snapItems.map((si) => si.printTechnique))),
+            itemCountWithCustomPrint: snapItems.length,
+            capturedAt: Date.now(),
+            items: snapItems,
+          };
+          const jobIds = enqueueOrderProductionJobs(order, store, readStore, writeStore, {
+            runAsync: true,
+            transientArtworkByLayerId,
+          });
+          if (jobIds.length > 0) {
+            order.productionJobIds = jobIds;
+          }
+        }
+      }
+
+      store.orders = [order, ...store.orders.filter((o) => o.id !== order.id)].slice(0, 500);
+      store.orderMeta[order.id] = {
+        orderId: order.id,
+        marketplaceStatus: 'order_placed',
+        timeline: [
+          {
+            status: 'order_placed',
+            label: ORDER_STATUS_LABELS.order_placed,
+            timestamp: order.createdAt,
+            note:
+              order.paymentMethod === 'cash_whatsapp'
+                ? 'Cash on delivery order placed — pending courier confirmation.'
+                : 'Awaiting verified payment provider confirmation.',
+          },
+        ],
+        paymentState:
+          order.paymentMethod === 'cash_whatsapp' ? 'pending_cod' : 'pending_provider_verification',
+        estimatedDelivery: '3–7 business days after confirmation',
+      };
+      if (order.promoCode) {
+        store.coupons = store.coupons.map((c) =>
+          c.code.toUpperCase() === order.promoCode!.toUpperCase()
+            ? { ...c, usedCount: (c.usedCount ?? 0) + 1 }
+            : c,
+        );
+      }
+      writeStore(store);
+      res.status(201).json({
+        ok: true,
+        order,
+        orderMeta: store.orderMeta[order.id],
+        productionJobIds: order.productionJobIds ?? [],
       });
     } catch (err) {
-      const { status, message } = extractErrorDetails(err);
-      res.status(status).json({ error: message });
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to save order.',
+      });
     }
   });
 
-  // 0b. AI 3D Full-Upper-Body Scan & Tailored Proportion Analyzer
-  app.post('/api/ai/scan-body', async (req: Request, res: Response) => {
+  app.patch('/api/orders/:id/status', async (req: Request, res: Response) => {
+    const authUser = await verifyFirebaseBearerToken(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required to update order status.' });
+      return;
+    }
+    if (!isAuthorizedAdminEmail(authUser.email) && authUser.email !== APP_OWNER_EMAIL) {
+      res.status(403).json({ error: 'Owner authorization required.' });
+      return;
+    }
+
+    const orderId = String(req.params.id || '').trim();
+    const body = (req.body ?? {}) as {
+      status?: string;
+      carrier?: string;
+      trackingNumber?: string;
+      estimatedDelivery?: string;
+      note?: string;
+    };
+    const rawStatus = String(body.status || '');
+    const isMarketplaceStatus = ORDER_STATUS_SEQUENCE.includes(rawStatus as MarketplaceOrderStatus) ||
+      rawStatus === 'cancelled' ||
+      rawStatus === 'return_requested';
+    const legacyStatus: OrderStatus | null =
+      rawStatus === 'confirmed' || rawStatus === 'in_production' || rawStatus === 'shipped'
+        ? rawStatus
+        : isMarketplaceStatus
+          ? rawStatus === 'delivered' || rawStatus === 'shipped' || rawStatus === 'out_for_delivery'
+            ? 'shipped'
+            : rawStatus === 'processing' || rawStatus === 'packed'
+              ? 'in_production'
+              : 'confirmed'
+          : null;
+    if (!orderId || !legacyStatus) {
+      res.status(400).json({ error: 'Valid order ID and status are required.' });
+      return;
+    }
+    const store = readStore();
+    const idx = store.orders.findIndex((o) => o.id === orderId);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+    store.orders[idx] = { ...store.orders[idx], status: legacyStatus };
+    const mpStatus: MarketplaceOrderStatus = isMarketplaceStatus
+      ? (rawStatus as MarketplaceOrderStatus)
+      : legacyStatus === 'shipped'
+        ? 'shipped'
+        : legacyStatus === 'in_production'
+          ? 'processing'
+          : 'order_placed';
+    const meta = store.orderMeta[orderId] ?? {
+      orderId,
+      marketplaceStatus: mpStatus,
+      timeline: [],
+      paymentState:
+        store.orders[idx].paymentMethod === 'cash_whatsapp'
+          ? ('pending_cod' as const)
+          : ('pending_provider_verification' as const),
+    };
+    meta.marketplaceStatus = mpStatus;
+    if (mpStatus === 'payment_confirmed') meta.paymentState = 'confirmed';
+    if (body.carrier) meta.carrier = String(body.carrier).slice(0, 60);
+    if (body.trackingNumber) meta.trackingNumber = String(body.trackingNumber).slice(0, 80);
+    if (body.estimatedDelivery) meta.estimatedDelivery = String(body.estimatedDelivery).slice(0, 80);
+    meta.timeline.push({
+      status: mpStatus,
+      label: ORDER_STATUS_LABELS[mpStatus] ?? rawStatus,
+      timestamp: Date.now(),
+      ...(body.note ? { note: String(body.note).slice(0, 200) } : {}),
+    });
+    store.orderMeta[orderId] = meta;
+    writeStore(store);
+    res.json({ ok: true, order: store.orders[idx], orderMeta: meta });
+  });
+
+  app.get('/api/orders/track/:orderNumber', (req: Request, res: Response) => {
+    const targetNum = String(req.params.orderNumber || '').trim().toUpperCase();
+    if (!targetNum) {
+      res.status(400).json({ error: 'Order number is required.' });
+      return;
+    }
+    const store = readStore();
+    const found = store.orders.find((o) => o.orderNumber.toUpperCase() === targetNum);
+    if (!found) {
+      res.status(404).json({ error: `Order ${targetNum} not found.` });
+      return;
+    }
+    res.json({
+      ok: true,
+      order: {
+        id: found.id,
+        orderNumber: found.orderNumber,
+        status: found.status,
+        customerName: found.customerName,
+        city: found.city,
+        paymentMethod: found.paymentMethod,
+        itemsCount: found.itemsCount,
+        itemsSummary: found.itemsSummary,
+        promoCode: found.promoCode,
+        discountAmount: found.discountAmount,
+        totalAmount: found.totalAmount,
+        createdAt: found.createdAt,
+      },
+    });
+  });
+
+  app.get('/api/looks', (req: Request, res: Response) => {
+    const email =
+      typeof req.query.email === 'string' ? req.query.email.trim().toLowerCase() : '';
+    const store = readStore();
+    const filtered = email
+      ? store.looks.filter(
+          (l) => !l.ownerEmail || l.ownerEmail.toLowerCase() === email,
+        )
+      : store.looks.filter((l) => !l.ownerEmail);
+    res.json({
+      ok: true,
+      looks: filtered.sort((a, b) => b.createdAt - a.createdAt),
+    });
+  });
+
+  app.post('/api/looks', (req: Request, res: Response) => {
     try {
-      const { imageBase64, mimeType } = req.body as {
-        imageBase64?: string;
-        mimeType?: string;
+      const body = (req.body ?? {}) as Partial<SavedLookRecord>;
+      const garment: GarmentType =
+        typeof body.garment === 'string' && VALID_GARMENT_TYPES.includes(body.garment as GarmentType)
+          ? (body.garment as GarmentType)
+          : 'tshirt';
+      const size: GarmentSize =
+        typeof body.size === 'string' && APPAREL_SIZES.includes(body.size as GarmentSize)
+          ? (body.size as GarmentSize)
+          : 'M';
+      const color: GarmentColor = body.color === 'white' ? 'white' : 'black';
+      const name = String(body.name ?? 'Custom 3D Look').trim().slice(0, 60) || 'Custom 3D Look';
+      const layers = sanitizeLayersForGarment(
+        garment,
+        Array.isArray(body.layers) ? body.layers.slice(0, 20) : [],
+      );
+      const rawThumb = typeof body.thumbnailDataUrl === 'string' ? body.thumbnailDataUrl : '';
+      const thumbnailDataUrl = rawThumb.length <= 1_500_000 ? rawThumb : '';
+
+      const look: SavedLookRecord = {
+        id: `look_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        garment,
+        color,
+        ...(typeof body.fabricToneHex === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.fabricToneHex)
+          ? { fabricToneHex: body.fabricToneHex }
+          : {}),
+        size,
+        layers,
+        thumbnailDataUrl,
+        ...(body.ownerUid ? { ownerUid: String(body.ownerUid).slice(0, 128) } : {}),
+        ...(body.ownerEmail
+          ? { ownerEmail: String(body.ownerEmail).trim().toLowerCase().slice(0, 160) }
+          : {}),
+        createdAt: Date.now(),
       };
-      if (!imageBase64 || typeof imageBase64 !== 'string') {
-        res.status(400).json({ error: 'Camera frame or body photo is required.' });
+
+      const store = readStore();
+      store.looks = [look, ...store.looks].slice(0, 100);
+      writeStore(store);
+      res.status(201).json({ ok: true, look });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to save studio look.',
+      });
+    }
+  });
+
+  app.delete('/api/looks/:id', async (req: Request, res: Response) => {
+    const id = String(req.params.id || '').trim();
+    if (!id) {
+      res.status(400).json({ error: 'Look ID is required.' });
+      return;
+    }
+    const store = readStore();
+    const target = store.looks.find((l) => l.id === id);
+    if (!target) {
+      res.json({ ok: true });
+      return;
+    }
+    if (target.ownerUid || target.ownerEmail) {
+      const authUser = await verifyFirebaseBearerToken(req);
+      if (!authUser) {
+        res.status(401).json({ error: 'Authentication required to delete saved look.' });
         return;
       }
-
-      const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/, '');
-      const cleanMime =
-        typeof mimeType === 'string' && mimeType.startsWith('image/')
-          ? mimeType
-          : 'image/jpeg';
-
-      const ai = createGeminiClient();
-      const response = await withRetry(() =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: {
-            parts: [
-              {
-                inlineData: {
-                  mimeType: cleanMime,
-                  data: cleanBase64,
-                },
-              },
-              {
-                text: `Analyze the person in this camera frame or photo for a tailored 3D virtual clothing avatar.
-Estimate anatomical proportions relative to a standard M mannequin baseline (1.0):
-- shoulderWidthRatio (0.86 narrow .. 1.18 broad athletic)
-- chestDepthRatio (0.86 slim .. 1.20 muscular/deep)
-- waistRatio (0.82 slim taper .. 1.18 relaxed)
-- torsoLengthRatio (0.90 compact .. 1.12 tall)
-- armLengthRatio (0.90 .. 1.12)
-- neckThicknessRatio (0.88 .. 1.18)
-- recommendedSize ("XS" | "S" | "M" | "L" | "XL" | "XXL")
-- buildSummary (concise 1-sentence tailoring note describing shoulders, chest, and recommended shirt fit)
-Also estimate normalized facial coordinates (0..1 from top-left): leftEye, rightEye, noseTip, mouthCenter, jawWidth (0.82..1.2), noseDepth (0.82..1.35), cheekProminence (0.82..1.25), browThickness (0.7..1.4), skinToneHex, hairToneHex.`,
-              },
-            ],
-          },
-          config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                skinToneHex: { type: Type.STRING },
-                hairToneHex: { type: Type.STRING },
-                shoulderWidthRatio: { type: Type.NUMBER },
-                chestDepthRatio: { type: Type.NUMBER },
-                waistRatio: { type: Type.NUMBER },
-                torsoLengthRatio: { type: Type.NUMBER },
-                armLengthRatio: { type: Type.NUMBER },
-                neckThicknessRatio: { type: Type.NUMBER },
-                recommendedSize: { type: Type.STRING },
-                buildSummary: { type: Type.STRING },
-                leftEye: { type: Type.ARRAY, items: { type: Type.NUMBER } },
-                rightEye: { type: Type.ARRAY, items: { type: Type.NUMBER } },
-                noseTip: { type: Type.ARRAY, items: { type: Type.NUMBER } },
-                mouthCenter: { type: Type.ARRAY, items: { type: Type.NUMBER } },
-                jawWidth: { type: Type.NUMBER },
-                noseDepth: { type: Type.NUMBER },
-                cheekProminence: { type: Type.NUMBER },
-                browThickness: { type: Type.NUMBER },
-              },
-              required: [
-                'skinToneHex',
-                'hairToneHex',
-                'shoulderWidthRatio',
-                'chestDepthRatio',
-                'waistRatio',
-                'torsoLengthRatio',
-                'armLengthRatio',
-                'neckThicknessRatio',
-                'recommendedSize',
-                'buildSummary',
-                'leftEye',
-                'rightEye',
-                'noseTip',
-                'mouthCenter',
-              ],
-            },
-          },
-        }),
-      );
-
-      const rawJson = (response.text ?? '').trim();
-      const parsed = JSON.parse(rawJson || '{}') as Record<string, unknown>;
-      const clampNum = (val: unknown, min: number, max: number, def: number) => {
-        const n = Number(val);
-        return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
-      };
-      const clampPt = (val: unknown, def: [number, number]): [number, number] => {
-        if (!Array.isArray(val) || val.length < 2) return def;
-        const x = Math.min(0.85, Math.max(0.15, Number(val[0]) || def[0]));
-        const y = Math.min(0.88, Math.max(0.15, Number(val[1]) || def[1]));
-        return [x, y];
-      };
-      const cleanHex = (val: unknown, fallback: string) =>
-        typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim())
-          ? val.trim()
-          : fallback;
-      const validSizes = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
-      const recSize = validSizes.includes(String(parsed.recommendedSize))
-        ? String(parsed.recommendedSize)
-        : 'M';
-
-      res.json({
-        skinToneHex: cleanHex(parsed.skinToneHex, '#D8A47F'),
-        hairToneHex: cleanHex(parsed.hairToneHex, '#1C1A19'),
-        proportions: {
-          shoulderWidthRatio: clampNum(parsed.shoulderWidthRatio, 0.86, 1.18, 1.0),
-          chestDepthRatio: clampNum(parsed.chestDepthRatio, 0.86, 1.2, 1.0),
-          waistRatio: clampNum(parsed.waistRatio, 0.82, 1.18, 1.0),
-          torsoLengthRatio: clampNum(parsed.torsoLengthRatio, 0.9, 1.12, 1.0),
-          armLengthRatio: clampNum(parsed.armLengthRatio, 0.9, 1.12, 1.0),
-          neckThicknessRatio: clampNum(parsed.neckThicknessRatio, 0.88, 1.18, 1.0),
-          recommendedSize: recSize,
-          buildSummary:
-            typeof parsed.buildSummary === 'string' && parsed.buildSummary.trim()
-              ? parsed.buildSummary.trim().slice(0, 180)
-              : 'Balanced upper-body proportions tailored to your frame.',
-          scannedAt: Date.now(),
-        },
-        faceLandmarks: {
-          skinToneHex: cleanHex(parsed.skinToneHex, '#D8A47F'),
-          hairToneHex: cleanHex(parsed.hairToneHex, '#1C1A19'),
-          leftEye: clampPt(parsed.leftEye, [0.39, 0.43]),
-          rightEye: clampPt(parsed.rightEye, [0.61, 0.43]),
-          noseTip: clampPt(parsed.noseTip, [0.5, 0.56]),
-          mouthCenter: clampPt(parsed.mouthCenter, [0.5, 0.7]),
-          jawWidth: clampNum(parsed.jawWidth, 0.82, 1.2, 1.0),
-          noseDepth: clampNum(parsed.noseDepth, 0.82, 1.35, 1.05),
-          cheekProminence: clampNum(parsed.cheekProminence, 0.82, 1.25, 1.0),
-          browThickness: clampNum(parsed.browThickness, 0.7, 1.4, 1.0),
-          expression: 'neutral',
-        },
-      });
-    } catch (err) {
-      const { status, message } = extractErrorDetails(err);
-      res.status(status).json({ error: message });
+      const isLookOwner =
+        authUser.email === APP_OWNER_EMAIL ||
+        (target.ownerUid && target.ownerUid === authUser.uid) ||
+        (target.ownerEmail && target.ownerEmail.toLowerCase() === authUser.email);
+      if (!isLookOwner) {
+        res.status(403).json({ error: 'Not authorized to delete this saved look.' });
+        return;
+      }
     }
+    store.looks = store.looks.filter((l) => l.id !== id);
+    writeStore(store);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/messages', async (req: Request, res: Response) => {
+    const authUser = await verifyFirebaseBearerToken(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required to read messages.' });
+      return;
+    }
+    const store = readStore();
+    const isStoreOwner = authUser.email === APP_OWNER_EMAIL;
+    const filtered = isStoreOwner
+      ? store.messages
+      : store.messages.filter(
+          (m) =>
+            m.senderEmail.toLowerCase() === authUser.email ||
+            (m.senderUid && m.senderUid === authUser.uid),
+        );
+    res.json({
+      ok: true,
+      messages: [...filtered].sort((a, b) => b.createdAt - a.createdAt),
+    });
+  });
+
+  app.post('/api/messages', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Partial<OwnerMessage>;
+    const senderEmail = String(body.senderEmail ?? '').trim().toLowerCase().slice(0, 160);
+    const senderName = String(body.senderName ?? '').trim().slice(0, 80);
+    const messageText = String(body.message ?? '').trim().slice(0, 1000);
+    if (!senderEmail || !senderName || !messageText) {
+      res.status(400).json({ error: 'Name, email, and message are required.' });
+      return;
+    }
+    const msg: OwnerMessage = {
+      id: `msg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      senderEmail,
+      senderName,
+      ...(body.senderUid ? { senderUid: String(body.senderUid).slice(0, 128) } : {}),
+      message: messageText,
+      status: 'sent',
+      createdAt: Date.now(),
+    };
+    const store = readStore();
+    store.messages = [msg, ...store.messages].slice(0, 250);
+    writeStore(store);
+    res.status(201).json({ ok: true, message: msg });
   });
 
   // 1. AI Custom Streetwear Print Forge
@@ -470,7 +962,10 @@ Also estimate normalized facial coordinates (0..1 from top-left): leftEye, right
       }
 
       const clothColor: 'black' | 'white' = color === 'white' ? 'white' : 'black';
-      const targetGarment = typeof garment === 'string' && garment ? garment : 'tshirt';
+      const targetGarment: GarmentType =
+        typeof garment === 'string' && VALID_GARMENT_TYPES.includes(garment as GarmentType)
+          ? (garment as GarmentType)
+          : 'tshirt';
       const requestedFinish: 'metallic' | 'embossed' | 'satin' =
         finish === 'embossed' || finish === 'satin' ? finish : 'metallic';
 
@@ -478,66 +973,34 @@ Also estimate normalized facial coordinates (0..1 from top-left): leftEye, right
 
       const paletteDirection =
         clothColor === 'black'
-          ? 'Designed for BLACK obsidian finish: use luminous metallic gold (#F5D061 -> #D4AF37 -> #9A7418), champagne ivory (#F5F5F0), electric cobalt (#60A5FA), or crimson accents with transparent background. Avoid dark fills that vanish on black.'
-          : 'Designed for WHITE optical finish: use crisp charcoal obsidian (#141518), burnished bronze-gold (#B45309 -> #D4AF37), deep cobalt (#1D4ED8), or crimson accents with transparent background. Avoid pure white outer areas that vanish on white.';
+          ? 'Designed for DARK / NAVY BLACK cloth: use luminous neon violet (#E879F9 -> #A855F7 -> #7E22CE), electric lilac (#C084FC), deep indigo (#312E81), and crisp lavender-white (#F3F1FF) accents with transparent background. Avoid dark fills that vanish on black.'
+          : 'Designed for WHITE optical cloth: use deep midnight navy (#060A1F -> #121A44), vivid electric purple (#9333EA -> #A855F7), indigo-slate (#312E81), and crisp obsidian (#0B1130) accents with transparent background. Avoid pure white outer areas that vanish on white.';
 
-      const response = await withRetry(() =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: `Create a high-craft luxury graphic print for a ${clothColor} ${targetGarment} featuring a ${requestedFinish} finish. User concept: "${cleanPrompt}".`,
-          config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            systemInstruction: `You are the Creative Graphic Director at Ascent Shop, a luxury apparel and object atelier.
-Return JSON matching the schema with a rich, multi-layered, transparent-background SVG graphic inside viewBox="0 0 512 512".
+      const interaction = await withRetry(() =>
+        ai.interactions.create({
+          model: 'gemini-helium',
+          store: false,
+          system_instruction: `You are the Creative Graphic Director at Ascent Shop, a luxury clothing-only atelier themed in deep navy blue and neon purple.
+Return strictly valid JSON ONLY (no markdown fences) with keys: title, finish, suggestedScale, suggestedRotation, styleNotes, svgMarkup.
 Rules for svgMarkup:
-- Keep background completely transparent (NO full-canvas background <rect>).
+- Valid standalone <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">...</svg> artwork with transparent background (NO full-canvas background <rect>).
 - Center composition cleanly inside x: 48..464, y: 48..464 so it sits naturally in 3D.
 - Use <defs> with rich <linearGradient> or <radialGradient> stops, bold geometric frames, intricate linework, emblem silhouettes, botanical or celestial accents, and sharp display lettering if text fits the prompt.
 - ${paletteDirection}
-- Produce clean, valid XML SVG with balanced double quotes and no scripts or external image URLs.`,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                title: {
-                  type: Type.STRING,
-                  description: 'Short 2 to 3 word luxury print title.',
-                },
-                finish: {
-                  type: Type.STRING,
-                  description: 'One of: metallic, embossed, satin.',
-                },
-                suggestedScale: {
-                  type: Type.NUMBER,
-                  description: 'Recommended print scale between 0.75 and 1.15.',
-                },
-                suggestedRotation: {
-                  type: Type.NUMBER,
-                  description: 'Recommended rotation in degrees between -12 and 12.',
-                },
-                styleNotes: {
-                  type: Type.STRING,
-                  description: 'Concise 1-sentence note describing the print craftsmanship.',
-                },
-                svgMarkup: {
-                  type: Type.STRING,
-                  description: 'Valid standalone <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">...</svg> artwork with transparent background.',
-                },
-              },
-              required: [
-                'title',
-                'finish',
-                'suggestedScale',
-                'suggestedRotation',
-                'styleNotes',
-                'svgMarkup',
-              ],
-            },
-          },
+- Produce clean, valid XML SVG with balanced double quotes and no scripts or external image URLs.
+- finish must be one of: metallic, embossed, satin. suggestedScale between 0.75 and 1.15. suggestedRotation between -12 and 12.`,
+          input: `Create a high-craft luxury clothing graphic print for a ${clothColor} ${targetGarment} featuring a ${requestedFinish} finish. User concept: "${cleanPrompt}".`,
         }),
       );
 
-      const rawJson = (response.text ?? '').trim();
+      const rawOutput =
+        (interaction as { output_text?: string; outputs?: Array<{ text?: string }> }).output_text ??
+        (interaction as { outputs?: Array<{ text?: string }> }).outputs
+          ?.map((o) => o.text ?? '')
+          .join('') ??
+        '';
+      const jsonMatch = rawOutput.match(/\{[\s\S]*\}/);
+      const rawJson = (jsonMatch ? jsonMatch[0] : rawOutput).trim();
       if (!rawJson) {
         throw new Error('Gemini returned an empty response.');
       }
@@ -551,7 +1014,7 @@ Rules for svgMarkup:
         svgMarkup?: string;
       };
 
-      const sanitizedSvg = sanitizeSvgMarkup(parsed.svgMarkup ?? '');
+      const sanitizedSvg = sanitizeAiSvgOutput(parsed.svgMarkup ?? '');
       const normalizedFinish: 'metallic' | 'embossed' | 'satin' =
         parsed.finish === 'embossed' || parsed.finish === 'satin'
           ? parsed.finish
@@ -603,74 +1066,45 @@ Rules for svgMarkup:
       const ai = createGeminiClient();
 
       const designCatalogText = [
-        'BLACK EDITION DESIGNS (only use when color="black"):',
+        'DARK FABRIC INK SET (only use when color="black"):',
         blackDesigns.slice(0, 80).map((d) => `- ${d.id} (${d.name}, ${d.category})`).join('\n'),
         '',
-        'WHITE EDITION DESIGNS (only use when color="white"):',
+        'LIGHT FABRIC INK SET (only use when color="white"):',
         whiteDesigns.slice(0, 80).map((d) => `- ${d.id} (${d.name}, ${d.category})`).join('\n'),
       ].join('\n');
 
-      const response = await withRetry(() =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: `Current studio selection: ${JSON.stringify(currentConfig ?? {})}.
+      const interaction = await withRetry(() =>
+        ai.interactions.create({
+          model: 'gemini-helium',
+          store: false,
+          system_instruction: `You are the Head Clothing Atelier Stylist for Ascent Shop (clothing-only luxury apparel studio).
+Return strictly valid JSON ONLY (no markdown fences) with keys: headline (string), reply (string), recommendedLook ({ garment, color, size, frontDesignId, backDesignId, frontScale, backScale }).
+Catalog rules (STRICT):
+- Valid garments ONLY (all sizes XS..XXL):
+  * Tops: "tshirt", "tank_top", "polo", "longsleeve", "shirt", "sweatshirt", "sweater", "football_jersey", "basketball_jersey", "soccer_jersey"
+  * Outerwear: "hoodie", "zip_hoodie", "jacket", "varsity_jacket", "puffer_jacket", "fleece", "cardigan", "overcoat"
+  * Bottoms: "jeans", "cargo_pants", "pant", "joggers", "sweatpants", "shorts"
+  * Dresses & Skirts: "dress", "skirt"
+- Valid colors: "black" | "white"
+- Jersey kit rule: "football_jersey", "basketball_jersey", and "soccer_jersey" use Player Name, Number, and Club/Country only (set frontDesignId and backDesignId to "").
+- Color lock rule: If color is "black", frontDesignId and backDesignId MUST come from DARK FABRIC INK SET. If color is "white", they MUST come from LIGHT FABRIC INK SET.
+- Keep reply warm, editorial, and concise (2-3 sentences).`,
+          input: `Current studio selection: ${JSON.stringify(currentConfig ?? {})}.
 User styling request: "${cleanPrompt}"
 
 Choose the ideal product, color edition, size, and matching design IDs strictly from the catalog below:
 ${designCatalogText}`,
-          config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            systemInstruction: `You are the Head Luxury Atelier Stylist for Ascent Shop (unisex clothing, winterwear, lighters, glassware & lifestyle merch).
-Catalog rules (STRICT):
-- Valid products ONLY:
-  * Clothes: "tshirt" ($10, XS..XXL), "polo" ($18, XS..XXL), "longsleeve" ($22, XS..XXL), "shirt" ($26, XS..XXL), "jeans" ($34, XS..XXL), "cargo_pants" ($36, XS..XXL), "pant" ($22, XS..XXL), "joggers" ($26, XS..XXL), "sweatpants" ($28, XS..XXL), "shorts" ($18, XS..XXL), "dress" ($42, XS..XXL), "skirt" ($26, XS..XXL), "cap" ($22, "OS")
-  * Winter: "hoodie" ($25, XS..XXL), "zip_hoodie" ($29, XS..XXL), "sweatshirt" ($24, XS..XXL), "jacket" ($48, XS..XXL), "varsity_jacket" ($54, XS..XXL), "puffer_jacket" ($62, XS..XXL), "sweater" ($36, XS..XXL), "fleece" ($38, XS..XXL), "overcoat" ($74, XS..XXL), "beanie" ($20, "OS"), "scarf" ($24, "OS")
-  * Glass & Cups: "mug" ($18, "OS"), "coffee_cup" ($22, "OS"), "glass_tumbler" ($20, "OS"), "iced_glass" ($22, "OS"), "thermo_cup" ($28, "OS"), "wine_glass" ($26, "OS")
-  * Lighters & Tech/Bags: "lighter" ($28, "OS"), "phone" ($26, "OS"), "purse" ($35, "OS"), "tote" ($24, "OS")
-- Valid colors: "black" | "white"
-- Color lock rule: If color is "black", frontDesignId and backDesignId MUST come from BLACK EDITION DESIGNS. If color is "white", they MUST come from WHITE EDITION DESIGNS. Use "" for backDesignId if minimal back fits better.
-- Keep reply warm, editorial, and concise (2-3 sentences).`,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                headline: {
-                  type: Type.STRING,
-                  description: 'Editorial look name (3 to 5 words).',
-                },
-                reply: {
-                  type: Type.STRING,
-                  description: 'Concise 2-sentence styling rationale.',
-                },
-                recommendedLook: {
-                  type: Type.OBJECT,
-                  properties: {
-                    garment: { type: Type.STRING },
-                    color: { type: Type.STRING },
-                    size: { type: Type.STRING },
-                    frontDesignId: { type: Type.STRING },
-                    backDesignId: { type: Type.STRING },
-                    frontScale: { type: Type.NUMBER },
-                    backScale: { type: Type.NUMBER },
-                  },
-                  required: [
-                    'garment',
-                    'color',
-                    'size',
-                    'frontDesignId',
-                    'backDesignId',
-                    'frontScale',
-                    'backScale',
-                  ],
-                },
-              },
-              required: ['headline', 'reply', 'recommendedLook'],
-            },
-          },
         }),
       );
 
-      const rawJson = (response.text ?? '').trim();
+      const rawOutput =
+        (interaction as { output_text?: string; outputs?: Array<{ text?: string }> }).output_text ??
+        (interaction as { outputs?: Array<{ text?: string }> }).outputs
+          ?.map((o) => o.text ?? '')
+          .join('') ??
+        '';
+      const jsonMatch = rawOutput.match(/\{[\s\S]*\}/);
+      const rawJson = (jsonMatch ? jsonMatch[0] : rawOutput).trim();
       if (!rawJson) {
         throw new Error('Gemini Stylist returned an empty response.');
       }
@@ -690,32 +1124,25 @@ Catalog rules (STRICT):
       };
 
       const look = parsed.recommendedLook ?? {};
-      const validGarments = [
-        'tshirt', 'polo', 'longsleeve', 'shirt', 'jeans', 'cargo_pants', 'pant', 'joggers', 'sweatpants', 'shorts', 'dress', 'skirt', 'cap',
-        'hoodie', 'zip_hoodie', 'sweatshirt', 'jacket', 'varsity_jacket', 'puffer_jacket', 'sweater', 'fleece', 'overcoat', 'beanie', 'scarf',
-        'lighter', 'mug', 'coffee_cup', 'glass_tumbler', 'iced_glass', 'thermo_cup', 'wine_glass',
-        'phone', 'purse', 'tote',
-      ];
-      const oneSizeProducts = new Set([
-        'cap', 'beanie', 'scarf', 'phone', 'lighter', 'purse', 'tote',
-        'mug', 'coffee_cup', 'glass_tumbler', 'iced_glass', 'thermo_cup', 'wine_glass',
-      ]);
-      const validGarment = validGarments.includes(look.garment ?? '')
-        ? (look.garment as string)
+      const validGarment: GarmentType = VALID_GARMENT_TYPES.includes(look.garment as GarmentType)
+        ? (look.garment as GarmentType)
         : 'tshirt';
       const validColor = look.color === 'white' ? 'white' : 'black';
       const validSizes = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
-      const validSize = oneSizeProducts.has(validGarment)
-        ? 'OS'
-        : validSizes.includes(look.size ?? '')
-          ? (look.size as string)
-          : 'M';
+      const validSize = validSizes.includes(look.size ?? '')
+        ? (look.size as string)
+        : 'M';
 
+      const isJerseyKit = isJerseyOnlyGarment(validGarment);
       const pool = validColor === 'black' ? blackDesigns : whiteDesigns;
-      const frontMatch = pool.find((d) => d.id === look.frontDesignId) ?? pool[0];
-      const backMatch = look.backDesignId
-        ? pool.find((d) => d.id === look.backDesignId) ?? null
-        : null;
+      const frontMatch = isJerseyKit
+        ? null
+        : pool.find((d) => d.id === look.frontDesignId) ?? pool[0];
+      const backMatch = isJerseyKit
+        ? null
+        : look.backDesignId
+          ? pool.find((d) => d.id === look.backDesignId) ?? null
+          : null;
 
       res.json({
         headline: parsed.headline || 'Curated Atelier Look',
@@ -736,393 +1163,20 @@ Catalog rules (STRICT):
     }
   });
 
-  // 3a. Real Garment Source-of-Truth Inspector (no redesign, strict detail lock)
-  app.post('/api/ai/real-garment/inspect', async (req: Request, res: Response) => {
-    try {
-      const { frontImageBase64, backImageBase64 } = req.body as {
-        frontImageBase64?: string;
-        backImageBase64?: string | null;
-      };
-      if (!frontImageBase64 || typeof frontImageBase64 !== 'string') {
-        res.status(400).json({ error: 'Uploaded front garment photo is required.' });
-        return;
-      }
-
-      const parseDataUrl = (raw: string) => {
-        const mimeMatch = raw.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
-        return {
-          mimeType: mimeMatch ? mimeMatch[1] : 'image/jpeg',
-          data: raw.replace(/^data:[^;]+;base64,/, ''),
-        };
-      };
-
-      const frontPart = parseDataUrl(frontImageBase64);
-      const parts: Array<
-        { inlineData: { mimeType: string; data: string } } | { text: string }
-      > = [{ inlineData: frontPart }];
-
-      if (backImageBase64 && typeof backImageBase64 === 'string') {
-        parts.push({ inlineData: parseDataUrl(backImageBase64) });
-      }
-
-      parts.push({
-        text: `Inspect this real uploaded garment photo (front${backImageBase64 ? ' and back' : ''}) strictly as a source-of-truth product archive.
-DO NOT invent features not clearly visible. Extract:
-- title: concise 2-5 word factual product name (e.g. "Washed Charcoal Heavyweight Hoodie")
-- category: one of "tshirt" | "hoodie" | "shirt" | "jacket" | "sweater" | "pants" | "dress" | "other"
-- colorNotes: exact observed garment color(s) and wash/trim shade
-- fabricDetails: observed knit/weave texture, thickness, stitching, rib cuffs/hem
-- structuralDetails: exact collar, sleeves, cuffs, hood, pockets, zipper/buttons, and cut/fit
-- graphicsSummary: exact logos, badges, prints, or text and their placement (or "Solid blank with no graphics")
-- backgroundStyle: "solid_light" (white/off-white studio background) | "solid_dark" (dark studio background) | "complex" (lifestyle/cluttered/on-person background)
-- foregroundBox: tight normalized bounding box [ymin, xmin, ymax, xmax] (each 0..1) enclosing the entire garment cleanly including collar, sleeves, cuffs, hood, and hem.`,
-      });
-
-      const ai = createGeminiClient();
-      const response = await withRetry(() =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: { parts },
-          config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                title: { type: Type.STRING },
-                category: { type: Type.STRING },
-                colorNotes: { type: Type.STRING },
-                fabricDetails: { type: Type.STRING },
-                structuralDetails: { type: Type.STRING },
-                graphicsSummary: { type: Type.STRING },
-                backgroundStyle: { type: Type.STRING },
-                foregroundBox: { type: Type.ARRAY, items: { type: Type.NUMBER } },
-              },
-              required: [
-                'title',
-                'category',
-                'colorNotes',
-                'fabricDetails',
-                'structuralDetails',
-                'graphicsSummary',
-                'backgroundStyle',
-                'foregroundBox',
-              ],
-            },
-          },
-        }),
-      );
-
-      const rawJson = (response.text ?? '').trim();
-      const parsed = JSON.parse(rawJson || '{}') as Record<string, unknown>;
-      const validCategories = [
-        'tshirt',
-        'hoodie',
-        'shirt',
-        'jacket',
-        'sweater',
-        'pants',
-        'dress',
-        'other',
-      ];
-      const category = validCategories.includes(String(parsed.category))
-        ? String(parsed.category)
-        : 'other';
-      const bgStyleRaw = String(parsed.backgroundStyle);
-      const backgroundStyle =
-        bgStyleRaw === 'solid_light' || bgStyleRaw === 'solid_dark'
-          ? bgStyleRaw
-          : 'complex';
-
-      const rawBox = Array.isArray(parsed.foregroundBox) ? parsed.foregroundBox : [];
-      const clamp01 = (v: unknown, def: number) => {
-        const n = Number(v);
-        return Number.isFinite(n) ? Math.min(0.99, Math.max(0.01, n)) : def;
-      };
-      const ymin = clamp01(rawBox[0], 0.06);
-      const xmin = clamp01(rawBox[1], 0.08);
-      const ymax = Math.max(ymin + 0.12, clamp01(rawBox[2], 0.94));
-      const xmax = Math.max(xmin + 0.12, clamp01(rawBox[3], 0.92));
-
-      res.json({
-        title:
-          typeof parsed.title === 'string' && parsed.title.trim()
-            ? parsed.title.trim().slice(0, 64)
-            : 'Uploaded Real Garment',
-        category,
-        colorNotes:
-          typeof parsed.colorNotes === 'string' && parsed.colorNotes.trim()
-            ? parsed.colorNotes.trim().slice(0, 140)
-            : 'Original uploaded colorway',
-        fabricDetails:
-          typeof parsed.fabricDetails === 'string' && parsed.fabricDetails.trim()
-            ? parsed.fabricDetails.trim().slice(0, 160)
-            : 'Preserved original fabric weave and stitching',
-        structuralDetails:
-          typeof parsed.structuralDetails === 'string' && parsed.structuralDetails.trim()
-            ? parsed.structuralDetails.trim().slice(0, 180)
-            : 'Exact original collar, sleeves, seams, and hem',
-        graphicsSummary:
-          typeof parsed.graphicsSummary === 'string' && parsed.graphicsSummary.trim()
-            ? parsed.graphicsSummary.trim().slice(0, 180)
-            : 'Preserved original logos and graphic placement',
-        backgroundStyle,
-        foregroundBox: [ymin, xmin, Math.min(0.99, ymax), Math.min(0.99, xmax)],
-      });
-    } catch (err) {
-      const { status, message } = extractErrorDetails(err);
-      res.status(status).json({ error: message });
-    }
+  // Register expanded marketplace REST & AI Interactions endpoints
+  registerMarketplaceRoutes({
+    app,
+    readStore,
+    writeStore,
+    verifyBearer: verifyFirebaseBearerToken,
+    createGeminiClient,
+    extractErrorDetails,
   });
 
-  // 3b. Real Garment Model-Photo Alignment & Pose Preservation Gate
-  app.post('/api/ai/real-garment/fit-model', async (req: Request, res: Response) => {
-    try {
-      const { garmentImageBase64, modelImageBase64 } = req.body as {
-        garmentImageBase64?: string;
-        modelImageBase64?: string;
-      };
-      if (!garmentImageBase64 || !modelImageBase64) {
-        res.status(400).json({ error: 'Both original garment photo and model photo are required.' });
-        return;
-      }
-
-      const parseDataUrl = (raw: string) => {
-        const mimeMatch = raw.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
-        return {
-          mimeType: mimeMatch ? mimeMatch[1] : 'image/jpeg',
-          data: raw.replace(/^data:[^;]+;base64,/, ''),
-        };
-      };
-
-      const ai = createGeminiClient();
-      const response = await withRetry(() =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: {
-            parts: [
-              { inlineData: parseDataUrl(garmentImageBase64) },
-              { inlineData: parseDataUrl(modelImageBase64) },
-              {
-                text: `Image 1 is the EXACT real garment to preserve untouched.
-Image 2 is the target model/person photo.
-Determine whether Image 1's garment can be faithfully placed onto Image 2's upper body without distorting its collar, sleeves, pockets, graphics, or proportions.
-Set compatible=false ONLY if:
-- Image 2 does not clearly show a person's shoulders & torso facing mostly forward (e.g., side profile, back turned when garment is front, cropped chest, heavy arm-crossing blocking >40% of chest graphics, or multiple overlapping people), OR
-- Image 1 is full-length pants/skirt while Image 2 is a close-up headshot without legs.
-
-If compatible=true, estimate normalized 0..1 coordinates on Image 2:
-- chestCenter: [x, y] center of torso where the garment center should sit
-- shoulderWidthNorm: outer garment width / model image width (typically 0.28..0.85)
-- torsoHeightNorm: outer garment height / model image height (typically 0.30..0.75)
-- tiltDeg: shoulder tilt angle in degrees (-18..18)
-- neckY: top neck/collar anchor Y on Image 2 (0.10..0.55)
-- reason: short 1-sentence explanation.`,
-              },
-            ],
-          },
-          config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                compatible: { type: Type.BOOLEAN },
-                reason: { type: Type.STRING },
-                chestCenter: { type: Type.ARRAY, items: { type: Type.NUMBER } },
-                shoulderWidthNorm: { type: Type.NUMBER },
-                torsoHeightNorm: { type: Type.NUMBER },
-                tiltDeg: { type: Type.NUMBER },
-                neckY: { type: Type.NUMBER },
-              },
-              required: [
-                'compatible',
-                'reason',
-                'chestCenter',
-                'shoulderWidthNorm',
-                'torsoHeightNorm',
-                'tiltDeg',
-                'neckY',
-              ],
-            },
-          },
-        }),
-      );
-
-      const rawJson = (response.text ?? '').trim();
-      const parsed = JSON.parse(rawJson || '{}') as Record<string, unknown>;
-      const clampNum = (v: unknown, min: number, max: number, def: number) => {
-        const n = Number(v);
-        return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
-      };
-      const rawCenter = Array.isArray(parsed.chestCenter) ? parsed.chestCenter : [];
-      const cx = clampNum(rawCenter[0], 0.15, 0.85, 0.5);
-      const cy = clampNum(rawCenter[1], 0.25, 0.82, 0.56);
-
-      res.json({
-        compatible: Boolean(parsed.compatible),
-        reason:
-          typeof parsed.reason === 'string' && parsed.reason.trim()
-            ? parsed.reason.trim().slice(0, 200)
-            : Boolean(parsed.compatible)
-              ? 'Front torso alignment verified for exact garment transfer.'
-              : 'Model pose or framing prevents exact garment preservation; displaying original photo.',
-        chestCenter: [cx, cy],
-        shoulderWidthNorm: clampNum(parsed.shoulderWidthNorm, 0.2, 0.92, 0.52),
-        torsoHeightNorm: clampNum(parsed.torsoHeightNorm, 0.22, 0.88, 0.52),
-        tiltDeg: clampNum(parsed.tiltDeg, -20, 20, 0),
-        neckY: clampNum(parsed.neckY, 0.08, 0.6, 0.3),
-      });
-    } catch (err) {
-      const { status, message } = extractErrorDetails(err);
-      res.status(status).json({ error: message });
-    }
-  });
-
-  // 3c. Real Garment Preservation Vision Fidelity Audit Gate
-  app.post('/api/ai/real-garment/audit', async (req: Request, res: Response) => {
-    try {
-      const { originalImageBase64, candidateImageBase64, mode } = req.body as {
-        originalImageBase64?: string;
-        candidateImageBase64?: string;
-        mode?: 'product' | 'model';
-      };
-      if (!originalImageBase64 || !candidateImageBase64) {
-        res.status(400).json({ error: 'Original garment photo and rendered candidate are required.' });
-        return;
-      }
-
-      const parseDataUrl = (raw: string) => {
-        const mimeMatch = raw.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
-        return {
-          mimeType: mimeMatch ? mimeMatch[1] : 'image/jpeg',
-          data: raw.replace(/^data:[^;]+;base64,/, ''),
-        };
-      };
-
-      const ai = createGeminiClient();
-      const response = await withRetry(() =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: {
-            parts: [
-              { inlineData: parseDataUrl(originalImageBase64) },
-              { inlineData: parseDataUrl(candidateImageBase64) },
-              {
-                text: `Strict garment preservation audit (${mode === 'model' ? 'Model Try-On Photography' : 'Studio Product Photography'}).
-Image 1 = ORIGINAL SOURCE-OF-TRUTH GARMENT.
-Image 2 = GENERATED / COMPOSITED PRESENTATION OUTPUT.
-
-Compare Image 2's garment directly against Image 1 and score each strictly 0..100:
-- shapeFit: exact silhouette, proportions, sleeve length, hem shape, no clipped/warped edges
-- fabricTexture: exact material texture, seams, stitching, thickness preserved
-- structuralDetails: exact collar, hood, cuffs, pockets, closures preserved without inventing extras
-- colorMatch: exact hue, wash, and trim color preserved
-- graphicsAndLogos: exact logos, prints, text, and placement intact with zero missing letters or background cutouts inside logos
-- preserved: true ONLY if the garment in Image 2 looks unmistakably identical to Image 1 with no redesign, reinterpretation, missing sleeve/collar clipping, or invented details.
-- summary: concise 1-sentence verification note
-- driftReasons: array of concrete issues if any score < 90 (empty array if cleanly preserved).`,
-              },
-            ],
-          },
-          config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                preserved: { type: Type.BOOLEAN },
-                overallScore: { type: Type.NUMBER },
-                shapeFit: { type: Type.NUMBER },
-                fabricTexture: { type: Type.NUMBER },
-                structuralDetails: { type: Type.NUMBER },
-                colorMatch: { type: Type.NUMBER },
-                graphicsAndLogos: { type: Type.NUMBER },
-                summary: { type: Type.STRING },
-                driftReasons: { type: Type.ARRAY, items: { type: Type.STRING } },
-              },
-              required: [
-                'preserved',
-                'overallScore',
-                'shapeFit',
-                'fabricTexture',
-                'structuralDetails',
-                'colorMatch',
-                'graphicsAndLogos',
-                'summary',
-                'driftReasons',
-              ],
-            },
-          },
-        }),
-      );
-
-      const rawJson = (response.text ?? '').trim();
-      const parsed = JSON.parse(rawJson || '{}') as Record<string, unknown>;
-      const clampScore = (v: unknown, def: number) => {
-        const n = Number(v);
-        return Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n))) : def;
-      };
-
-      const shapeFit = clampScore(parsed.shapeFit, 95);
-      const fabricTexture = clampScore(parsed.fabricTexture, 95);
-      const structuralDetails = clampScore(parsed.structuralDetails, 95);
-      const colorMatch = clampScore(parsed.colorMatch, 95);
-      const graphicsAndLogos = clampScore(parsed.graphicsAndLogos, 95);
-      const overallScore = clampScore(
-        parsed.overallScore,
-        Math.round(
-          (shapeFit + fabricTexture + structuralDetails + colorMatch + graphicsAndLogos) / 5,
-        ),
-      );
-      const minAxis = Math.min(
-        shapeFit,
-        fabricTexture,
-        structuralDetails,
-        colorMatch,
-        graphicsAndLogos,
-      );
-      const driftReasons = Array.isArray(parsed.driftReasons)
-        ? parsed.driftReasons
-            .map((r) => String(r).trim())
-            .filter(Boolean)
-            .slice(0, 5)
-        : [];
-
-      const strictlyPreserved =
-        Boolean(parsed.preserved) &&
-        minAxis >= 90 &&
-        overallScore >= 90 &&
-        driftReasons.length === 0;
-
-      res.json({
-        preserved: strictlyPreserved,
-        overallScore,
-        shapeFit,
-        fabricTexture,
-        structuralDetails,
-        colorMatch,
-        graphicsAndLogos,
-        summary:
-          typeof parsed.summary === 'string' && parsed.summary.trim()
-            ? parsed.summary.trim().slice(0, 200)
-            : strictlyPreserved
-              ? 'Exact garment geometry, color, fabric, and graphics verified (>= 90%) against original.'
-              : 'Preservation check fell below 90% threshold; displaying untouched original product photo.',
-        driftReasons,
-      });
-    } catch (err) {
-      const { status, message } = extractErrorDetails(err);
-      res.status(status).json({ error: message });
-    }
-  });
-
-  const mediapipeWasmDir = path.resolve(
-    process.cwd(),
-    'node_modules/@mediapipe/tasks-vision/wasm',
-  );
+  // Serve MediaPipe WASM runtime in dev & prod so Live Body AR never hits SPA index.html
+  const mediapipeWasmDir = path.resolve(process.cwd(), 'node_modules', '@mediapipe', 'tasks-vision', 'wasm');
   if (fs.existsSync(mediapipeWasmDir)) {
-    app.use('/mediapipe-wasm', express.static(mediapipeWasmDir));
+    app.use('/mediapipe-wasm', express.static(mediapipeWasmDir, { fallthrough: false }));
   }
 
   if (!IS_PROD) {
@@ -1144,6 +1198,53 @@ Compare Image 2's garment directly against Image 1 and score each strictly 0..10
       }
     });
   }
+
+  // Background FX refresh helper (runs safely on boot & interval)
+  const refreshFxRatesQuietly = async () => {
+    try {
+      const result = await fetchLiveUsdToIqdRate();
+      const store = readStore();
+      store.fxCache = {
+        ...store.fxCache,
+        provider: result.provider,
+        lastAttemptAt: Date.now(),
+        ...(result.ok && result.rate
+          ? { liveOfficialRate: result.rate, lastUpdatedAt: Date.now(), lastError: undefined }
+          : { lastError: result.error }),
+      };
+      writeStore(store);
+    } catch {
+      // Non-fatal: fallback rate remains active
+    }
+  };
+  void refreshFxRatesQuietly();
+  setInterval(() => {
+    const store = readStore();
+    const hours = Math.max(1, store.fxConfig.refreshIntervalHours || 6);
+    const lastAttempt = store.fxCache.lastAttemptAt ?? 0;
+    if (Date.now() - lastAttempt >= hours * 3600_000) {
+      void refreshFxRatesQuietly();
+    }
+  }, 30 * 60_000);
+
+  // Background Asia/Baghdad seasonal event scheduler (checks every 60 seconds)
+  let lastLoggedEventId: string | null = null;
+  const tickEventScheduler = () => {
+    const store = readStore();
+    const active = resolveActiveStoreEvent(store.events, new Date());
+    const currentId = active ? `${active.event.id}:${active.source}` : null;
+    if (currentId !== lastLoggedEventId) {
+      lastLoggedEventId = currentId;
+      const baghdad = getBaghdadDateParts(new Date());
+      console.log(
+        `[Events Scheduler · ${baghdad.formattedTime}] Active event → ${
+          active ? `${active.event.name} (${active.source})` : 'Default Storefront'
+        }`,
+      );
+    }
+  };
+  tickEventScheduler();
+  setInterval(tickEventScheduler, 60_000);
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Ascent Shop full-stack server running on http://0.0.0.0:${PORT}`);

@@ -36,6 +36,7 @@ import {
   type OrderStatus,
   type OwnerMessage,
   type PaymentMethod,
+  type SavedLookRecord,
   type UserAccount,
 } from '../types/studio';
 
@@ -423,16 +424,23 @@ export async function sendOwnerMessage(params: {
   saveLocalOwnerMessage(record);
 
   const path = `owner_messages/${id}`;
+  const firestorePayload: Record<string, unknown> = {
+    id,
+    senderEmail: cleanEmail,
+    senderName: cleanName,
+    message: cleanMsg,
+    status: 'sent',
+    createdAt: serverTimestamp(),
+  };
+  if (senderUid) {
+    firestorePayload.senderUid = senderUid;
+  }
+
   try {
-    await setDoc(doc(db, 'owner_messages', id), {
-      id,
-      senderEmail: cleanEmail,
-      senderName: cleanName,
-      senderUid,
-      message: cleanMsg,
-      status: 'sent',
-      createdAt: serverTimestamp(),
-    });
+    await Promise.race([
+      setDoc(doc(db, 'owner_messages', id), firestorePayload),
+      new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+    ]);
   } catch (error) {
     console.warn('Owner message cloud sync skipped (saved locally):', path, error);
   }
@@ -536,6 +544,28 @@ export async function recordOrderInOwnerDirectory(
       ...(order.verificationSignature
         ? { verificationSignature: order.verificationSignature.slice(0, 128) }
         : {}),
+      ...(order.promoCode ? { promoCode: order.promoCode.slice(0, 24) } : {}),
+      ...(order.discountAmount !== undefined
+        ? { discountAmount: order.discountAmount }
+        : {}),
+      ...(order.currencyAtOrder === 'USD' || order.currencyAtOrder === 'IQD'
+        ? { currencyAtOrder: order.currencyAtOrder }
+        : {}),
+      ...(typeof order.lockedUsdToIqdRate === 'number' &&
+      order.lockedUsdToIqdRate >= 100 &&
+      order.lockedUsdToIqdRate <= 100000
+        ? { lockedUsdToIqdRate: order.lockedUsdToIqdRate }
+        : {}),
+      ...(typeof order.totalIqdAtOrder === 'number' &&
+      order.totalIqdAtOrder >= 0 &&
+      order.totalIqdAtOrder <= 500000000
+        ? { totalIqdAtOrder: order.totalIqdAtOrder }
+        : {}),
+      ...(order.rateSource === 'live_api' ||
+      order.rateSource === 'market_override' ||
+      order.rateSource === 'manual_fallback'
+        ? { rateSource: order.rateSource }
+        : {}),
       totalAmount: order.totalAmount,
       status: 'confirmed',
       createdAt: serverTimestamp(),
@@ -592,6 +622,23 @@ export async function fetchAllOrdersForOwner(): Promise<OrderRecord[]> {
         verificationSignature: data.verificationSignature
           ? String(data.verificationSignature)
           : undefined,
+        promoCode: data.promoCode ? String(data.promoCode) : undefined,
+        discountAmount:
+          typeof data.discountAmount === 'number' ? data.discountAmount : undefined,
+        currencyAtOrder:
+          data.currencyAtOrder === 'USD' || data.currencyAtOrder === 'IQD'
+            ? data.currencyAtOrder
+            : undefined,
+        lockedUsdToIqdRate:
+          typeof data.lockedUsdToIqdRate === 'number' ? data.lockedUsdToIqdRate : undefined,
+        totalIqdAtOrder:
+          typeof data.totalIqdAtOrder === 'number' ? data.totalIqdAtOrder : undefined,
+        rateSource:
+          data.rateSource === 'live_api' ||
+          data.rateSource === 'market_override' ||
+          data.rateSource === 'manual_fallback'
+            ? data.rateSource
+            : undefined,
         totalAmount: Number(data.totalAmount || 0),
         status,
         createdAt:
@@ -858,6 +905,28 @@ export async function createOrderInFirestore(
       ...(order.verificationSignature
         ? { verificationSignature: order.verificationSignature.slice(0, 128) }
         : {}),
+      ...(order.promoCode ? { promoCode: order.promoCode.slice(0, 24) } : {}),
+      ...(order.discountAmount !== undefined
+        ? { discountAmount: order.discountAmount }
+        : {}),
+      ...(order.currencyAtOrder === 'USD' || order.currencyAtOrder === 'IQD'
+        ? { currencyAtOrder: order.currencyAtOrder }
+        : {}),
+      ...(typeof order.lockedUsdToIqdRate === 'number' &&
+      order.lockedUsdToIqdRate >= 100 &&
+      order.lockedUsdToIqdRate <= 100000
+        ? { lockedUsdToIqdRate: order.lockedUsdToIqdRate }
+        : {}),
+      ...(typeof order.totalIqdAtOrder === 'number' &&
+      order.totalIqdAtOrder >= 0 &&
+      order.totalIqdAtOrder <= 500000000
+        ? { totalIqdAtOrder: order.totalIqdAtOrder }
+        : {}),
+      ...(order.rateSource === 'live_api' ||
+      order.rateSource === 'market_override' ||
+      order.rateSource === 'manual_fallback'
+        ? { rateSource: order.rateSource }
+        : {}),
       totalAmount: order.totalAmount,
       status: 'confirmed',
       createdAt: serverTimestamp(),
@@ -915,6 +984,23 @@ export async function fetchOrdersFromFirestore(uid: string): Promise<OrderRecord
         verificationSignature: data.verificationSignature
           ? String(data.verificationSignature)
           : undefined,
+        promoCode: data.promoCode ? String(data.promoCode) : undefined,
+        discountAmount:
+          typeof data.discountAmount === 'number' ? data.discountAmount : undefined,
+        currencyAtOrder:
+          data.currencyAtOrder === 'USD' || data.currencyAtOrder === 'IQD'
+            ? data.currencyAtOrder
+            : undefined,
+        lockedUsdToIqdRate:
+          typeof data.lockedUsdToIqdRate === 'number' ? data.lockedUsdToIqdRate : undefined,
+        totalIqdAtOrder:
+          typeof data.totalIqdAtOrder === 'number' ? data.totalIqdAtOrder : undefined,
+        rateSource:
+          data.rateSource === 'live_api' ||
+          data.rateSource === 'market_override' ||
+          data.rateSource === 'manual_fallback'
+            ? data.rateSource
+            : undefined,
         totalAmount: Number(data.totalAmount || 0),
         status,
         createdAt:
@@ -989,7 +1075,13 @@ export async function loginWithEmailPassword(
 ): Promise<UserAccount> {
   const normalizedEmail = email.trim().toLowerCase();
   const cred = await signInWithEmailAndPassword(auth, normalizedEmail, password);
-  const profile = await fetchUserProfile(cred.user.uid);
+  let profile: Awaited<ReturnType<typeof fetchUserProfile>> = null;
+  try {
+    profile = await fetchUserProfile(cred.user.uid);
+  } catch (err) {
+    console.warn('Profile read after email sign-in skipped (continuing with Firebase session):', err);
+  }
+  await cred.user.getIdToken(true).catch(() => {});
   return {
     uid: cred.user.uid,
     email: cred.user.email || normalizedEmail,
@@ -998,34 +1090,72 @@ export async function loginWithEmailPassword(
     phone: profile?.phone,
     phoneVerified: profile?.phoneVerified,
     emailVerified: cred.user.emailVerified,
+    isLocalFallback: false,
   };
 }
 
-export async function loginWithGoogle(preferredGender: Gender): Promise<UserAccount> {
+export async function loginWithGoogle(
+  preferredGender: Gender,
+  opts?: { loginHint?: string },
+): Promise<UserAccount> {
   const provider = new GoogleAuthProvider();
-  const cred = await signInWithPopup(auth, provider);
-  const existing = await fetchUserProfile(cred.user.uid);
-  const gender = existing?.gender ?? preferredGender;
-  const displayName = existing?.displayName || cred.user.displayName || 'Ascent Member';
-  const email = (cred.user.email || '').toLowerCase();
-
-  if (!existing) {
-    await saveUserProfile({
-      uid: cred.user.uid,
-      email,
-      displayName,
-      gender,
-    });
-    await recordInboxEmail(cred.user.uid, {
-      id: `welcome_${Date.now()}`,
-      toEmail: email,
-      subject: 'Welcome to Ascent Shop — Account Confirmed',
-      body: `Hello ${displayName},\n\nWelcome to Ascent Shop! Your profile (${gender.toUpperCase()} fit) is ready.\nYou can customize Black & White apparel with our 40 lookbook prints or upload your own named design and checkout by Credit Card or Cash via WhatsApp.\n\n— Ascent Shop Atelier`,
-      type: 'welcome',
-    });
-  } else {
-    await registerEmailInDirectory({ uid: cred.user.uid, email, displayName });
+  provider.addScope('email');
+  provider.addScope('profile');
+  const customParams: Record<string, string> = { prompt: 'select_account' };
+  const hint = opts?.loginHint?.trim().toLowerCase();
+  if (hint && isValidEmailFormat(hint)) {
+    customParams.login_hint = hint;
   }
+  provider.setCustomParameters(customParams);
+
+  const cred = await signInWithPopup(auth, provider);
+  await cred.user.getIdToken(true).catch(() => {});
+
+  const email = (cred.user.email || '').trim().toLowerCase();
+  let existing: Awaited<ReturnType<typeof fetchUserProfile>> = null;
+  try {
+    existing = await fetchUserProfile(cred.user.uid);
+  } catch (err) {
+    console.warn('Profile read after Google sign-in skipped (continuing with verified Google session):', err);
+  }
+
+  const gender = existing?.gender ?? preferredGender;
+  const displayName = existing?.displayName || cred.user.displayName || email.split('@')[0] || 'Ascent Member';
+
+  // Firestore profile & welcome inbox sync must never block a verified Google Sign-In
+  if (!existing) {
+    try {
+      await saveUserProfile({
+        uid: cred.user.uid,
+        email,
+        displayName,
+        gender,
+      });
+    } catch (err) {
+      console.warn('Profile creation after Google sign-in skipped:', err);
+    }
+    try {
+      await recordInboxEmail(cred.user.uid, {
+        id: `welcome_${Date.now()}`,
+        toEmail: email,
+        subject: 'Welcome to Ascent Shop — Account Confirmed',
+        body: `Hello ${displayName},\n\nWelcome to Ascent Shop! Your profile (${gender.toUpperCase()} fit) is ready.\nYou can customize Black & White apparel with our 40 lookbook prints or upload your own named design and checkout by Credit Card or Cash via WhatsApp.\n\n— Ascent Shop Atelier`,
+        type: 'welcome',
+      });
+    } catch (err) {
+      console.warn('Welcome inbox write after Google sign-in skipped:', err);
+    }
+  } else {
+    try {
+      await registerEmailInDirectory({ uid: cred.user.uid, email, displayName });
+    } catch (err) {
+      console.warn('Email directory update after Google sign-in skipped:', err);
+    }
+  }
+
+  const hasVerifiedGoogle =
+    cred.user.emailVerified ||
+    cred.user.providerData.some((p) => p.providerId === 'google.com' && Boolean(p.email));
 
   return {
     uid: cred.user.uid,
@@ -1034,8 +1164,89 @@ export async function loginWithGoogle(preferredGender: Gender): Promise<UserAcco
     gender,
     phone: existing?.phone,
     phoneVerified: existing?.phoneVerified,
-    emailVerified: cred.user.emailVerified,
+    emailVerified: hasVerifiedGoogle,
+    isLocalFallback: false,
   };
+}
+
+export async function saveLookToFirestore(
+  uid: string,
+  look: SavedLookRecord,
+): Promise<void> {
+  const cleanId = sanitizeId(look.id);
+  const path = `users/${uid}/looks/${cleanId}`;
+  try {
+    await setDoc(doc(db, 'users', uid, 'looks', cleanId), {
+      id: cleanId,
+      uid,
+      name: look.name.slice(0, 60),
+      garment: look.garment,
+      color: look.color,
+      ...(look.fabricToneHex ? { fabricToneHex: look.fabricToneHex.slice(0, 16) } : {}),
+      size: look.size,
+      layerCount: look.layers.length,
+      layersJson: JSON.stringify(look.layers).slice(0, 16000),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchLooksFromFirestore(
+  uid: string,
+): Promise<SavedLookRecord[]> {
+  const path = `users/${uid}/looks`;
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'looks'),
+      where('uid', '==', uid),
+      orderBy('createdAt', 'desc'),
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      let parsedLayers: SavedLookRecord['layers'] = [];
+      try {
+        if (typeof data.layersJson === 'string') {
+          parsedLayers = JSON.parse(data.layersJson) as SavedLookRecord['layers'];
+        }
+      } catch {
+        parsedLayers = [];
+      }
+      return {
+        id: d.id,
+        name: String(data.name || 'Saved Look'),
+        garment: String(data.garment || 'tshirt') as SavedLookRecord['garment'],
+        color: data.color === 'white' ? 'white' : 'black',
+        fabricToneHex: data.fabricToneHex ? String(data.fabricToneHex) : undefined,
+        size: String(data.size || 'M') as SavedLookRecord['size'],
+        layers: Array.isArray(parsedLayers) ? parsedLayers : [],
+        thumbnailDataUrl: '',
+        ownerUid: uid,
+        createdAt:
+          data.createdAt && typeof data.createdAt.toMillis === 'function'
+            ? data.createdAt.toMillis()
+            : Date.now(),
+      };
+    });
+  } catch (error) {
+    console.warn('Firestore saved looks fetch skipped:', path, error);
+    return [];
+  }
+}
+
+export async function deleteLookFromFirestore(
+  uid: string,
+  lookId: string,
+): Promise<void> {
+  const cleanId = sanitizeId(lookId);
+  const path = `users/${uid}/looks/${cleanId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'looks', cleanId));
+  } catch (error) {
+    console.warn('Firestore look delete skipped:', path, error);
+  }
 }
 
 export async function logoutUser(): Promise<void> {

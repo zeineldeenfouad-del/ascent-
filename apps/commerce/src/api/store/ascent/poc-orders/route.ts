@@ -6,7 +6,7 @@ import {
   type CurrencyCode,
   type PricedLayerInput,
 } from '@ascent/pricing';
-import { GARMENT_MODEL_REGISTRY, type GarmentColorId, type GarmentTypeId } from '@ascent/garment-engine';
+import { GARMENT_MODEL_REGISTRY, type GarmentTypeId } from '@ascent/garment-engine';
 import { getActiveExchangeRate, getPgPool } from '../../../../lib/db.ts';
 
 interface PocOrderBody {
@@ -18,7 +18,7 @@ interface PocOrderBody {
   items?: Array<{
     id?: string;
     garment: GarmentTypeId;
-    color?: GarmentColorId;
+    color?: 'black' | 'white';
     size?: string;
     quantity?: number;
     layers?: PricedLayerInput[];
@@ -135,7 +135,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       lines: items.map((item, index) => ({
         lineId: item.id || `line_${index + 1}`,
         productId: `prod_ascent_${item.garment}`,
-        variantId: `var_${item.garment}_${['black', 'white', 'neon_purple', 'neon_blue'].includes(item.color ?? '') ? item.color : 'black'}_${item.size!.toLowerCase()}`,
+        variantId: `var_${item.garment}_${item.color === 'white' ? 'white' : 'black'}_${item.size!.toLowerCase()}`,
         basePriceUsdCents: GARMENT_MODEL_REGISTRY[item.garment].basePriceUsdCents,
         quantity: item.quantity!,
         layers: Array.isArray(item.layers) ? item.layers : [],

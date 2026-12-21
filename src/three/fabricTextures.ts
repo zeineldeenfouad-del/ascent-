@@ -1,12 +1,24 @@
 import * as THREE from 'three';
 import { GRAPHIC_DESIGNS, subscribeDesignImagesReady } from '../data/designs';
+import {
+  getFrontBackPhotoFabricCanvas,
+  subscribeFrontBackMockupsReady,
+} from '../data/frontBackMockupAssets';
 import { removeImageBackgroundOnCanvas } from '../lib/checkoutPayment';
+import { getPrintTechnique, type PrintTechniqueId } from '../lib/printTechniques';
 import type {
+  DesignSide,
   FaceLandmarks,
   FaceSketchStyle,
   GarmentColor,
+  GarmentType,
   PlacedDesign,
 } from '../types/studio';
+
+export interface SidePhotoContext {
+  garment: GarmentType;
+  side: DesignSide;
+}
 
 export const FABRIC_HEX: Record<GarmentColor, string> = {
   black: '#15161A',
@@ -573,8 +585,11 @@ export class SidePrintCanvas {
     layers: PlacedDesign[];
     surfaceMode: PrintSurfaceMode;
     baseHexOverride?: string;
+    printTechniqueId?: PrintTechniqueId;
+    photoContext?: SidePhotoContext;
   } | null = null;
   private unsubscribeImg: () => void;
+  private unsubscribePhotos: () => void;
 
   constructor(maxAnisotropy: number, onAsyncRedraw?: () => void) {
     this.canvas = document.createElement('canvas');
@@ -628,6 +643,24 @@ export class SidePrintCanvas {
           this.lastArgs.layers,
           this.lastArgs.surfaceMode,
           this.lastArgs.baseHexOverride,
+          this.lastArgs.printTechniqueId,
+          this.lastArgs.photoContext,
+        );
+        onAsyncRedraw?.();
+      }
+    });
+
+    this.unsubscribePhotos = subscribeFrontBackMockupsReady(() => {
+      this.cachedBaseKey = '';
+      this.lastRenderSignature = '';
+      if (this.lastArgs) {
+        this.update(
+          this.lastArgs.clothColor,
+          this.lastArgs.layers,
+          this.lastArgs.surfaceMode,
+          this.lastArgs.baseHexOverride,
+          this.lastArgs.printTechniqueId,
+          this.lastArgs.photoContext,
         );
         onAsyncRedraw?.();
       }
@@ -690,12 +723,12 @@ export class SidePrintCanvas {
           d[idx] = bright ? 255 : 0;
           d[idx + 1] = bright ? 255 : 0;
           d[idx + 2] = bright ? 255 : 0;
-          d[idx + 3] = Math.min(28, Math.round(Math.abs(mod) * 22));
+          d[idx + 3] = Math.min(38, Math.round(Math.abs(mod) * 30));
         } else {
           d[idx] = 28;
           d[idx + 1] = 26;
           d[idx + 2] = 22;
-          d[idx + 3] = Math.min(22, Math.round(Math.abs(mod) * 16));
+          d[idx + 3] = Math.min(28, Math.round(Math.abs(mod) * 22));
         }
       }
     }
@@ -707,8 +740,12 @@ export class SidePrintCanvas {
     clothColor: GarmentColor,
     surfaceMode: PrintSurfaceMode,
     baseHexOverride?: string,
+    photoContext?: SidePhotoContext,
   ): void {
-    const key = `${clothColor}|${surfaceMode}|${baseHexOverride || ''}`;
+    const photoPatch = photoContext
+      ? getFrontBackPhotoFabricCanvas(photoContext.garment, photoContext.side, surfaceMode, 512)
+      : null;
+    const key = `${clothColor}|${surfaceMode}|${baseHexOverride || ''}|${photoContext ? `${photoContext.garment}:${photoContext.side}:${photoPatch ? 1 : 0}` : 'nophoto'}`;
     if (this.cachedBaseKey === key) return;
     this.cachedBaseKey = key;
 
@@ -766,6 +803,20 @@ export class SidePrintCanvas {
       leatherShade.addColorStop(1, 'rgba(0,0,0,0.14)');
       bf.fillStyle = leatherShade;
       bf.fillRect(0, 0, w, h);
+
+      if (photoPatch) {
+        bf.save();
+        bf.globalCompositeOperation = 'soft-light';
+        bf.globalAlpha = 0.62;
+        bf.drawImage(photoPatch, 0, 0, w, h);
+        bf.restore();
+
+        bf.save();
+        bf.globalCompositeOperation = 'overlay';
+        bf.globalAlpha = 0.28;
+        bf.drawImage(photoPatch, 0, 0, w, h);
+        bf.restore();
+      }
       return;
     }
 
@@ -860,6 +911,26 @@ export class SidePrintCanvas {
     bf.fillStyle = vertGrad;
     bf.fillRect(0, 0, w, h);
 
+    // Composite real ghost-mannequin studio photograph folds, weave, and shadow relief
+    if (photoPatch) {
+      bf.save();
+      bf.globalCompositeOperation = 'soft-light';
+      bf.globalAlpha = isDarkTone ? 0.62 : 0.48;
+      bf.drawImage(photoPatch, 0, 0, w, h);
+      bf.restore();
+
+      bf.save();
+      bf.globalCompositeOperation = 'overlay';
+      bf.globalAlpha =
+        surfaceMode === 'ripstop'
+          ? 0.28
+          : isDarkTone
+            ? 0.22
+            : 0.16;
+      bf.drawImage(photoPatch, 0, 0, w, h);
+      bf.restore();
+    }
+
     // Tile fine high-frequency textile micro-grain weave across the fabric surface
     const weavePattern = this.buildWeavePattern(isDarkTone, surfaceMode);
     if (weavePattern) {
@@ -873,6 +944,7 @@ export class SidePrintCanvas {
   private getOrBuildLayerSprite(
     clothColor: GarmentColor,
     placed: PlacedDesign,
+    isDarkSurface: boolean,
   ): CachedLayerSprite | null {
     const design = GRAPHIC_DESIGNS.find((d) => d.id === placed.designId);
     if (!design) return null;
@@ -882,7 +954,7 @@ export class SidePrintCanvas {
     const bgMode = placed.bgMode ?? 'edge';
     const bgTolerance = placed.bgTolerance ?? 42;
     const finish = design.finish ?? 'embossed';
-    const spriteKey = `${design.id}|${clothColor}|${finish}|${removeBg ? 1 : 0}|${bgMode}|${bgTolerance}|${design.imageSrc ? design.imageSrc.length : 0}`;
+    const spriteKey = `${design.id}|${clothColor}|${isDarkSurface ? 'd' : 'l'}|${finish}|${removeBg ? 1 : 0}|${bgMode}|${bgTolerance}|${design.imageSrc ? design.imageSrc.length : 0}`;
 
     const cached = this.spriteCache.get(spriteKey);
     if (cached) {
@@ -955,7 +1027,6 @@ export class SidePrintCanvas {
 
     const imgData = rmCtx.getImageData(0, 0, ms, ms);
     const d = imgData.data;
-    const isBlackGarment = clothColor === 'black';
 
     for (let i = 0; i < d.length; i += 4) {
       const a = d[i + 3] / 255;
@@ -964,7 +1035,7 @@ export class SidePrintCanvas {
         continue;
       }
       const lum = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255;
-      const inkStrength = isBlackGarment
+      const inkStrength = isDarkSurface
         ? Math.min(1, Math.max(0, (lum - 0.12) * 1.45) * a)
         : Math.min(1, Math.max(0, (0.91 - lum) * 1.65) * a);
 
@@ -1003,6 +1074,8 @@ export class SidePrintCanvas {
     placedOrLayers: PlacedDesign | PlacedDesign[] | null,
     surfaceOrLeather: boolean | PrintSurfaceMode = 'cotton',
     baseHexOverride?: string,
+    printTechniqueId?: PrintTechniqueId,
+    photoContext?: SidePhotoContext,
   ): void {
     const layers = Array.isArray(placedOrLayers)
       ? placedOrLayers
@@ -1015,17 +1088,22 @@ export class SidePrintCanvas {
           ? 'leather'
           : 'cotton'
         : surfaceOrLeather;
+    const technique = printTechniqueId ? getPrintTechnique(printTechniqueId) : undefined;
+    const photoPatch =
+      photoContext && surfaceMode !== 'glass' && surfaceMode !== 'metal' && surfaceMode !== 'ceramic'
+        ? getFrontBackPhotoFabricCanvas(photoContext.garment, photoContext.side, surfaceMode, 512)
+        : null;
 
-    this.lastArgs = { clothColor, layers, surfaceMode, baseHexOverride };
+    this.lastArgs = { clothColor, layers, surfaceMode, baseHexOverride, printTechniqueId, photoContext };
 
     const sig =
-      `${clothColor}|${surfaceMode}|${baseHexOverride || ''}|` +
+      `${clothColor}|${surfaceMode}|${baseHexOverride || ''}|${technique?.id || 'dtg'}|${photoContext ? `${photoContext.garment}:${photoContext.side}:${photoPatch ? 1 : 0}` : 'np'}|` +
       (layers.length === 0
         ? 'none'
         : layers
             .map(
               (l) =>
-                `${l.id}:${l.designId}:${l.x}:${l.y}:${l.scale}:${l.rotation}:${l.removeBg !== false ? 1 : 0}:${l.bgMode ?? 'edge'}:${l.bgTolerance ?? 42}`,
+                `${l.id}:${l.designId}:${l.x}:${l.y}:${l.scale}:${l.rotation}:${typeof l.opacity === 'number' ? l.opacity.toFixed(2) : '1'}:${l.removeBg !== false ? 1 : 0}:${l.bgMode ?? 'edge'}:${l.bgTolerance ?? 42}`,
             )
             .join(';'));
 
@@ -1041,7 +1119,7 @@ export class SidePrintCanvas {
     if (surfaceMode === 'glass') {
       ctx.clearRect(0, 0, w, h);
     } else {
-      this.ensureBaseSurface(clothColor, surfaceMode, baseHexOverride);
+      this.ensureBaseSurface(clothColor, surfaceMode, baseHexOverride, photoContext);
       ctx.drawImage(this.baseFabricCanvas, 0, 0);
     }
 
@@ -1075,21 +1153,62 @@ export class SidePrintCanvas {
 
     bCtx.fillStyle = 'rgb(96,96,96)';
     bCtx.fillRect(0, 0, bumpCanvas.width, bumpCanvas.height);
+    if (photoPatch) {
+      bCtx.save();
+      bCtx.globalAlpha = surfaceMode === 'leather' || surfaceMode === 'ripstop' ? 0.5 : 0.34;
+      bCtx.drawImage(photoPatch, 0, 0, bumpCanvas.width, bumpCanvas.height);
+      bCtx.restore();
+    }
+
+    let isDarkSurface = clothColor === 'black';
+    if (baseHexOverride) {
+      const hexNorm = baseHexOverride.replace('#', '');
+      if (hexNorm.length === 6) {
+        const rr = parseInt(hexNorm.slice(0, 2), 16);
+        const gg = parseInt(hexNorm.slice(2, 4), 16);
+        const bb = parseInt(hexNorm.slice(4, 6), 16);
+        isDarkSurface = (0.299 * rr + 0.587 * gg + 0.114 * bb) < 145;
+      }
+    }
 
     for (let i = 0; i < layers.length; i++) {
       const placed = layers[i];
-      const sprite = this.getOrBuildLayerSprite(clothColor, placed);
+      const sprite = this.getOrBuildLayerSprite(clothColor, placed, isDarkSurface);
       if (!sprite) continue;
 
       const cx = w * 0.5 + placed.x * (w * 0.28);
       const cy = h * 0.5 - placed.y * (h * 0.28);
       const drawSize = w * 0.36 * placed.scale;
       const rad = (placed.rotation * Math.PI) / 180;
+      const layerOpacity =
+        typeof placed.opacity === 'number'
+          ? Math.max(0.1, Math.min(1, placed.opacity))
+          : 1;
 
       ctx.save();
+      ctx.globalAlpha = layerOpacity;
       ctx.translate(cx, cy);
       ctx.rotate(rad);
+      if (technique?.surface.raisedEdge || technique?.surface.domedRelief) {
+        ctx.shadowColor = 'rgba(0,0,0,0.42)';
+        ctx.shadowBlur = technique.surface.domedRelief ? 9 : 4;
+        ctx.shadowOffsetY = technique.surface.domedRelief ? 3 : 1.5;
+      }
       ctx.drawImage(sprite.designCanvas, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+      if (technique?.surface.stitchHatch) {
+        // Subtle directional satin-stitch sheen hatching over embroidery graphics
+        ctx.shadowColor = 'transparent';
+        ctx.globalCompositeOperation = 'source-atop';
+        ctx.strokeStyle = isDarkSurface ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.14)';
+        ctx.lineWidth = Math.max(1, drawSize * 0.006);
+        const step = Math.max(5, drawSize * 0.022);
+        for (let sx = -drawSize; sx < drawSize; sx += step) {
+          ctx.beginPath();
+          ctx.moveTo(sx, -drawSize * 0.5);
+          ctx.lineTo(sx + drawSize * 0.35, drawSize * 0.5);
+          ctx.stroke();
+        }
+      }
       ctx.restore();
 
       const rx = (cx / w) * rw;
@@ -1097,16 +1216,71 @@ export class SidePrintCanvas {
       const rDraw = (drawSize / w) * rw;
 
       rCtx.save();
+      rCtx.globalAlpha = layerOpacity;
       rCtx.translate(rx, ry);
       rCtx.rotate(rad);
       rCtx.drawImage(sprite.roughMask, -rDraw / 2, -rDraw / 2, rDraw, rDraw);
+      if (technique) {
+        rCtx.globalCompositeOperation = 'source-atop';
+        const rb = Math.max(16, Math.min(250, technique.surface.roughnessByte));
+        rCtx.fillStyle = `rgb(${rb},${rb},${rb})`;
+        rCtx.fillRect(-rDraw / 2, -rDraw / 2, rDraw, rDraw);
+      }
       rCtx.restore();
 
       bCtx.save();
+      bCtx.globalAlpha = layerOpacity;
       bCtx.translate(rx, ry);
       bCtx.rotate(rad);
       bCtx.drawImage(sprite.bumpMask, -rDraw / 2, -rDraw / 2, rDraw, rDraw);
+      if (technique && technique.surface.bumpByte > 140) {
+        bCtx.globalCompositeOperation = 'source-atop';
+        const bb = Math.max(120, Math.min(255, technique.surface.bumpByte));
+        bCtx.fillStyle = `rgb(${bb},${bb},${bb})`;
+        bCtx.fillRect(-rDraw / 2, -rDraw / 2, rDraw, rDraw);
+      }
       bCtx.restore();
+    }
+
+    // Softly conform printed artwork into fabric weave & fold shading without washing out dark-garment inks
+    if (layers.length > 0 && surfaceMode !== 'glass' && surfaceMode !== 'metal') {
+      const weaveBlendScale = technique ? technique.surface.fiberBlendAlpha / 0.24 : 1;
+      const weavePattern = this.buildWeavePattern(isDarkSurface, surfaceMode);
+      if (weavePattern && weaveBlendScale > 0.05) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.globalAlpha =
+          Math.min(
+            0.34,
+            (surfaceMode === 'ripstop' || surfaceMode === 'leather'
+              ? 0.08
+              : surfaceMode === 'poplin' || surfaceMode === 'poly_drape'
+                ? 0.14
+                : isDarkSurface
+                  ? 0.14
+                  : 0.24) * weaveBlendScale,
+          );
+        ctx.fillStyle = weavePattern;
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
+      }
+
+      if (weaveBlendScale > 0.05) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.globalAlpha = Math.min(
+          0.26,
+          (surfaceMode === 'ripstop' || surfaceMode === 'leather'
+            ? 0.06
+            : isDarkSurface
+              ? 0.1
+              : surfaceMode === 'poplin' || surfaceMode === 'poly_drape'
+                ? 0.12
+                : 0.2) * weaveBlendScale,
+        );
+        ctx.drawImage(this.baseFabricCanvas, 0, 0);
+        ctx.restore();
+      }
     }
 
     this.texture.needsUpdate = true;
@@ -1116,6 +1290,7 @@ export class SidePrintCanvas {
 
   public dispose(): void {
     this.unsubscribeImg();
+    this.unsubscribePhotos();
     this.spriteCache.clear();
     this.texture.dispose();
     this.roughnessTexture.dispose();

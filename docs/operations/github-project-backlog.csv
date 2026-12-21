@@ -36,21 +36,21 @@ P2-12,Configure preview deployment on Vercel,Phase 2,High,stream:storefront,P2-0
 P2-13,Configure backend staging deployment,Phase 2,High,stream:commerce,P2-04;P2-05,In Progress,Persistent staging backend reachable from preview storefront
 P2-14,Configure logging and error reporting,Phase 2,High,stream:governance,P2-03;P2-04,Done,Structured logs and error alerts active in staging
 P2-15,Configure database migration strategy,Phase 2,Critical,stream:commerce,P2-05,Done,Repeatable forward migrations tested
-P3-01,Install and configure selected commerce engine,Phase 3,Critical,stream:commerce,P2-04,Backlog,Core Medusa plugins and regions configured
-P3-02,Configure PostgreSQL schema and migrations,Phase 3,Critical,stream:commerce,P2-15,Backlog,Schema migrations execute cleanly from empty DB
-P3-03,Configure product catalog module,Phase 3,Critical,stream:commerce,P3-01,Backlog,Products managed via Commerce APIs
-P3-04,Configure product variants,Phase 3,Critical,stream:commerce,P3-03,Backlog,Size/color variants and SKUs configured
-P3-05,Configure customer accounts,Phase 3,Critical,stream:commerce,P3-01,Backlog,Customer registration login and session tokens work
-P3-06,Configure customer addresses,Phase 3,High,stream:commerce,P3-05,Backlog,Customers can save Iraq delivery addresses
-P3-07,Configure carts and cart persistence,Phase 3,Critical,stream:commerce,P3-04,Backlog,Carts persist across sessions and language switches
-P3-08,Configure orders and order items,Phase 3,Critical,stream:commerce,P3-07,Backlog,Orders retain immutable item and price snapshots
-P3-09,Configure inventory management,Phase 3,High,stream:commerce,P3-04,Backlog,Stock reservations and adjustments work
-P3-10,Configure product categories and collections,Phase 3,High,stream:commerce,P3-03,Backlog,Category tree and featured collections exposed
-P3-11,Configure regional pricing and currencies,Phase 3,Critical,stream:commerce,P3-01,Backlog,USD and IQD regions configured
-P3-12,Define customization data persistence,Phase 3,Critical,stream:design-studio,P3-02,Backlog,Design projects table linked to product/variant
-P3-13,Define order design snapshots,Phase 3,Critical,stream:design-studio,P3-08;P3-12,Backlog,Order items lock immutable design snapshots at checkout
-P3-14,Configure database indexes and constraints,Phase 3,High,stream:commerce,P3-12;P3-13,Backlog,Foreign keys and query indexes verified
-P3-15,Configure backup and restore procedures,Phase 3,Critical,stream:commerce,P3-02,Backlog,Backup restoration tested on staging DB
+P3-01,Install and configure selected commerce engine,Phase 3,Critical,stream:commerce,P2-04,Testing,Core Medusa plugins and regions configured
+P3-02,Configure PostgreSQL schema and migrations,Phase 3,Critical,stream:commerce,P2-15,Testing,Schema migrations execute cleanly from empty DB
+P3-03,Configure product catalog module,Phase 3,Critical,stream:commerce,P3-01,Testing,Products managed via Commerce APIs
+P3-04,Configure product variants,Phase 3,Critical,stream:commerce,P3-03,Testing,Size/color variants and SKUs configured
+P3-05,Configure customer accounts,Phase 3,Critical,stream:commerce,P3-01,Testing,Customer registration login and session tokens work
+P3-06,Configure customer addresses,Phase 3,High,stream:commerce,P3-05,Testing,Customers can save Iraq delivery addresses
+P3-07,Configure carts and cart persistence,Phase 3,Critical,stream:commerce,P3-04,Testing,Carts persist across sessions and language switches
+P3-08,Configure orders and order items,Phase 3,Critical,stream:commerce,P3-07,Testing,Orders retain immutable item and price snapshots
+P3-09,Configure inventory management,Phase 3,High,stream:commerce,P3-04,Testing,Stock reservations and adjustments work
+P3-10,Configure product categories and collections,Phase 3,High,stream:commerce,P3-03,Testing,Category tree and featured collections exposed
+P3-11,Configure regional pricing and currencies,Phase 3,Critical,stream:commerce,P3-01,Testing,USD and IQD regions configured
+P3-12,Define customization data persistence,Phase 3,Critical,stream:design-studio,P3-02,Testing,Design projects table linked to product/variant
+P3-13,Define order design snapshots,Phase 3,Critical,stream:design-studio,P3-08;P3-12,Testing,Order items lock immutable design snapshots at checkout
+P3-14,Configure database indexes and constraints,Phase 3,High,stream:commerce,P3-12;P3-13,Testing,Foreign keys and query indexes verified
+P3-15,Configure backup and restore procedures,Phase 3,Critical,stream:commerce,P3-02,Testing,Backup restoration tested on staging DB
 P4-01,Create Ascent design system,Phase 4,Critical,stream:storefront,P2-03,Backlog,shadcn/ui + Tailwind tokens configured with RTL support
 P4-02,Define typography colors and spacing,Phase 4,High,stream:storefront,P4-01,Backlog,Arabic/Sorani/Latin font pairing verified
 P4-03,Build responsive header and navigation,Phase 4,Critical,stream:storefront,P4-01,Backlog,Header works on desktop/tablet/mobile in LTR and RTL

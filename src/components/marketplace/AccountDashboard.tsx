@@ -1,0 +1,908 @@
+import { useState } from 'react';
+import { sendEmailVerification, sendPasswordResetEmail } from 'firebase/auth';
+import {
+  Award,
+  Bell,
+  Clock,
+  CreditCard,
+  Globe,
+  Heart,
+  HelpCircle,
+  Lock,
+  LogOut,
+  MapPin,
+  Package,
+  Plus,
+  Shield,
+  Trash2,
+  User,
+} from 'lucide-react';
+import { auth } from '../../lib/firebase';
+import { COUNTRIES, CURRENCIES, formatMoney, LOCALE_OPTIONS } from '../../lib/i18n';
+import {
+  canCustomerCancelOrder,
+  canCustomerRequestReturn,
+  computeRewardTier,
+  getStatusIndex,
+  ORDER_STATUS_LABELS,
+  ORDER_STATUS_SEQUENCE,
+  REWARD_TIERS,
+} from '../../lib/marketplace';
+import {
+  createWishlistApi,
+  deleteAccountDataApi,
+  deleteWishlistApi,
+  requestOrderCancelOrReturnApi,
+  updateWishlistApi,
+} from '../../lib/marketplaceApi';
+import {
+  isAuthorizedAdminEmail,
+  type CountryCode,
+  type CouponSpec,
+  type CurrencyCode,
+  type FxRateSnapshot,
+  type LocaleCode,
+  type MarketplaceProduct,
+  type MarketplaceUserProfile,
+  type NotificationItem,
+  type ReviewRecord,
+  type RewardTransaction,
+  type ThemeMode,
+  type UserAddress,
+  type WishlistCollection,
+} from '../../types/marketplace';
+import type { OrderRecord, UserAccount } from '../../types/studio';
+import type { MarketplaceOrderMeta } from '../../../server/marketplaceStore';
+
+type AccountSection =
+  | 'profile'
+  | 'orders'
+  | 'wishlist'
+  | 'addresses'
+  | 'payments'
+  | 'rewards'
+  | 'reviews'
+  | 'notifications'
+  | 'preferences'
+  | 'security';
+
+interface AccountDashboardProps {
+  account: UserAccount | null;
+  profile: MarketplaceUserProfile;
+  orders: OrderRecord[];
+  orderMetaMap: Record<string, MarketplaceOrderMeta>;
+  products: MarketplaceProduct[];
+  reviews: ReviewRecord[];
+  notifications: NotificationItem[];
+  wishlistCollections: WishlistCollection[];
+  quickWishlistIds: string[];
+  recentlyViewedIds: string[];
+  coupons?: CouponSpec[];
+  fx?: FxRateSnapshot | null;
+  rewards: { balance: number; lifetimeEarned: number; transactions: RewardTransaction[] };
+  onUpdateProfile: (patch: Partial<MarketplaceUserProfile>) => void;
+  onUpdateTheme: (t: ThemeMode) => void;
+  onUpdateLocale: (l: LocaleCode) => void;
+  onUpdateCurrency: (c: CurrencyCode) => void;
+  onUpdateCountry: (c: CountryCode) => void;
+  onSignOut: () => void;
+  onOpenAuth: () => void;
+  onOpenAdmin: () => void;
+  onOpenHelp: () => void;
+  onViewProduct: (p: MarketplaceProduct) => void;
+  onAddToCart: (p: MarketplaceProduct) => void;
+  onWishlistChange: (cols: WishlistCollection[]) => void;
+  onOrderMetaUpdated: (meta: MarketplaceOrderMeta) => void;
+  onToast: (msg: string) => void;
+}
+
+export function AccountDashboard({
+  account,
+  profile,
+  orders,
+  orderMetaMap,
+  products,
+  reviews,
+  notifications,
+  wishlistCollections,
+  quickWishlistIds,
+  recentlyViewedIds,
+  coupons = [],
+  fx,
+  rewards,
+  onUpdateProfile,
+  onUpdateTheme,
+  onUpdateLocale,
+  onUpdateCurrency,
+  onUpdateCountry,
+  onSignOut,
+  onOpenAuth,
+  onOpenAdmin,
+  onOpenHelp,
+  onViewProduct,
+  onAddToCart,
+  onWishlistChange,
+  onOrderMetaUpdated,
+  onToast,
+}: AccountDashboardProps) {
+  const fxOpts = fx ? { usdToIqdRate: fx.effectiveRate, iqdRoundingStep: fx.iqdRoundingStep } : undefined;
+  const [section, setSection] = useState<AccountSection>('profile');
+  const [newCollectionName, setNewCollectionName] = useState('');
+  const [reasonDrafts, setReasonDrafts] = useState<Record<string, string>>({});
+  const [addrLabel, setAddrLabel] = useState('Home');
+  const [addrStreet, setAddrStreet] = useState('');
+  const [addrCity, setAddrCity] = useState('');
+  const [addrPhone, setAddrPhone] = useState('');
+
+  if (!account) {
+    return (
+      <div className="mx-auto max-w-xl rounded-3xl border border-[#E2E8F0] bg-white p-8 text-center shadow-sm dark:border-[#232E66] dark:bg-[#0B1130]">
+        <User className="mx-auto h-12 w-12 text-[#2563EB]" />
+        <h1 className="mt-3 text-[24px] font-extrabold">Your Ascent Shop Account</h1>
+        <p className="mt-2 text-[13.5px] text-[#64748B] dark:text-[#A7B0D6]">
+          Sign in to sync orders, track deliveries in 7 stages, save multi-collection wishlists, earn Ascent Rewards, and manage preferences.
+        </p>
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <button
+            type="button"
+            onClick={onOpenAuth}
+            className="h-11 rounded-xl bg-[#2563EB] px-6 text-[14px] font-bold text-white hover:bg-[#1D4ED8]"
+          >
+            Login / Create Account
+          </button>
+          <button
+            type="button"
+            onClick={onOpenAdmin}
+            className="inline-flex h-11 items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-50 px-5 text-[14px] font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-400/35 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25"
+          >
+            <Shield className="h-4 w-4" />
+            Owner Admin Sign-In
+          </button>
+          <button
+            type="button"
+            onClick={onOpenHelp}
+            className="h-11 rounded-xl border border-[#CBD5E1] px-5 text-[14px] font-semibold dark:border-[#232E66]"
+          >
+            Help Center
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const isAdmin = isAuthorizedAdminEmail(account.email);
+  const tierInfo = computeRewardTier(rewards.lifetimeEarned);
+  const myReviews = reviews.filter(
+    (r) => r.authorEmail.toLowerCase() === account.email.toLowerCase(),
+  );
+  const recentlyViewed = recentlyViewedIds
+    .map((id) => products.find((p) => p.id === id))
+    .filter((p): p is MarketplaceProduct => Boolean(p));
+
+  const menu: Array<{ id: AccountSection; label: string; icon: typeof User }> = [
+    { id: 'profile', label: 'Profile', icon: User },
+    { id: 'orders', label: 'My Orders & Tracking', icon: Package },
+    { id: 'wishlist', label: 'Wishlist & Collections', icon: Heart },
+    { id: 'addresses', label: 'Saved Addresses', icon: MapPin },
+    { id: 'payments', label: 'Payment Methods', icon: CreditCard },
+    { id: 'rewards', label: 'Rewards & Coupons', icon: Award },
+    { id: 'reviews', label: 'My Reviews', icon: Clock },
+    { id: 'notifications', label: 'Notifications', icon: Bell },
+    { id: 'preferences', label: 'Language, Currency & Theme', icon: Globe },
+    { id: 'security', label: 'Security & Privacy', icon: Lock },
+  ];
+
+  const handleAddAddress = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!addrStreet.trim() || !addrCity.trim()) return;
+    const next: UserAddress = {
+      id: `addr_${Date.now()}`,
+      label: addrLabel || 'Address',
+      recipientName: account.displayName,
+      phone: addrPhone || account.phone || '',
+      street: addrStreet.trim(),
+      city: addrCity.trim(),
+      stateOrRegion: '',
+      postalCode: '',
+      country: profile.country,
+      isDefault: profile.addresses.length === 0,
+    };
+    onUpdateProfile({ addresses: [next, ...profile.addresses] });
+    setAddrStreet('');
+    setAddrCity('');
+    setAddrPhone('');
+    onToast('Address saved.');
+  };
+
+  const handleOrderAction = async (orderId: string, type: 'cancel' | 'return') => {
+    const reason = (reasonDrafts[orderId] ?? '').trim();
+    if (!reason) {
+      onToast('Please enter a short reason first.');
+      return;
+    }
+    try {
+      const meta = await requestOrderCancelOrReturnApi(orderId, type, reason);
+      onOrderMetaUpdated(meta);
+      setReasonDrafts((d) => ({ ...d, [orderId]: '' }));
+      onToast(type === 'cancel' ? 'Cancellation requested.' : 'Return requested.');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to submit request.');
+    }
+  };
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-12">
+      {/* Sidebar Menu */}
+      <aside className="lg:col-span-3 space-y-3">
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 dark:border-[#232E66] dark:bg-[#0B1130]">
+          <div className="flex items-center gap-3">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#2563EB] to-[#7C3AED] text-[16px] font-extrabold text-white">
+              {profile.photoDataUrl ? (
+                <img src={profile.photoDataUrl} alt={account.displayName} className="h-full w-full rounded-full object-cover" />
+              ) : (
+                account.displayName.slice(0, 1).toUpperCase()
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="truncate text-[14.5px] font-bold">{account.displayName}</div>
+              <div className="truncate text-[12px] text-[#64748B] dark:text-[#94A3B8]">{account.email}</div>
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenHelp}
+              className="flex h-8 w-full items-center justify-center gap-1 rounded-lg border border-[#E2E8F0] px-2 text-[11.5px] font-semibold dark:border-[#232E66]"
+            >
+              <HelpCircle className="h-3.5 w-3.5" />
+              Support
+            </button>
+          </div>
+          {/* Admin Dashboard link strictly hidden from non-admins */}
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="mt-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#0B122E] text-[12px] font-bold text-[#93C5FD] hover:bg-[#1E2952] dark:bg-gradient-to-r dark:from-[#2563EB] dark:to-[#7C3AED] dark:text-white"
+            >
+              <Shield className="h-3.5 w-3.5" />
+              Administrator Dashboard
+            </button>
+          )}
+        </div>
+
+        <nav className="rounded-2xl border border-[#E2E8F0] bg-white p-2 dark:border-[#232E66] dark:bg-[#0B1130]">
+          {menu.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setSection(item.id)}
+                className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[13px] font-semibold transition-colors ${
+                  section === item.id
+                    ? 'bg-[#2563EB] text-white'
+                    : 'text-[#334155] hover:bg-[#F1F5F9] dark:text-[#CBD5E1] dark:hover:bg-[#121A44]'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="mt-1 flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[13px] font-semibold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+          >
+            <LogOut className="h-4 w-4 shrink-0" />
+            <span>Logout</span>
+          </button>
+        </nav>
+      </aside>
+
+      {/* Main Content Panel */}
+      <div className="lg:col-span-9 space-y-5">
+        {section === 'profile' && (
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4 dark:border-[#232E66] dark:bg-[#0B1130]">
+            <h2 className="text-[20px] font-extrabold">Profile &amp; Personal Information</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="text-[12px] font-semibold text-[#64748B]">First name</label>
+                <input
+                  type="text"
+                  value={profile.firstName}
+                  onChange={(e) => onUpdateProfile({ firstName: e.target.value })}
+                  className="mt-1 h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13.5px] dark:border-[#232E66] dark:bg-[#121A44]"
+                />
+              </div>
+              <div>
+                <label className="text-[12px] font-semibold text-[#64748B]">Last name</label>
+                <input
+                  type="text"
+                  value={profile.lastName}
+                  onChange={(e) => onUpdateProfile({ lastName: e.target.value })}
+                  className="mt-1 h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13.5px] dark:border-[#232E66] dark:bg-[#121A44]"
+                />
+              </div>
+              <div>
+                <label className="text-[12px] font-semibold text-[#64748B]">Username</label>
+                <input
+                  type="text"
+                  value={profile.username}
+                  onChange={(e) => onUpdateProfile({ username: e.target.value })}
+                  className="mt-1 h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13.5px] dark:border-[#232E66] dark:bg-[#121A44]"
+                />
+              </div>
+              <div>
+                <label className="text-[12px] font-semibold text-[#64748B]">Email Verification</label>
+                <div className="mt-1 flex h-10 items-center justify-between rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]">
+                  <span>{account.emailVerified ? 'Verified' : 'Unverified'}</span>
+                  {!account.emailVerified && auth.currentUser && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await sendEmailVerification(auth.currentUser!);
+                          onToast('Verification email sent.');
+                        } catch {
+                          onToast('Could not send verification email right now.');
+                        }
+                      }}
+                      className="font-semibold text-[#2563EB]"
+                    >
+                      Verify
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div>
+              <label className="text-[12px] font-semibold text-[#64748B]">Profile Photo</label>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file || file.size > 700_000) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    if (typeof reader.result === 'string') {
+                      onUpdateProfile({ photoDataUrl: reader.result });
+                      onToast('Profile photo updated.');
+                    }
+                  };
+                  reader.readAsDataURL(file);
+                }}
+                className="mt-1 block text-[12.5px]"
+              />
+            </div>
+
+            {recentlyViewed.length > 0 && (
+              <div className="pt-4 border-t border-[#E2E8F0] dark:border-[#232E66]">
+                <h3 className="text-[14px] font-bold">Recently Viewed ({recentlyViewed.length})</h3>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {recentlyViewed.slice(0, 6).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => onViewProduct(p)}
+                      className="rounded-xl border border-[#E2E8F0] px-3 py-1.5 text-[12.5px] font-semibold hover:border-[#2563EB] dark:border-[#232E66]"
+                    >
+                      {p.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {section === 'orders' && (
+          <div className="space-y-4">
+            <h2 className="text-[20px] font-extrabold">My Orders &amp; 7-Step Tracking</h2>
+            {orders.length === 0 ? (
+              <div className="rounded-2xl border border-[#E2E8F0] bg-white p-8 text-center text-[13px] text-[#64748B] dark:border-[#232E66] dark:bg-[#0B1130]">
+                No orders yet. Once you complete checkout, tracking milestones appear here.
+              </div>
+            ) : (
+              orders.map((ord) => {
+                const meta = orderMetaMap[ord.id];
+                const mpStatus = meta?.marketplaceStatus ?? 'order_placed';
+                const currentIdx = getStatusIndex(mpStatus);
+                return (
+                  <div
+                    key={ord.id}
+                    className="rounded-2xl border border-[#E2E8F0] bg-white p-5 space-y-4 dark:border-[#232E66] dark:bg-[#0B1130]"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-mono-tabular text-[14px] font-bold text-[#2563EB] dark:text-[#60A5FA]">
+                          {ord.orderNumber}
+                        </div>
+                        <div className="text-[12px] text-[#64748B] dark:text-[#94A3B8]">
+                          {new Date(ord.createdAt).toLocaleDateString()} · {ord.itemsCount} item(s) · {formatMoney(ord.totalAmount, profile.currency, ord.lockedUsdToIqdRate ? { usdToIqdRate: ord.lockedUsdToIqdRate, iqdRoundingStep: fx?.iqdRoundingStep } : fxOpts)}
+                        </div>
+                        {ord.lockedUsdToIqdRate && (
+                          <div className="mt-0.5 text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">
+                            Locked FX: 1 USD = {Math.round(ord.lockedUsdToIqdRate).toLocaleString()} IQD
+                            {ord.totalIqdAtOrder ? ` · ${ord.totalIqdAtOrder.toLocaleString()} IQD` : ''}
+                          </div>
+                        )}
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[12.5px] font-bold uppercase text-[#0F172A] dark:text-white">
+                          {ORDER_STATUS_LABELS[mpStatus]}
+                        </div>
+                        {meta?.carrier && (
+                          <div className="text-[11px] text-[#64748B]">
+                            {meta.carrier} {meta.trackingNumber ? `· ${meta.trackingNumber}` : ''}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <p className="text-[12.5px] text-[#475569] dark:text-[#CBD5E1]">{ord.itemsSummary}</p>
+
+                    {/* 7-Step Progress Tracker */}
+                    <div className="grid grid-cols-7 gap-1 pt-1">
+                      {ORDER_STATUS_SEQUENCE.map((st, idx) => (
+                        <div key={st} className="text-center">
+                          <div
+                            className={`h-1.5 rounded-full ${
+                              mpStatus === 'cancelled'
+                                ? 'bg-red-400/50'
+                                : idx <= currentIdx
+                                  ? 'bg-[#2563EB]'
+                                  : 'bg-[#E2E8F0] dark:bg-[#1E2952]'
+                            }`}
+                          />
+                          <div className="mt-1 hidden text-[9.5px] leading-tight text-[#64748B] sm:block dark:text-[#94A3B8]">
+                            {ORDER_STATUS_LABELS[st]}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Eligible Cancellation / Return Request */}
+                    {(canCustomerCancelOrder(mpStatus) || canCustomerRequestReturn(mpStatus)) && !meta?.returnRequest && (
+                      <div className="flex flex-wrap gap-2 border-t border-[#E2E8F0] pt-3 dark:border-[#232E66]">
+                        <input
+                          type="text"
+                          value={reasonDrafts[ord.id] ?? ''}
+                          onChange={(e) => setReasonDrafts((d) => ({ ...d, [ord.id]: e.target.value }))}
+                          placeholder={
+                            canCustomerCancelOrder(mpStatus)
+                              ? 'Reason for cancellation...'
+                              : 'Reason for return...'
+                          }
+                          className="h-9 flex-1 rounded-lg border border-[#CBD5E1] bg-white px-3 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleOrderAction(
+                              ord.id,
+                              canCustomerCancelOrder(mpStatus) ? 'cancel' : 'return',
+                            )
+                          }
+                          className="h-9 rounded-lg border border-red-300 px-3 text-[12px] font-semibold text-red-600 hover:bg-red-50 dark:border-red-900 dark:text-red-400"
+                        >
+                          {canCustomerCancelOrder(mpStatus) ? 'Request Cancellation' : 'Request Return'}
+                        </button>
+                      </div>
+                    )}
+                    {meta?.returnRequest && (
+                      <div className="rounded-xl bg-amber-50 px-3 py-2 text-[12px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                        {meta.returnRequest.type === 'cancel' ? 'Cancellation' : 'Return'} request ({meta.returnRequest.status}): {meta.returnRequest.reason}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {section === 'wishlist' && (
+          <div className="space-y-5">
+            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
+              <h2 className="text-[19px] font-extrabold">Wishlist &amp; Collections</h2>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!newCollectionName.trim()) return;
+                  try {
+                    const col = await createWishlistApi(newCollectionName.trim());
+                    onWishlistChange([col, ...wishlistCollections]);
+                    setNewCollectionName('');
+                    onToast('Collection created.');
+                  } catch (err) {
+                    onToast(err instanceof Error ? err.message : 'Sign in with a verified account to sync collections.');
+                  }
+                }}
+                className="mt-3 flex gap-2"
+              >
+                <input
+                  type="text"
+                  value={newCollectionName}
+                  onChange={(e) => setNewCollectionName(e.target.value)}
+                  placeholder="New collection name (e.g. Summer Kits)"
+                  className="h-10 flex-1 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex h-10 items-center gap-1 rounded-xl bg-[#2563EB] px-4 text-[13px] font-bold text-white"
+                >
+                  <Plus className="h-4 w-4" />
+                  Create
+                </button>
+              </form>
+            </div>
+
+            {/* Quick Saved Favorites */}
+            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
+              <h3 className="text-[15px] font-bold">Saved Favorites ({quickWishlistIds.length})</h3>
+              {quickWishlistIds.length === 0 ? (
+                <p className="mt-2 text-[12.5px] text-[#64748B]">Tap the heart icon on any product to save it here.</p>
+              ) : (
+                <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                  {quickWishlistIds
+                    .map((id) => products.find((p) => p.id === id))
+                    .filter((p): p is MarketplaceProduct => Boolean(p))
+                    .map((p) => (
+                      <div key={p.id} className="flex items-center justify-between gap-2 rounded-xl border border-[#E2E8F0] p-3 dark:border-[#232E66]">
+                        <button type="button" onClick={() => onViewProduct(p)} className="min-w-0 text-left">
+                          <div className="truncate text-[13px] font-bold">{p.title}</div>
+                          <div className="font-mono-tabular text-[12px] text-[#2563EB]">{formatMoney(p.price, profile.currency, fxOpts)}</div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onAddToCart(p)}
+                          className="shrink-0 rounded-lg bg-[#2563EB] px-3 py-1.5 text-[11.5px] font-bold text-white"
+                        >
+                          Move to Cart
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+
+            {wishlistCollections.map((col) => (
+              <div key={col.id} className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-[15px] font-bold">{col.name} ({col.productIds.length})</h3>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(`${window.location.origin}/?collection=${col.shareToken}`);
+                        onToast('Share link copied.');
+                      }}
+                      className="text-[12px] font-semibold text-[#2563EB]"
+                    >
+                      Share
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await deleteWishlistApi(col.id);
+                        onWishlistChange(wishlistCollections.filter((c) => c.id !== col.id));
+                        onToast('Collection deleted.');
+                      }}
+                      className="text-red-500"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+                {col.productIds.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {col.productIds
+                      .map((id) => products.find((p) => p.id === id))
+                      .filter((p): p is MarketplaceProduct => Boolean(p))
+                      .map((p) => (
+                        <div key={p.id} className="flex items-center gap-2 rounded-lg border border-[#E2E8F0] px-2.5 py-1.5 text-[12px] dark:border-[#232E66]">
+                          <button type="button" onClick={() => onViewProduct(p)} className="font-semibold hover:text-[#2563EB]">
+                            {p.title}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const updated = await updateWishlistApi(col.id, {
+                                productIds: col.productIds.filter((id) => id !== p.id),
+                              });
+                              onWishlistChange(wishlistCollections.map((c) => (c.id === col.id ? updated : c)));
+                            }}
+                            className="text-[#94A3B8] hover:text-red-500"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {section === 'addresses' && (
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4 dark:border-[#232E66] dark:bg-[#0B1130]">
+            <h2 className="text-[20px] font-extrabold">Saved Delivery Addresses</h2>
+            <form onSubmit={handleAddAddress} className="grid gap-2.5 sm:grid-cols-2">
+              <input value={addrLabel} onChange={(e) => setAddrLabel(e.target.value)} placeholder="Label (Home / Office)" className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]" />
+              <input value={addrPhone} onChange={(e) => setAddrPhone(e.target.value)} placeholder="Phone number" className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]" />
+              <input value={addrStreet} onChange={(e) => setAddrStreet(e.target.value)} placeholder="Street address" className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] sm:col-span-2 dark:border-[#232E66] dark:bg-[#121A44]" />
+              <input value={addrCity} onChange={(e) => setAddrCity(e.target.value)} placeholder="City" className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]" />
+              <button type="submit" className="h-10 rounded-xl bg-[#2563EB] text-[13px] font-bold text-white">Save Address</button>
+            </form>
+            <div className="space-y-2">
+              {profile.addresses.map((a) => (
+                <div key={a.id} className="flex items-center justify-between rounded-xl border border-[#E2E8F0] p-3 text-[13px] dark:border-[#232E66]">
+                  <div>
+                    <strong>{a.label}</strong> — {a.street}, {a.city} ({a.country})
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateProfile({ addresses: profile.addresses.filter((x) => x.id !== a.id) })}
+                    className="text-red-500"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {section === 'payments' && (
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-3 dark:border-[#232E66] dark:bg-[#0B1130]">
+            <h2 className="text-[20px] font-extrabold">Payment Methods</h2>
+            <p className="text-[13px] text-[#64748B] dark:text-[#A7B0D6]">
+              For your security, Ascent Shop never stores raw credit card numbers or CVVs. Cash on Delivery is available in eligible countries (IQ, AE, SA, TR). Online card processing requires connecting a live payment provider such as Stripe.
+            </p>
+          </div>
+        )}
+
+        {section === 'rewards' && (
+          <div className="space-y-4">
+            <div className="rounded-3xl bg-gradient-to-br from-[#070C24] via-[#0B122E] to-[#4C1D95] p-6 text-white">
+              <div className="text-[11px] font-bold tracking-[0.2em] text-[#93C5FD] uppercase">
+                ASCENT REWARDS
+              </div>
+              <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <div className="font-mono-tabular text-[38px] font-extrabold">{rewards.balance}</div>
+                  <div className="text-[13px] text-[#CBD5E1]">Available Points · {tierInfo.current.name}</div>
+                </div>
+                <div className="text-right text-[12px] text-[#E2E8F0]">
+                  <div>Referral code: <strong className="font-mono-tabular">{profile.referralCode}</strong></div>
+                  <div>{tierInfo.next ? `${tierInfo.next.minPoints - rewards.lifetimeEarned} pts to ${tierInfo.next.name}` : 'Highest tier unlocked'}</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {REWARD_TIERS.map((t) => (
+                <div key={t.id} className="rounded-2xl border border-[#E2E8F0] bg-white p-4 dark:border-[#232E66] dark:bg-[#0B1130]">
+                  <div className="text-[13.5px] font-bold">{t.name}</div>
+                  <div className="font-mono-tabular text-[12px] text-[#2563EB]">{t.minPoints}+ pts</div>
+                  <p className="mt-1 text-[11.5px] text-[#64748B] dark:text-[#A7B0D6]">{t.perk}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
+              <h3 className="text-[15px] font-bold">Available Coupons</h3>
+              {coupons.filter((c) => c.active).length === 0 ? (
+                <p className="mt-2 text-[12.5px] text-[#64748B] dark:text-[#94A3B8]">
+                  No active discount codes right now. Check back during seasonal events.
+                </p>
+              ) : (
+                <div className="mt-2.5 grid gap-2 sm:grid-cols-3">
+                  {coupons
+                    .filter((c) => c.active)
+                    .map((c) => (
+                      <div key={c.code} className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 dark:border-[#232E66] dark:bg-[#121A44]">
+                        <div className="font-mono-tabular text-[14px] font-extrabold text-[#2563EB] dark:text-[#60A5FA]">{c.code}</div>
+                        <div className="text-[12px] font-medium">{c.label}</div>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
+              <h3 className="text-[15px] font-bold">Points History</h3>
+              {rewards.transactions.length === 0 ? (
+                <p className="mt-2 text-[12.5px] text-[#64748B]">Earn points on completed orders and verified product reviews.</p>
+              ) : (
+                <div className="mt-2 divide-y divide-[#E2E8F0] text-[13px] dark:divide-[#232E66]">
+                  {rewards.transactions.map((tx) => (
+                    <div key={tx.id} className="flex justify-between py-2">
+                      <span>{tx.description}</span>
+                      <span className="font-mono-tabular font-bold text-[#2563EB]">
+                        {tx.points > 0 ? `+${tx.points}` : tx.points} pts
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {section === 'reviews' && (
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-3 dark:border-[#232E66] dark:bg-[#0B1130]">
+            <h2 className="text-[20px] font-extrabold">My Reviews ({myReviews.length})</h2>
+            {myReviews.length === 0 ? (
+              <p className="text-[13px] text-[#64748B]">You haven&rsquo;t published any product reviews yet.</p>
+            ) : (
+              myReviews.map((r) => (
+                <div key={r.id} className="rounded-xl border border-[#E2E8F0] p-3.5 dark:border-[#232E66]">
+                  <div className="font-bold text-[13.5px]">{r.title} — {r.rating}/5</div>
+                  <p className="mt-1 text-[12.5px] text-[#475569] dark:text-[#CBD5E1]">{r.body}</p>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {section === 'notifications' && (
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4 dark:border-[#232E66] dark:bg-[#0B1130]">
+            <h2 className="text-[20px] font-extrabold">Notifications &amp; Preferences</h2>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {Object.entries(profile.notificationPrefs).map(([key, val]) => (
+                <label key={key} className="flex items-center justify-between rounded-xl border border-[#E2E8F0] px-3.5 py-2.5 text-[13px] dark:border-[#232E66]">
+                  <span className="capitalize">{key.replace(/([A-Z])/g, ' $1')}</span>
+                  <input
+                    type="checkbox"
+                    checked={val}
+                    onChange={(e) =>
+                      onUpdateProfile({
+                        notificationPrefs: { ...profile.notificationPrefs, [key]: e.target.checked },
+                      })
+                    }
+                    className="h-4 w-4 accent-[#2563EB]"
+                  />
+                </label>
+              ))}
+            </div>
+            <div className="space-y-2">
+              {notifications.length === 0 ? (
+                <p className="text-[12.5px] text-[#64748B]">No alerts yet.</p>
+              ) : (
+                notifications.map((n) => (
+                  <div key={n.id} className="rounded-xl bg-[#F8FAFC] p-3 text-[12.5px] dark:bg-[#121A44]">
+                    <strong>{n.title}</strong>
+                    <p className="text-[#64748B] dark:text-[#A7B0D6]">{n.body}</p>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {section === 'preferences' && (
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4 dark:border-[#232E66] dark:bg-[#0B1130]">
+            <h2 className="text-[20px] font-extrabold">International &amp; Display Settings</h2>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="text-[12px] font-semibold text-[#64748B]">Country</label>
+                <select value={profile.country} onChange={(e) => onUpdateCountry(e.target.value as CountryCode)} className="mt-1 h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]">
+                  {COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="text-[12px] font-semibold text-[#64748B]">Language (Arabic / English / Kurdish Sorani)</label>
+                <select value={profile.language} onChange={(e) => onUpdateLocale(e.target.value as LocaleCode)} className="mt-1 h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]">
+                  {LOCALE_OPTIONS.map((l) => <option key={l.code} value={l.code}>{l.label} ({l.dir.toUpperCase()})</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="text-[12px] font-semibold text-[#64748B]">Currency (USD / IQD)</label>
+                <select value={profile.currency} onChange={(e) => onUpdateCurrency(e.target.value as CurrencyCode)} className="mt-1 h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]">
+                  {Object.values(CURRENCIES).map((c) => <option key={c.code} value={c.code}>{c.code} — {c.label}</option>)}
+                </select>
+                {profile.currency === 'IQD' && fx && (
+                  <p className="mt-1 text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                    1 USD = {Math.round(fx.effectiveRate).toLocaleString()} IQD ({fx.source.replace(/_/g, ' ')})
+                  </p>
+                )}
+              </div>
+              <div>
+                <label className="text-[12px] font-semibold text-[#64748B]">Theme</label>
+                <div className="mt-1 flex gap-2">
+                  {(['light', 'dark'] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => onUpdateTheme(t)}
+                      className={`h-10 flex-1 rounded-xl border text-[13px] font-bold capitalize ${
+                        profile.theme === t
+                          ? 'border-[#2563EB] bg-[#2563EB] text-white'
+                          : 'border-[#CBD5E1] dark:border-[#232E66]'
+                      }`}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {section === 'security' && (
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4 dark:border-[#232E66] dark:bg-[#0B1130]">
+            <h2 className="text-[20px] font-extrabold">Login, Security &amp; Privacy</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2E8F0] p-4 dark:border-[#232E66]">
+              <div>
+                <div className="text-[14px] font-bold">Password Reset</div>
+                <div className="text-[12px] text-[#64748B]">Send a secure reset link to {account.email}.</div>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await sendPasswordResetEmail(auth, account.email);
+                    onToast('Password reset email sent.');
+                  } catch {
+                    onToast('Unable to send password reset right now.');
+                  }
+                }}
+                className="h-9 rounded-lg bg-[#2563EB] px-4 text-[12.5px] font-bold text-white"
+              >
+                Send Link
+              </button>
+            </div>
+            <label className="flex items-center justify-between rounded-xl border border-[#E2E8F0] p-4 text-[13px] dark:border-[#232E66]">
+              <div>
+                <div className="font-bold">Two-Factor Authentication Preference</div>
+                <div className="text-[12px] text-[#64748B]">SMS/TOTP enrollment requires Firebase Identity Platform MFA enabled in Console.</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={profile.twoFactorEnabled}
+                onChange={(e) => onUpdateProfile({ twoFactorEnabled: e.target.checked })}
+                className="h-4 w-4 accent-[#2563EB]"
+              />
+            </label>
+            <label className="flex items-center justify-between rounded-xl border border-[#E2E8F0] p-4 text-[13px] dark:border-[#232E66]">
+              <span>Marketing &amp; promotional emails</span>
+              <input
+                type="checkbox"
+                checked={profile.marketingOptIn}
+                onChange={(e) => onUpdateProfile({ marketingOptIn: e.target.checked })}
+                className="h-4 w-4 accent-[#2563EB]"
+              />
+            </label>
+            <div className="rounded-xl border border-red-200 bg-red-50 p-4 dark:border-red-900/50 dark:bg-red-950/30">
+              <div className="text-[14px] font-bold text-red-700 dark:text-red-300">Delete Account Data</div>
+              <p className="mt-1 text-[12px] text-red-600 dark:text-red-400">
+                Deletes your saved wishlists, notifications, and looks from the backend and signs you out.
+              </p>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await deleteAccountDataApi();
+                    onSignOut();
+                    onToast('Account data deleted.');
+                  } catch (err) {
+                    onToast(err instanceof Error ? err.message : 'Unable to delete account data.');
+                  }
+                }}
+                className="mt-3 h-9 rounded-lg bg-red-600 px-4 text-[12.5px] font-bold text-white hover:bg-red-700"
+              >
+                Delete My Data &amp; Sign Out
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

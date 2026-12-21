@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -13,7 +13,6 @@ import {
   getFabricStiffness,
   resolveRenderProfile,
   SidePrintCanvasRenderer,
-  type FootballTeamKit,
   type GarmentColorId,
   type GarmentLayerVisual,
   type GarmentSizeId,
@@ -33,9 +32,7 @@ interface GarmentStage3DProps {
   windMode: WindMode;
   autoSpin: boolean;
   resetSignal: number;
-  teamKit?: FootballTeamKit | null;
   fallbackLabel: string;
-  onDesignTransform?: (delta: { dx: number; dy: number; dRotationDeg: number; dScale?: number }) => void;
 }
 
 export function GarmentStage3D({
@@ -48,22 +45,12 @@ export function GarmentStage3D({
   windMode,
   autoSpin,
   resetSignal,
-  teamKit = null,
   fallbackLabel,
-  onDesignTransform,
 }: GarmentStage3DProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [webglError, setWebglError] = useState(false);
 
-  const controlsRef = useRef<OrbitControls | null>(null);
-  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-  const builtGroupRef = useRef<THREE.Group | null>(null);
   const sideRenderersRef = useRef<Record<PrintSideId, SidePrintCanvasRenderer> | null>(null);
-  const draggingDesignRef = useRef(false);
-  const [isDraggingDesign, setIsDraggingDesign] = useState(false);
-  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
-  const pinchAngleRef = useRef<number | null>(null);
-  const pinchDistRef = useRef<number | null>(null);
   const targetPresetRef = useRef<{ azimuth: number; polar: number; distance: number; targetY: number }>({
     azimuth: 0,
     polar: Math.PI * 0.48,
@@ -73,15 +60,9 @@ export function GarmentStage3D({
   const cameraLerpRef = useRef(false);
   const autoSpinRef = useRef(autoSpin);
   const windModeRef = useRef(windMode);
-  const latestColorRef = useRef(color);
-  const latestLayersRef = useRef(layers);
-  const latestTeamKitRef = useRef(teamKit);
 
   autoSpinRef.current = autoSpin;
   windModeRef.current = windMode;
-  latestColorRef.current = color;
-  latestLayersRef.current = layers;
-  latestTeamKitRef.current = teamKit;
 
   useEffect(() => {
     const def = GARMENT_MODEL_REGISTRY[garment];
@@ -133,13 +114,10 @@ export function GarmentStage3D({
     room.dispose();
     pmrem.dispose();
     const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 40);
-    cameraRef.current = camera;
     const initialPreset = GARMENT_MODEL_REGISTRY[garment].cameraPresets[activeSide];
     camera.position.set(0, initialPreset.targetY, initialPreset.distance);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controlsRef.current = controls;
-    controls.enabled = true;
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.enablePan = false;
@@ -190,21 +168,11 @@ export function GarmentStage3D({
     const uniforms = createClothSwayUniforms();
     uniforms.uFabricStiffness.value = getFabricStiffness(garment);
 
-    const createSideRenderer = (side: PrintSideId) =>
-      new SidePrintCanvasRenderer(profile.textureSize, profile.anisotropy, () => {
-        sideRenderersRef.current?.[side].render(
-          latestColorRef.current,
-          latestLayersRef.current.filter((l) => l.side === side),
-          undefined,
-          latestTeamKitRef.current,
-        );
-      });
-
     const renderers: Record<PrintSideId, SidePrintCanvasRenderer> = {
-      front: createSideRenderer('front'),
-      back: createSideRenderer('back'),
-      left_sleeve: createSideRenderer('left_sleeve'),
-      right_sleeve: createSideRenderer('right_sleeve'),
+      front: new SidePrintCanvasRenderer(profile.textureSize, profile.anisotropy),
+      back: new SidePrintCanvasRenderer(profile.textureSize, profile.anisotropy),
+      left_sleeve: new SidePrintCanvasRenderer(profile.textureSize, profile.anisotropy),
+      right_sleeve: new SidePrintCanvasRenderer(profile.textureSize, profile.anisotropy),
     };
     sideRenderersRef.current = renderers;
 
@@ -213,8 +181,6 @@ export function GarmentStage3D({
         renderers[side].render(
           color,
           layers.filter((l) => l.side === side),
-          undefined,
-          teamKit,
         );
       }
     };
@@ -236,7 +202,6 @@ export function GarmentStage3D({
       clothUniforms: uniforms,
       enableClothShader: profile.enableClothShader,
     });
-    builtGroupRef.current = built.group;
     scene.add(built.group);
 
     const resizeObserver = new ResizeObserver(() => {
@@ -298,9 +263,6 @@ export function GarmentStage3D({
     animate();
 
     return () => {
-      controlsRef.current = null;
-      cameraRef.current = null;
-      builtGroupRef.current = null;
       window.cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       controls.removeEventListener('start', onControlStart);
@@ -319,7 +281,7 @@ export function GarmentStage3D({
     };
   }, [garment, size, lightingMood]);
 
-  // Re-render print textures in-place when color, layers, or teamKit change without rebuilding geometry
+  // Re-render print textures in-place when color or layers change without rebuilding geometry
   useEffect(() => {
     const renderers = sideRenderersRef.current;
     if (!renderers) return;
@@ -327,11 +289,9 @@ export function GarmentStage3D({
       renderers[side].render(
         color,
         layers.filter((l) => l.side === side),
-        undefined,
-        teamKit,
       );
     }
-  }, [color, layers, teamKit]);
+  }, [color, layers]);
 
   const bgClass =
     lightingMood === 'gallery_daylight'
@@ -353,145 +313,10 @@ export function GarmentStage3D({
     );
   }
 
-  const isPointOnDesign = (clientX: number, clientY: number): boolean => {
-    const host = hostRef.current;
-    const camera = cameraRef.current;
-    const group = builtGroupRef.current;
-    if (!host || !camera || !group) return false;
-
-    const rect = host.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return false;
-    const ndc = new THREE.Vector2(
-      ((clientX - rect.left) / rect.width) * 2 - 1,
-      -((clientY - rect.top) / rect.height) * 2 + 1,
-    );
-    const raycaster = new THREE.Raycaster();
-    raycaster.setFromCamera(ndc, camera);
-    const hits = raycaster.intersectObjects(group.children, true);
-    const hit = hits[0];
-    if (!hit || !hit.uv) return false;
-
-    const hitSide = hit.object.userData?.printableSide as PrintSideId | undefined;
-    if (!hitSide) return false;
-
-    const sideLayers = latestLayersRef.current.filter((l) => l.side === hitSide);
-    for (const layer of sideLayers) {
-      const centerU = 0.5 + layer.x * 0.28;
-      const centerV = 0.5 + layer.y * 0.28;
-      const hitHalf = 0.18 * layer.scale + 0.09;
-      if (
-        Math.abs(hit.uv.x - centerU) <= hitHalf &&
-        Math.abs(hit.uv.y - centerV) <= hitHalf
-      ) {
-        return true;
-      }
-    }
-    return false;
-  };
-
   return (
     <div
       ref={hostRef}
-      onPointerDownCapture={(e: ReactPointerEvent<HTMLDivElement>) => {
-        if (!onDesignTransform) return;
-        const alreadyDraggingDesign = draggingDesignRef.current;
-        const touchedDesign = alreadyDraggingDesign || isPointOnDesign(e.clientX, e.clientY);
-        if (!touchedDesign) return;
-
-        draggingDesignRef.current = true;
-        setIsDraggingDesign(true);
-        if (controlsRef.current) controlsRef.current.enabled = false;
-        e.stopPropagation();
-
-        try {
-          e.currentTarget.setPointerCapture(e.pointerId);
-        } catch {
-          // Ignore capture failures on synthetic/browser events
-        }
-        pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        if (pointersRef.current.size >= 2) {
-          const pts = Array.from(pointersRef.current.values());
-          const p0 = pts[0];
-          const p1 = pts[1];
-          if (p0 && p1) {
-            pinchAngleRef.current = Math.atan2(p1.y - p0.y, p1.x - p0.x);
-            pinchDistRef.current = Math.hypot(p1.x - p0.x, p1.y - p0.y);
-          }
-        }
-      }}
-      onPointerMove={(e: ReactPointerEvent<HTMLDivElement>) => {
-        if (!draggingDesignRef.current || !onDesignTransform) return;
-        const prev = pointersRef.current.get(e.pointerId);
-        if (!prev) return;
-        const next = { x: e.clientX, y: e.clientY };
-        pointersRef.current.set(e.pointerId, next);
-
-        const host = hostRef.current;
-        const w = Math.max(200, host?.clientWidth ?? 400);
-        const h = Math.max(200, host?.clientHeight ?? 300);
-
-        if (pointersRef.current.size >= 2) {
-          const pts = Array.from(pointersRef.current.values());
-          const p0 = pts[0];
-          const p1 = pts[1];
-          let dRot = 0;
-          let dScale = 0;
-          if (p0 && p1) {
-            const angle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
-            const dist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
-            if (pinchAngleRef.current !== null) {
-              let diff = ((angle - pinchAngleRef.current) * 180) / Math.PI;
-              if (diff > 180) diff -= 360;
-              if (diff < -180) diff += 360;
-              dRot = diff;
-            }
-            if (pinchDistRef.current !== null) {
-              dScale = (dist - pinchDistRef.current) / Math.max(120, Math.min(w, h) * 0.55);
-            }
-            pinchAngleRef.current = angle;
-            pinchDistRef.current = dist;
-          }
-          onDesignTransform({
-            dx: ((next.x - prev.x) / w) * 1.1,
-            dy: (-(next.y - prev.y) / h) * 1.1,
-            dRotationDeg: dRot,
-            dScale,
-          });
-        } else {
-          onDesignTransform({
-            dx: ((next.x - prev.x) / w) * 2.2,
-            dy: (-(next.y - prev.y) / h) * 2.2,
-            dRotationDeg: 0,
-          });
-        }
-      }}
-      onPointerUp={(e: ReactPointerEvent<HTMLDivElement>) => {
-        pointersRef.current.delete(e.pointerId);
-        if (pointersRef.current.size < 2) {
-          pinchAngleRef.current = null;
-          pinchDistRef.current = null;
-        }
-        if (pointersRef.current.size === 0 && draggingDesignRef.current) {
-          draggingDesignRef.current = false;
-          setIsDraggingDesign(false);
-          if (controlsRef.current) controlsRef.current.enabled = true;
-        }
-      }}
-      onPointerCancel={(e: ReactPointerEvent<HTMLDivElement>) => {
-        pointersRef.current.delete(e.pointerId);
-        if (pointersRef.current.size < 2) {
-          pinchAngleRef.current = null;
-          pinchDistRef.current = null;
-        }
-        if (pointersRef.current.size === 0 && draggingDesignRef.current) {
-          draggingDesignRef.current = false;
-          setIsDraggingDesign(false);
-          if (controlsRef.current) controlsRef.current.enabled = true;
-        }
-      }}
-      className={`aspect-[4/3] w-full rounded-2xl border border-neutral-800 overflow-hidden touch-none ${
-        isDraggingDesign ? 'cursor-move ring-1 ring-amber-400/50' : 'cursor-grab active:cursor-grabbing'
-      } ${bgClass}`}
+      className={`aspect-[4/3] w-full rounded-2xl border border-neutral-800 overflow-hidden cursor-grab active:cursor-grabbing ${bgClass}`}
     />
   );
 }

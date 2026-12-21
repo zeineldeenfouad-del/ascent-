@@ -1,10 +1,10 @@
-import type { GarmentColorId, GarmentTypeId } from '@ascent/garment-engine';
+import type { GarmentTypeId } from '@ascent/garment-engine';
 import type { PricedLayerInput } from '@ascent/pricing';
 
 export interface CartItem {
   id: string;
   garment: GarmentTypeId;
-  color: GarmentColorId;
+  color: 'black' | 'white';
   size: string;
   quantity: number;
   layers: PricedLayerInput[];

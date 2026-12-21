@@ -41,15 +41,16 @@
         "garment": {
           "type": "string",
           "enum": [
-            "tshirt", "polo", "longsleeve", "shirt", "jeans", "cargo_pants", "pant", "joggers", "sweatpants", "shorts", "dress", "skirt", "cap",
-            "hoodie", "zip_hoodie", "sweatshirt", "jacket", "varsity_jacket", "puffer_jacket", "sweater", "fleece", "overcoat", "beanie", "scarf",
-            "lighter", "mug", "coffee_cup", "glass_tumbler", "iced_glass", "thermo_cup", "wine_glass", "phone", "purse", "tote"
+            "tshirt", "tank_top", "football_jersey", "basketball_jersey", "polo", "longsleeve", "shirt",
+            "sweatshirt", "sweater", "hoodie", "zip_hoodie", "jacket", "varsity_jacket",
+            "puffer_jacket", "fleece", "cardigan", "overcoat", "jeans", "cargo_pants", "pant",
+            "joggers", "sweatpants", "shorts", "dress", "skirt"
           ]
         },
         "gender": { "type": "string", "enum": ["male", "female"] },
         "color": { "type": "string", "enum": ["black", "white"] },
         "fabricToneHex": { "type": "string", "maxLength": 16 },
-        "size": { "type": "string", "enum": ["XS", "S", "M", "L", "XL", "XXL", "OS"] },
+        "size": { "type": "string", "enum": ["XS", "S", "M", "L", "XL", "XXL"] },
         "unitPrice": { "type": "number" },
         "basePrice": { "type": "number" },
         "designsTotal": { "type": "number" },
@@ -62,6 +63,32 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "uid", "garment", "gender", "color", "size", "unitPrice", "quantity", "createdAt", "updatedAt"]
+    },
+    "SavedLook": {
+      "title": "SavedLook",
+      "description": "Bookmarked 3D garment outfit saved in the user's studio locker.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "garment": {
+          "type": "string",
+          "enum": [
+            "tshirt", "tank_top", "football_jersey", "basketball_jersey", "polo", "longsleeve", "shirt",
+            "sweatshirt", "sweater", "hoodie", "zip_hoodie", "jacket", "varsity_jacket",
+            "puffer_jacket", "fleece", "cardigan", "overcoat", "jeans", "cargo_pants", "pant",
+            "joggers", "sweatpants", "shorts", "dress", "skirt"
+          ]
+        },
+        "color": { "type": "string", "enum": ["black", "white"] },
+        "fabricToneHex": { "type": "string", "maxLength": 16 },
+        "size": { "type": "string", "enum": ["XS", "S", "M", "L", "XL", "XXL"] },
+        "layerCount": { "type": "integer" },
+        "layersJson": { "type": "string", "maxLength": 16000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "name", "garment", "color", "size", "layerCount", "layersJson", "createdAt"]
     },
     "OrderRecord": {
       "title": "OrderRecord",
@@ -91,6 +118,12 @@
         "pricingBreakdownText": { "type": "string", "maxLength": 1400 },
         "serverVerified": { "type": "boolean" },
         "verificationSignature": { "type": "string", "maxLength": 128 },
+        "promoCode": { "type": "string", "maxLength": 24 },
+        "discountAmount": { "type": "number" },
+        "currencyAtOrder": { "type": "string", "enum": ["USD", "IQD"] },
+        "lockedUsdToIqdRate": { "type": "number" },
+        "totalIqdAtOrder": { "type": "number" },
+        "rateSource": { "type": "string", "enum": ["live_api", "market_override", "manual_fallback"] },
         "totalAmount": { "type": "number" },
         "status": { "type": "string", "enum": ["confirmed", "in_production", "shipped"] },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -155,13 +188,17 @@
       "schema": { "$ref": "#/entities/CartItem" },
       "description": "Owner-only shopping cart items."
     },
+    "/users/{userId}/looks/{lookId}": {
+      "schema": { "$ref": "#/entities/SavedLook" },
+      "description": "Owner-only bookmarked 3D garments in the studio locker."
+    },
     "/users/{userId}/orders/{orderId}": {
       "schema": { "$ref": "#/entities/OrderRecord" },
       "description": "Owner-only submitted checkout orders."
     },
     "/all_orders/{orderId}": {
       "schema": { "$ref": "#/entities/OrderRecord" },
-      "description": "Storefront master orders ledger readable and manageable by the verified app owner hussamzeineldeen@gmail.com."
+      "description": "Storefront master orders ledger readable and manageable by verified app owners hussamzeineldeen@gmail.com and zeineldeenfouad@gmail.com."
     },
     "/email_directory/{emailHash}": {
       "schema": { "$ref": "#/entities/EmailDirectoryEntry" },

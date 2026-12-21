@@ -7,5 +7,5 @@ export default async function CartRoute({ params }: { params: Promise<{ locale: 
   const { locale } = await params;
   setRequestLocale(locale as Locale);
   const t = await getTranslations('checkout');
-  return <div className="min-h-screen bg-[#070812] text-slate-100"><StorefrontHeader locale={locale as Locale} /><main className="mx-auto max-w-7xl px-4 py-10 sm:px-6"><p className="text-xs font-semibold uppercase tracking-[.2em] text-sky-400">{t('yourBag')}</p><h1 className="mt-2 font-display text-5xl font-medium text-white">{t('cartTitle')}</h1><CartPage /></main></div>;
+  return <div className="min-h-screen bg-[#F7F5F0] text-stone-900"><StorefrontHeader locale={locale as Locale} /><main className="mx-auto max-w-7xl px-4 py-10 sm:px-6"><p className="text-xs font-semibold uppercase tracking-[.2em] text-stone-500">{t('yourBag')}</p><h1 className="mt-2 font-display text-5xl font-medium">{t('cartTitle')}</h1><CartPage /></main></div>;
 }

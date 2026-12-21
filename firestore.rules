@@ -17,11 +17,29 @@ service cloud.firestore {
     function isAppOwner() {
       return isSignedIn()
         && request.auth.token.email_verified == true
-        && request.auth.token.email == 'hussamzeineldeen@gmail.com';
+        && request.auth.token.email in ['hussamzeineldeen@gmail.com', 'zeineldeenfouad@gmail.com'];
     }
 
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidGarmentId(garment) {
+      return garment in [
+        'tshirt', 'oversized_tshirt', 'slim_tshirt', 'longsleeve', 'polo', 'hoodie',
+        'oversized_hoodie', 'zip_hoodie', 'sweatshirt', 'sweater', 'cardigan', 'tank_top',
+        'crop_top', 'shirt', 'dress_shirt', 'flannel_shirt',
+        'denim_jacket', 'leather_jacket', 'bomber_jacket', 'puffer_jacket', 'windbreaker',
+        'varsity_jacket', 'blazer', 'overcoat', 'raincoat', 'vest', 'fleece',
+        'jeans', 'baggy_jeans', 'skinny_jeans', 'straight_jeans', 'cargo_pants', 'joggers',
+        'sweatpants', 'track_pants', 'pant', 'chinos', 'leggings', 'shorts',
+        'basketball_shorts', 'sports_shorts', 'skirt',
+        'basketball_jersey', 'football_jersey', 'soccer_jersey', 'training_shirt',
+        'sports_tracksuit', 'compression_shirt', 'athletic_shorts', 'sports_leggings', 'jacket',
+        'baseball_cap', 'bucket_hat', 'beanie', 'socks', 'scarf', 'gloves', 'backpack', 'gym_bag',
+        'pajama_set', 'sleep_shirt', 'bathrobe', 'underwear', 'boxers',
+        'dress'
+      ];
     }
 
     function incoming() {
@@ -62,19 +80,16 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'uid', 'garment', 'gender', 'color', 'fabricToneHex', 'size',
           'unitPrice', 'basePrice', 'designsTotal', 'namesTotal', 'customizationTotal',
+          'printTechnique', 'printSurchargeUsd', 'manifestId', 'manifestVersion',
           'quantity', 'frontDesignName', 'backDesignName', 'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id == itemId && isValidId(data.id)
         && data.uid is string && data.uid == userId
-        && data.garment in [
-          'tshirt', 'polo', 'longsleeve', 'shirt', 'jeans', 'cargo_pants', 'pant', 'joggers', 'sweatpants', 'shorts', 'dress', 'skirt', 'cap',
-          'hoodie', 'zip_hoodie', 'sweatshirt', 'jacket', 'varsity_jacket', 'puffer_jacket', 'sweater', 'fleece', 'overcoat', 'beanie', 'scarf',
-          'lighter', 'mug', 'coffee_cup', 'glass_tumbler', 'iced_glass', 'thermo_cup', 'wine_glass', 'phone', 'purse', 'tote'
-        ]
+        && isValidGarmentId(data.garment)
         && data.gender in ['male', 'female']
         && data.color in ['black', 'white']
         && (!('fabricToneHex' in data) || (data.fabricToneHex is string && data.fabricToneHex.size() <= 16))
-        && data.size in ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'OS']
+        && data.size in ['XS', 'S', 'M', 'L', 'XL', 'XXL']
         && data.unitPrice is number && data.unitPrice >= 1 && data.unitPrice <= 5000
         && (!('basePrice' in data) || (data.basePrice is number && data.basePrice >= 1 && data.basePrice <= 5000))
         && (!('designsTotal' in data) || (data.designsTotal is number && data.designsTotal >= 0 && data.designsTotal <= 5000))
@@ -85,6 +100,24 @@ service cloud.firestore {
         && (!('backDesignName' in data) || (data.backDesignName is string && data.backDesignName.size() <= 80))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedLook(data, userId, lookId) {
+      return data.keys().hasAll(['id', 'uid', 'name', 'garment', 'color', 'size', 'layerCount', 'layersJson', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'uid', 'name', 'garment', 'color', 'fabricToneHex',
+          'size', 'layerCount', 'layersJson', 'createdAt'
+        ])
+        && data.id is string && data.id == lookId && isValidId(data.id)
+        && data.uid is string && data.uid == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && isValidGarmentId(data.garment)
+        && data.color in ['black', 'white']
+        && (!('fabricToneHex' in data) || (data.fabricToneHex is string && data.fabricToneHex.size() <= 16))
+        && data.size in ['XS', 'S', 'M', 'L', 'XL', 'XXL']
+        && data.layerCount is int && data.layerCount >= 0 && data.layerCount <= 20
+        && data.layersJson is string && data.layersJson.size() >= 2 && data.layersJson.size() <= 16000
+        && data.createdAt is timestamp;
     }
 
     function isValidOrderRecord(data, userId, orderId) {
@@ -99,7 +132,10 @@ service cloud.firestore {
         'cardBrand', 'cardLast4', 'whatsappNotified',
         'itemsSummary', 'itemsCount',
         'basePriceTotal', 'designsTotal', 'namesTotal', 'customizationTotal',
+        'printTechnique', 'printSurchargeUsd', 'manifestId', 'manifestVersion', 'productionJobIds',
         'customizations', 'pricingBreakdownText', 'serverVerified', 'verificationSignature',
+        'promoCode', 'discountAmount',
+        'currencyAtOrder', 'lockedUsdToIqdRate', 'totalIqdAtOrder', 'rateSource',
         'totalAmount', 'status', 'createdAt'
       ])
       && data.id is string && data.id == orderId && isValidId(data.id)
@@ -132,6 +168,12 @@ service cloud.firestore {
       && (!('pricingBreakdownText' in data) || (data.pricingBreakdownText is string && data.pricingBreakdownText.size() <= 1400))
       && (!('serverVerified' in data) || data.serverVerified is bool)
       && (!('verificationSignature' in data) || (data.verificationSignature is string && data.verificationSignature.size() <= 128))
+      && (!('promoCode' in data) || (data.promoCode is string && data.promoCode.size() <= 24))
+      && (!('discountAmount' in data) || (data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 50000))
+      && (!('currencyAtOrder' in data) || data.currencyAtOrder in ['USD', 'IQD'])
+      && (!('lockedUsdToIqdRate' in data) || (data.lockedUsdToIqdRate is number && data.lockedUsdToIqdRate >= 100 && data.lockedUsdToIqdRate <= 100000))
+      && (!('totalIqdAtOrder' in data) || (data.totalIqdAtOrder is number && data.totalIqdAtOrder >= 0 && data.totalIqdAtOrder <= 500000000))
+      && (!('rateSource' in data) || data.rateSource in ['live_api', 'market_override', 'manual_fallback'])
       && data.totalAmount is number && data.totalAmount >= 1 && data.totalAmount <= 50000
       && data.status in ['confirmed', 'in_production', 'shipped']
       && data.createdAt is timestamp;
@@ -209,6 +251,19 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time;
         allow delete: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+      }
+
+      match /looks/{lookId} {
+        allow get: if isValidId(userId) && isValidId(lookId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(lookId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && isValidSavedLook(incoming(), userId, lookId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(lookId) && isOwner(userId);
       }
 
       match /orders/{orderId} {

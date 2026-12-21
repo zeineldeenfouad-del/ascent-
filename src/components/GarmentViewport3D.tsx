@@ -1,4 +1,5 @@
 import {
+  Component,
   forwardRef,
   useCallback,
   useEffect,
@@ -7,10 +8,14 @@ import {
   useRef,
   useState,
   type ComponentRef,
+  type ErrorInfo,
   type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from 'react';
+import { ClothProductThumbnail } from './ClothProductThumbnail';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import {
   Environment,
@@ -24,32 +29,28 @@ import {
   type ClothPhysicsController,
 } from '../hooks/useClothPhysics';
 import {
-  isWearableGarment,
-  type BodyPoseMode,
-  type BodyProfile,
+  isJerseyOnlyGarment,
   type DesignSide,
   type GarmentColor,
   type GarmentSize,
   type GarmentType,
   type InteractionMode,
   type PlacedDesign,
-  type RealGarmentState,
   type StageLightingMood,
   type WindMode,
 } from '../types/studio';
+import { isKitTextKind } from '../lib/pricing';
+import { getPrintTechnique, type PrintTechniqueId } from '../lib/printTechniques';
 import {
   attachClothSwayShader,
   createClothSwayUniforms,
 } from '../three/clothShader';
 import {
   createBrushedMetalNormalTexture,
-  createCeramicNormalTexture,
   createContactShadowTexture,
   createCottonNormalTexture,
   createDenimTwillNormalTexture,
-  createDermalSkinNormalTexture,
   createFleeceNormalTexture,
-  createHairStrandNormalTexture,
   createLeatherNormalTexture,
   createPiqueNormalTexture,
   createPoplinNormalTexture,
@@ -61,22 +62,6 @@ import {
   type PrintSurfaceMode,
 } from '../three/fabricTextures';
 import { buildGarmentModel, type BuiltGarment } from '../three/garmentBuilder';
-import { buildRealGarmentShowcaseModel } from '../three/realGarmentBuilder';
-import {
-  buildHumanBodyGroup,
-  type BuiltHumanBody,
-} from '../three/humanBodyBuilder';
-import {
-  SIZE_SPECS,
-  type GarmentSize as StudioGarmentSize,
-} from '../types/studio';
-import {
-  ArPoseTrackerService,
-  computeCoverCrop,
-  type ArPoseFrame,
-  type ScreenArmTrack,
-} from '../lib/arPoseTracker';
-import { ArOcclusionRenderer } from '../lib/arOcclusionRenderer';
 
 export type GarmentCameraPreset = DesignSide | 'collar';
 
@@ -86,6 +71,9 @@ export interface GarmentViewportHandle {
   resetCamera: () => void;
   triggerShake: (strength?: number) => void;
   captureSnapshot: () => string | null;
+  captureDualViews: () => { front: string | null; back: string | null };
+  exportCustomizedGlb: () => Promise<string | null>;
+  exportCustomizedUsdz: () => Promise<string | null>;
 }
 
 export type StageTheme = 'studio' | 'obsidian';
@@ -97,14 +85,9 @@ interface GarmentViewport3DProps {
   activeSide: DesignSide;
   layers: PlacedDesign[];
   selectedLayerId: string | null;
-  showHumanBody: boolean;
-  poseMode?: BodyPoseMode;
-  bodyProfile: BodyProfile;
-  lighterOpen?: boolean;
-  lighterFlame?: boolean;
-  lighterColorHex?: string;
   fabricToneHex?: string;
-  phoneModelId?: string;
+  model3dUrl?: string;
+  printTechnique?: PrintTechniqueId;
   interactionMode: InteractionMode;
   autoSpin: boolean;
   autoSpinSpeed?: number;
@@ -114,23 +97,10 @@ interface GarmentViewport3DProps {
   lightingMood?: StageLightingMood;
   windMode?: WindMode;
   clothPhysics?: ClothPhysicsController;
-  arMirrorActive?: boolean;
-  arCameraStream?: MediaStream | null;
-  arFacingMode?: 'user' | 'environment';
-  arScale?: number;
-  arOffsetY?: number;
-  realGarment?: RealGarmentState | null;
-  onArTrackingStateChange?: (state: {
-    status: 'loading' | 'searching' | 'locked' | 'error';
-    armsOccluding: boolean;
-    hasHips: boolean;
-    errorMessage?: string;
-  }) => void;
   onSelectLayer: (layerId: string | null) => void;
   onDesignMove: (layerId: string, x: number, y: number) => void;
   onDesignTransform?: (layerId: string, patch: Partial<PlacedDesign>) => void;
   onDeleteLayer?: (layerId: string) => void;
-  onToggleLighterOpen?: () => void;
   onActiveSideAutoSelect?: (side: DesignSide) => void;
   onStageTap?: () => void;
 }
@@ -141,6 +111,9 @@ interface SceneApi {
   resetCamera: () => void;
   triggerShake: (strength?: number) => void;
   captureSnapshot: () => string | null;
+  captureDualViews: () => { front: string | null; back: string | null };
+  exportCustomizedGlb: () => Promise<string | null>;
+  exportCustomizedUsdz: () => Promise<string | null>;
 }
 
 interface ProjectedFrameState {
@@ -203,224 +176,7 @@ const _worldNorm = new THREE.Vector3();
 const _camDir = new THREE.Vector3();
 const _worldCenter = new THREE.Vector3();
 const _mat3 = new THREE.Matrix3();
-const _arQuatFlip = new THREE.Quaternion();
-const _arQuatTilt = new THREE.Quaternion();
-const _arQuatTorsoTarget = new THREE.Quaternion();
-const _arEuler = new THREE.Euler(0, 0, 0, 'XYZ');
-const _arVecA = new THREE.Vector3();
-const _arVecB = new THREE.Vector3();
-const _arVecC = new THREE.Vector3();
-const _arSleeveQuat = new THREE.Quaternion();
-const _arIdentityQuat = new THREE.Quaternion();
-const _arAxisY = new THREE.Vector3(0, 1, 0);
-
-interface ArGarmentFitMetrics {
-  kind: 'top' | 'bottom' | 'head' | 'scarf' | 'other';
-  shoulderSpanLocal: number;
-  shoulderAnchorLocalY: number;
-  torsoLengthLocal: number;
-  hipAnchorLocalY: number;
-  hipSpanLocal: number;
-  sizeScale: number;
-  groupPosY: number;
-  isShortSleeve: boolean;
-}
-
-function getArGarmentFitMetrics(
-  garment: GarmentType,
-  size: StudioGarmentSize,
-  isRealGarmentPreview: boolean,
-): ArGarmentFitMetrics {
-  const sizeScale = SIZE_SPECS[size]?.scale ?? 1.0;
-
-  if (isRealGarmentPreview) {
-    return {
-      kind: 'top',
-      shoulderSpanLocal: 1.02,
-      shoulderAnchorLocalY: 0.48,
-      torsoLengthLocal: 1.24,
-      hipAnchorLocalY: -0.68,
-      hipSpanLocal: 0.96,
-      sizeScale: 1.0,
-      groupPosY: 0,
-      isShortSleeve: garment === 'tshirt',
-    };
-  }
-
-  if (
-    garment === 'pant' ||
-    garment === 'shorts' ||
-    garment === 'jeans' ||
-    garment === 'cargo_pants' ||
-    garment === 'joggers' ||
-    garment === 'sweatpants' ||
-    garment === 'skirt'
-  ) {
-    const isShortBottom = garment === 'shorts';
-    const isSkirt = garment === 'skirt';
-    const gScale = (isSkirt ? 0.95 : 0.92) * sizeScale;
-    const gPosY = isShortBottom ? 0.32 : isSkirt ? 0.34 : 0.48;
-    return {
-      kind: 'bottom',
-      shoulderSpanLocal: 0.96,
-      shoulderAnchorLocalY: 0.34 * gScale + gPosY,
-      torsoLengthLocal: 1.1,
-      hipAnchorLocalY: 0.32 * gScale + gPosY,
-      hipSpanLocal: 0.94 * gScale,
-      sizeScale: gScale,
-      groupPosY: gPosY,
-      isShortSleeve: false,
-    };
-  }
-
-  if (garment === 'cap' || garment === 'beanie') {
-    const gScale = garment === 'beanie' ? 1.06 : 1.05;
-    return {
-      kind: 'head',
-      shoulderSpanLocal: 0.96,
-      shoulderAnchorLocalY: 0.16 * gScale - 0.18,
-      torsoLengthLocal: 0.65,
-      hipAnchorLocalY: 0,
-      hipSpanLocal: 0.92,
-      sizeScale: gScale,
-      groupPosY: -0.18,
-      isShortSleeve: false,
-    };
-  }
-
-  if (garment === 'scarf') {
-    return {
-      kind: 'scarf',
-      shoulderSpanLocal: 0.96,
-      shoulderAnchorLocalY: 0.34 * 1.04 - 0.06,
-      torsoLengthLocal: 1.0,
-      hipAnchorLocalY: 0,
-      hipSpanLocal: 0.92,
-      sizeScale: 1.04,
-      groupPosY: -0.06,
-      isShortSleeve: false,
-    };
-  }
-
-  if (
-    garment === 'tshirt' ||
-    garment === 'polo' ||
-    garment === 'longsleeve' ||
-    garment === 'shirt' ||
-    garment === 'sweatshirt' ||
-    garment === 'hoodie' ||
-    garment === 'zip_hoodie' ||
-    garment === 'jacket' ||
-    garment === 'varsity_jacket' ||
-    garment === 'puffer_jacket' ||
-    garment === 'sweater' ||
-    garment === 'fleece' ||
-    garment === 'overcoat' ||
-    garment === 'dress'
-  ) {
-    const shoulderX =
-      garment === 'puffer_jacket'
-        ? 0.62
-        : garment === 'overcoat'
-          ? 0.60
-          : garment === 'varsity_jacket'
-            ? 0.59
-            : garment === 'jacket' || garment === 'hoodie' || garment === 'zip_hoodie'
-              ? 0.58
-              : garment === 'sweatshirt'
-                ? 0.57
-                : garment === 'shirt' || garment === 'polo'
-                  ? 0.555
-                  : garment === 'dress'
-                    ? 0.51
-                    : 0.55;
-    const groupPosY = garment === 'overcoat' ? 0.14 : garment === 'dress' ? 0.22 : 0.02;
-    const shoulderPivotY = 0.535;
-    const torsoSpan = garment === 'overcoat' || garment === 'dress' ? 1.66 : 1.28;
-    return {
-      kind: 'top',
-      shoulderSpanLocal: shoulderX * 0.88 * 2 * sizeScale,
-      shoulderAnchorLocalY: shoulderPivotY * sizeScale + groupPosY,
-      torsoLengthLocal: torsoSpan * sizeScale,
-      hipAnchorLocalY: -0.74 * sizeScale + groupPosY,
-      hipSpanLocal: 1.05 * sizeScale,
-      sizeScale,
-      groupPosY,
-      isShortSleeve: garment === 'tshirt' || garment === 'polo' || garment === 'dress',
-    };
-  }
-
-  return {
-    kind: 'other',
-    shoulderSpanLocal: 1.0,
-    shoulderAnchorLocalY: 0.25,
-    torsoLengthLocal: 1.1,
-    hipAnchorLocalY: -0.5,
-    hipSpanLocal: 0.95,
-    sizeScale: 1.0,
-    groupPosY: 0,
-    isShortSleeve: true,
-  };
-}
-
-function solveSleeveQuaternion(params: {
-  arm: ScreenArmTrack;
-  side: -1 | 1;
-  isShortSleeve: boolean;
-  invTorsoQuat: THREE.Quaternion;
-  arScaleVec: THREE.Vector3;
-  outQuat: THREE.Quaternion;
-}): boolean {
-  const { arm, side, isShortSleeve, invTorsoQuat, arScaleVec, outQuat } = params;
-  if (!arm.elbowVisible) {
-    outQuat.identity();
-    return false;
-  }
-
-  // Rest sleeve direction in unscaled torsoRigPivot local coordinates
-  const restDir = _arVecA
-    .set(
-      side * 0.30,
-      isShortSleeve ? -0.355 : -0.915,
-      isShortSleeve ? 0.025 : 0.055,
-    )
-    .normalize();
-
-  // Upper arm world vector
-  const upperDir = _arVecB.subVectors(arm.elbow.world, arm.shoulder.world);
-  if (upperDir.lengthSq() < 1e-5) {
-    outQuat.identity();
-    return false;
-  }
-  upperDir.normalize();
-
-  if (!isShortSleeve && arm.wristVisible) {
-    const foreDir = _arVecC.subVectors(arm.wrist.world, arm.elbow.world);
-    if (foreDir.lengthSq() > 1e-5) {
-      foreDir.normalize();
-      upperDir.multiplyScalar(0.65).addScaledVector(foreDir, 0.35).normalize();
-    }
-  }
-
-  // Remove non-uniform AR garment scaling before rotating into torso local space
-  upperDir.set(
-    upperDir.x / Math.max(0.25, arScaleVec.x),
-    upperDir.y / Math.max(0.25, arScaleVec.y),
-    upperDir.z / Math.max(0.25, arScaleVec.z),
-  );
-  upperDir.applyQuaternion(invTorsoQuat).normalize();
-
-  outQuat.setFromUnitVectors(restDir, upperDir);
-
-  // Clamp excessive shoulder rotation (> 118 deg) caused by noisy landmarks
-  const wClamped = THREE.MathUtils.clamp(outQuat.w, -1, 1);
-  const angle = 2 * Math.acos(Math.abs(wClamped));
-  const maxAngle = 2.06;
-  if (angle > maxAngle) {
-    outQuat.slerp(_arIdentityQuat, 1 - maxAngle / angle);
-  }
-  return true;
-}
+const _identityQuat = new THREE.Quaternion();
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -437,23 +193,120 @@ function detectSoftwareWebGL(): boolean {
   }
 }
 
-function getSurfaceModeForGarment(garment: GarmentType): PrintSurfaceMode {
-  if (garment === 'purse') return 'leather';
-  if (garment === 'lighter' || garment === 'thermo_cup') return 'metal';
-  if (garment === 'mug' || garment === 'coffee_cup') return 'ceramic';
-  if (garment === 'glass_tumbler' || garment === 'iced_glass' || garment === 'wine_glass') {
-    return 'glass';
+function isWebGLAvailable(): boolean {
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    if (!gl) return false;
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return true;
+  } catch {
+    return false;
   }
-  if (garment === 'phone') return 'polycarbonate';
-  if (garment === 'shirt') return 'poplin';
-  if (garment === 'polo') return 'pique';
-  if (garment === 'jeans') return 'denim';
-  if (garment === 'cargo_pants') return 'twill_cargo';
-  if (garment === 'dress' || garment === 'skirt') return 'poly_drape';
-  if (garment === 'jacket' || garment === 'puffer_jacket') return 'ripstop';
-  if (garment === 'overcoat' || garment === 'scarf' || garment === 'varsity_jacket') return 'wool';
+}
+
+interface ViewportErrorBoundaryProps {
+  onError: () => void;
+  children: ReactNode;
+}
+
+class ViewportErrorBoundary extends Component<
+  ViewportErrorBoundaryProps,
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo): void {
+    this.props.onError();
+  }
+
+  render(): ReactNode {
+    if (this.state.hasError) return null;
+    return this.props.children;
+  }
+}
+
+function isDenimGarment(garment: GarmentType): boolean {
+  return (
+    garment === 'jeans' ||
+    garment === 'baggy_jeans' ||
+    garment === 'skinny_jeans' ||
+    garment === 'straight_jeans' ||
+    garment === 'denim_jacket'
+  );
+}
+
+function getSurfaceModeForGarment(garment: GarmentType): PrintSurfaceMode {
+  if (garment === 'leather_jacket') return 'leather';
+  if (
+    garment === 'shirt' ||
+    garment === 'dress_shirt' ||
+    garment === 'flannel_shirt'
+  ) {
+    return 'poplin';
+  }
+  if (
+    garment === 'polo' ||
+    garment === 'football_jersey' ||
+    garment === 'basketball_jersey' ||
+    garment === 'soccer_jersey' ||
+    garment === 'training_shirt' ||
+    garment === 'compression_shirt'
+  ) {
+    return 'pique';
+  }
+  if (
+    garment === 'tank_top' ||
+    garment === 'cardigan' ||
+    garment === 'beanie' ||
+    garment === 'socks' ||
+    garment === 'gloves'
+  ) {
+    return 'knit_rib';
+  }
+  if (isDenimGarment(garment)) return 'denim';
+  if (garment === 'cargo_pants' || garment === 'chinos') return 'twill_cargo';
+  if (
+    garment === 'dress' ||
+    garment === 'skirt' ||
+    garment === 'leggings' ||
+    garment === 'sports_leggings' ||
+    garment === 'sleep_shirt'
+  ) {
+    return 'poly_drape';
+  }
+  if (
+    garment === 'jacket' ||
+    garment === 'puffer_jacket' ||
+    garment === 'bomber_jacket' ||
+    garment === 'windbreaker' ||
+    garment === 'raincoat' ||
+    garment === 'vest' ||
+    garment === 'track_pants' ||
+    garment === 'sports_tracksuit' ||
+    garment === 'athletic_shorts' ||
+    garment === 'basketball_shorts' ||
+    garment === 'sports_shorts' ||
+    garment === 'backpack' ||
+    garment === 'gym_bag'
+  ) {
+    return 'ripstop';
+  }
+  if (
+    garment === 'overcoat' ||
+    garment === 'varsity_jacket' ||
+    garment === 'blazer' ||
+    garment === 'scarf'
+  ) {
+    return 'wool';
+  }
   if (
     garment === 'hoodie' ||
+    garment === 'oversized_hoodie' ||
     garment === 'zip_hoodie' ||
     garment === 'sweatshirt' ||
     garment === 'sweater' ||
@@ -462,7 +315,8 @@ function getSurfaceModeForGarment(garment: GarmentType): PrintSurfaceMode {
     garment === 'shorts' ||
     garment === 'joggers' ||
     garment === 'sweatpants' ||
-    garment === 'beanie'
+    garment === 'bathrobe' ||
+    garment === 'pajama_set'
   ) {
     return 'fleece';
   }
@@ -471,49 +325,53 @@ function getSurfaceModeForGarment(garment: GarmentType): PrintSurfaceMode {
 
 function getCameraDistanceForGarment(
   garment: GarmentType,
-  showHumanBody: boolean,
   aspect = 1.4,
 ): number {
   let base = 3.35;
   switch (garment) {
-    case 'cap':
+    case 'baseball_cap':
+    case 'bucket_hat':
     case 'beanie':
-      base = showHumanBody ? 2.85 : 2.55;
+    case 'gloves':
+    case 'underwear':
+    case 'boxers':
+      base = 2.75;
       break;
+    case 'socks':
     case 'scarf':
-      base = showHumanBody ? 3.15 : 2.8;
-      break;
-    case 'phone':
-      base = 2.85;
-      break;
-    case 'lighter':
-      base = 2.65;
-      break;
-    case 'mug':
-    case 'coffee_cup':
-    case 'glass_tumbler':
-    case 'iced_glass':
-    case 'thermo_cup':
-    case 'wine_glass':
-      base = 2.85;
-      break;
-    case 'purse':
-    case 'tote':
-      base = 3.0;
+    case 'backpack':
+    case 'gym_bag':
+      base = 3.15;
       break;
     case 'pant':
     case 'shorts':
+    case 'basketball_shorts':
+    case 'sports_shorts':
+    case 'athletic_shorts':
     case 'jeans':
+    case 'baggy_jeans':
+    case 'skinny_jeans':
+    case 'straight_jeans':
     case 'cargo_pants':
+    case 'chinos':
     case 'joggers':
+    case 'track_pants':
     case 'sweatpants':
+    case 'leggings':
+    case 'sports_leggings':
     case 'skirt':
     case 'dress':
     case 'overcoat':
+    case 'raincoat':
+    case 'bathrobe':
       base = 3.95;
       break;
+    case 'pajama_set':
+    case 'sports_tracksuit':
+      base = 4.35;
+      break;
     default:
-      base = showHumanBody && isWearableGarment(garment) ? 3.95 : 3.35;
+      base = 3.35;
       break;
   }
   if (aspect < 0.85) {
@@ -522,44 +380,34 @@ function getCameraDistanceForGarment(
   return base;
 }
 
-function getShadowPlaneY(garment: GarmentType, showHumanBody: boolean): number {
-  if (garment === 'cap' || garment === 'beanie') return showHumanBody ? -0.95 : -0.78;
-  if (garment === 'scarf') return showHumanBody ? -0.95 : -0.82;
-  if (garment === 'purse' || garment === 'tote') return -1.1;
+function getShadowPlaneY(garment: GarmentType): number {
   if (
-    garment === 'phone' ||
-    garment === 'lighter' ||
-    garment === 'mug' ||
-    garment === 'coffee_cup' ||
-    garment === 'glass_tumbler' ||
-    garment === 'iced_glass' ||
-    garment === 'thermo_cup' ||
-    garment === 'wine_glass'
+    garment === 'overcoat' ||
+    garment === 'raincoat' ||
+    garment === 'dress' ||
+    garment === 'bathrobe' ||
+    garment === 'pajama_set' ||
+    garment === 'sports_tracksuit'
   ) {
-    return -0.95;
+    return -1.48;
   }
-  if (showHumanBody && isWearableGarment(garment)) return -1.65;
-  if (garment === 'overcoat' || garment === 'dress') return -1.42;
+  if (
+    garment === 'baseball_cap' ||
+    garment === 'bucket_hat' ||
+    garment === 'beanie' ||
+    garment === 'underwear' ||
+    garment === 'boxers' ||
+    garment === 'gloves'
+  ) {
+    return -0.78;
+  }
+  if (garment === 'backpack' || garment === 'gym_bag' || garment === 'socks' || garment === 'scarf') {
+    return -0.96;
+  }
   return -1.25;
 }
 
-function getOrbitTargetY(garment: GarmentType, showHumanBody: boolean): number {
-  if (garment === 'cap' || garment === 'beanie') return showHumanBody ? 0.05 : -0.02;
-  if (garment === 'scarf') return showHumanBody ? 0.16 : 0.0;
-  if (garment === 'purse' || garment === 'tote') return -0.06;
-  if (
-    garment === 'phone' ||
-    garment === 'lighter' ||
-    garment === 'mug' ||
-    garment === 'coffee_cup' ||
-    garment === 'glass_tumbler' ||
-    garment === 'iced_glass' ||
-    garment === 'thermo_cup' ||
-    garment === 'wine_glass'
-  ) {
-    return 0.0;
-  }
-  if (showHumanBody && isWearableGarment(garment)) return 0.05;
+function getOrbitTargetY(): number {
   return -0.04;
 }
 
@@ -583,41 +431,53 @@ function getCollarFocusPose(garment: GarmentType): {
   azimuth: number;
 } {
   switch (garment) {
-    case 'cap':
+    case 'baseball_cap':
+    case 'bucket_hat':
     case 'beanie':
-      return { targetY: 0.04, radius: 1.65, polar: Math.PI * 0.42, azimuth: 0.28 };
+    case 'gloves':
+    case 'underwear':
+    case 'boxers':
+    case 'socks':
     case 'scarf':
-      return { targetY: 0.22, radius: 1.65, polar: Math.PI * 0.4, azimuth: 0.24 };
-    case 'purse':
-    case 'tote':
-      return { targetY: 0.14, radius: 1.75, polar: Math.PI * 0.44, azimuth: 0.22 };
-    case 'phone':
-      return { targetY: 0.34, radius: 1.6, polar: Math.PI * 0.42, azimuth: 0.22 };
-    case 'lighter':
-      return { targetY: 0.22, radius: 1.5, polar: Math.PI * 0.4, azimuth: 0.28 };
-    case 'mug':
-    case 'coffee_cup':
-    case 'glass_tumbler':
-    case 'iced_glass':
-    case 'thermo_cup':
-    case 'wine_glass':
-      return { targetY: 0.34, radius: 1.65, polar: Math.PI * 0.38, azimuth: 0.3 };
+    case 'backpack':
+    case 'gym_bag':
+      return { targetY: 0.14, radius: 1.48, polar: Math.PI * 0.42, azimuth: 0.34 };
     case 'pant':
     case 'shorts':
+    case 'basketball_shorts':
+    case 'sports_shorts':
+    case 'athletic_shorts':
     case 'jeans':
+    case 'baggy_jeans':
+    case 'skinny_jeans':
+    case 'straight_jeans':
     case 'cargo_pants':
+    case 'chinos':
     case 'joggers':
+    case 'track_pants':
     case 'sweatpants':
+    case 'leggings':
+    case 'sports_leggings':
     case 'skirt':
       return { targetY: 0.62, radius: 1.85, polar: Math.PI * 0.39, azimuth: 0.2 };
     case 'hoodie':
+    case 'oversized_hoodie':
     case 'zip_hoodie':
     case 'sweatshirt':
     case 'jacket':
+    case 'denim_jacket':
+    case 'leather_jacket':
+    case 'bomber_jacket':
+    case 'windbreaker':
     case 'varsity_jacket':
     case 'puffer_jacket':
+    case 'blazer':
+    case 'raincoat':
+    case 'vest':
     case 'fleece':
+    case 'cardigan':
     case 'overcoat':
+    case 'bathrobe':
       return { targetY: 0.68, radius: 1.65, polar: Math.PI * 0.36, azimuth: 0.22 };
     default:
       return { targetY: 0.72, radius: 1.52, polar: Math.PI * 0.35, azimuth: 0.18 };
@@ -730,16 +590,30 @@ function wrapDegrees(deg: number): number {
   return Math.round(d);
 }
 
+function disposeObjectTree(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.geometry?.dispose();
+      const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of materials) {
+        if (!mat) continue;
+        for (const value of Object.values(mat)) {
+          if (value instanceof THREE.Texture) {
+            value.dispose();
+          }
+        }
+        mat.dispose();
+      }
+    }
+  });
+}
+
 interface GarmentStageSceneProps extends GarmentViewport3DProps {
   isSoftwareGl: boolean;
   sceneApiRef: MutableRefObject<SceneApi | null>;
   handleDomRefs: MutableRefObject<HandleDomRefs>;
   projectedFrameRef: MutableRefObject<ProjectedFrameState>;
   controlsLockRef: MutableRefObject<(locked: boolean) => void>;
-  arVideoElRef: MutableRefObject<HTMLVideoElement | null>;
-  arOcclusionCanvasRef: MutableRefObject<HTMLCanvasElement | null>;
-  arPoseFrameRef: MutableRefObject<ArPoseFrame | null>;
-  arLastLockedMsRef: MutableRefObject<number>;
   onHoverChange: (hovering: boolean) => void;
   onGestureStatus: (status: string | null) => void;
 }
@@ -751,14 +625,9 @@ function GarmentStageScene({
   activeSide,
   layers,
   selectedLayerId,
-  showHumanBody,
-  poseMode = 'stand',
-  bodyProfile,
-  lighterOpen = false,
-  lighterFlame = false,
-  lighterColorHex,
   fabricToneHex,
-  phoneModelId,
+  model3dUrl,
+  printTechnique,
   interactionMode,
   autoSpin,
   autoSpinSpeed = 1.15,
@@ -768,15 +637,9 @@ function GarmentStageScene({
   lightingMood,
   windMode = 'breeze',
   clothPhysics,
-  arMirrorActive = false,
-  arFacingMode = 'user',
-  arScale = 1,
-  arOffsetY = 0,
-  realGarment = null,
   onSelectLayer,
   onDesignMove,
   onDesignTransform,
-  onToggleLighterOpen,
   onActiveSideAutoSelect,
   onStageTap,
   isSoftwareGl,
@@ -784,20 +647,18 @@ function GarmentStageScene({
   handleDomRefs,
   projectedFrameRef,
   controlsLockRef,
-  arVideoElRef,
-  arOcclusionCanvasRef,
-  arPoseFrameRef,
-  arLastLockedMsRef,
   onHoverChange,
   onGestureStatus,
-}: GarmentStageSceneProps) {
+  onModelStatus,
+}: GarmentStageSceneProps & {
+  onModelStatus?: (status: 'idle' | 'loading' | 'loaded' | 'error') => void;
+}) {
   const { camera, gl, scene, size: viewportSize, invalidate } = useThree();
   const controlsRef = useRef<ComponentRef<typeof OrbitControls> | null>(null);
-  const arPivotRef = useRef<THREE.Group | null>(null);
   const clothPivotRef = useRef<THREE.Group | null>(null);
   const [builtGarment, setBuiltGarment] = useState<BuiltGarment | null>(null);
+  const [customGltfRoot, setCustomGltfRoot] = useState<THREE.Group | null>(null);
   const builtRef = useRef<BuiltGarment | null>(null);
-  const builtBodyRef = useRef<BuiltHumanBody | null>(null);
   const prewarmedRef = useRef(false);
   const isDraggingGraphicRef = useRef(false);
   const isOrbitingRef = useRef(false);
@@ -823,23 +684,6 @@ function GarmentStageScene({
   const activePhysicsRef = useRef(activePhysics);
   activePhysicsRef.current = activePhysics;
 
-  const isRealGarmentPreview = Boolean(
-    realGarment?.frontImageDataUrl && realGarment.previewIn3D,
-  );
-  const realGarmentSig =
-    isRealGarmentPreview && realGarment
-      ? `${realGarment.frontImageDataUrl.length}:${realGarment.frontImageDataUrl.slice(-24)}|${realGarment.backImageDataUrl?.length ?? 0}:${realGarment.backImageDataUrl?.slice(-24) ?? ''}|${realGarment.keepBackground ? '1' : '0'}|${realGarment.edgeTolerance}|${realGarment.spec.title}`
-      : '';
-
-  const bodyScanSig = bodyProfile.bodyScan ? JSON.stringify(bodyProfile.bodyScan) : '';
-  const effectiveShowBody = Boolean(
-    !isRealGarmentPreview &&
-      showHumanBody &&
-      !arMirrorActive &&
-      bodyProfile.bodyScan &&
-      isWearableGarment(garment),
-  );
-
   const propsRef = useRef({
     garment,
     color,
@@ -847,26 +691,15 @@ function GarmentStageScene({
     activeSide,
     layers,
     selectedLayerId,
-    showHumanBody: effectiveShowBody,
-    poseMode,
-    bodyProfile,
-    lighterOpen,
-    lighterFlame,
-    lighterColorHex,
     fabricToneHex,
+    printTechnique,
     interactionMode,
     autoSpin,
     readOnlyPreview,
     showHandles,
-    arMirrorActive,
-    arFacingMode,
-    arScale,
-    arOffsetY,
-    isRealGarmentPreview,
     onSelectLayer,
     onDesignMove,
     onDesignTransform,
-    onToggleLighterOpen,
     onActiveSideAutoSelect,
     onStageTap,
   });
@@ -877,26 +710,15 @@ function GarmentStageScene({
     activeSide,
     layers,
     selectedLayerId,
-    showHumanBody: effectiveShowBody,
-    poseMode,
-    bodyProfile,
-    lighterOpen,
-    lighterFlame,
-    lighterColorHex,
     fabricToneHex,
+    printTechnique,
     interactionMode,
     autoSpin,
     readOnlyPreview,
     showHandles,
-    arMirrorActive,
-    arFacingMode,
-    arScale,
-    arOffsetY,
-    isRealGarmentPreview,
     onSelectLayer,
     onDesignMove,
     onDesignTransform,
-    onToggleLighterOpen,
     onActiveSideAutoSelect,
     onStageTap,
   };
@@ -924,18 +746,13 @@ function GarmentStageScene({
     const piqueNormalMap = createPiqueNormalTexture();
     const leatherNormalMap = createLeatherNormalTexture();
     const metalNormalMap = createBrushedMetalNormalTexture();
-    const ceramicNormalMap = createCeramicNormalTexture();
-    const skinNormalMap = createDermalSkinNormalTexture();
-    const hairNormalMap = createHairStrandNormalTexture();
     const groundShadowTex = createContactShadowTexture();
     const clothUniforms = createClothSwayUniforms();
 
-    // Build seamless curved photographic infinity cyclorama sweep geometry once
+    // Seamless curved photographic infinity cyclorama sweep geometry
     const cycPoints: THREE.Vector2[] = [];
-    // Flat floor leading forward to x=0..6.5
     cycPoints.push(new THREE.Vector2(6.5, 0));
     cycPoints.push(new THREE.Vector2(1.2, 0));
-    // Smooth architectural quarter-ellipse cove curving up into studio wall
     const coveSteps = 16;
     for (let i = 0; i <= coveSteps; i++) {
       const a = (i / coveSteps) * (Math.PI * 0.5);
@@ -953,12 +770,10 @@ function GarmentStageScene({
     const cycIdx: number[] = [];
     for (let r = 0; r < cycRows; r++) {
       const pt = cycPoints[r];
-      // pt.x stores forward-to-back distance along -Z, pt.y stores height Y
       const zPos = r <= 1 ? 6.5 - r * 7.7 : -pt.x;
       for (let c = 0; c < cycCols; c++) {
         const u = c / cycSegs - 0.5;
         const x = u * cycWidth;
-        // Subtle wrap curve in X along the back wall so edges never show hard corners
         const backCurveZ = r > 1 ? Math.pow(Math.abs(u) * 2, 2) * 2.2 : 0;
         const vIdx = r * cycCols + c;
         cycPos[vIdx * 3] = x;
@@ -990,13 +805,13 @@ function GarmentStageScene({
         map: canvas.texture,
         roughnessMap: canvas.roughnessTexture,
         bumpMap: canvas.bumpTexture,
-        bumpScale: 0.024,
+        bumpScale: 0.032,
         normalMap: cottonNormalMap,
-        normalScale: new THREE.Vector2(0.56, 0.56),
+        normalScale: new THREE.Vector2(0.64, 0.64),
         roughness: 1.0,
-        metalness: 0.02,
-        sheen: 0.64,
-        sheenRoughness: 0.76,
+        metalness: 0.01,
+        sheen: 0.72,
+        sheenRoughness: 0.74,
         sheenColor: new THREE.Color(0xffffff),
         clearcoat: 0,
         clearcoatRoughness: 0.34,
@@ -1022,9 +837,6 @@ function GarmentStageScene({
       piqueNormalMap,
       leatherNormalMap,
       metalNormalMap,
-      ceramicNormalMap,
-      skinNormalMap,
-      hairNormalMap,
       groundShadowTex,
       cycloramaGeo,
       clothUniforms,
@@ -1041,8 +853,6 @@ function GarmentStageScene({
 
   useEffect(() => {
     return () => {
-      builtBodyRef.current?.dispose();
-      builtBodyRef.current = null;
       builtRef.current?.dispose();
       builtRef.current = null;
       stageResources.frontCanvas.dispose();
@@ -1063,9 +873,6 @@ function GarmentStageScene({
       stageResources.piqueNormalMap.dispose();
       stageResources.leatherNormalMap.dispose();
       stageResources.metalNormalMap.dispose();
-      stageResources.ceramicNormalMap.dispose();
-      stageResources.skinNormalMap.dispose();
-      stageResources.hairNormalMap.dispose();
       stageResources.groundShadowTex.dispose();
       stageResources.cycloramaGeo.dispose();
     };
@@ -1079,61 +886,15 @@ function GarmentStageScene({
     targetY: -0.04,
   });
 
-  // Rebuild procedural product mesh (or True-Image Real Garment 3D showcase)
+  // Rebuild cloth mesh whenever garment, colorway, size, or fabric dye changes
   useEffect(() => {
-    if (builtBodyRef.current) {
-      builtBodyRef.current.dispose();
-      builtBodyRef.current = null;
-    }
     if (builtRef.current) {
       builtRef.current.dispose();
       builtRef.current = null;
     }
 
-    if (isRealGarmentPreview && realGarment) {
-      stageResources.clothUniforms.uFabricStiffness.value = 0.52;
-      stageResources.clothUniforms.uClothFlex.value = 1.0;
-      stageResources.clothUniforms.uFuzzStrength.value = 0.16;
-
-      const builtReal = buildRealGarmentShowcaseModel({
-        realGarment,
-        clothNormalMap: stageResources.cottonNormalMap,
-        clothUniforms: stageResources.clothUniforms,
-        maxAnisotropy: gl.capabilities.getMaxAnisotropy(),
-        onTextureUpdated: () => invalidate(),
-      });
-
-      builtRef.current = builtReal;
-      uvCacheRef.current = {
-        front: null,
-        back: null,
-        left_sleeve: null,
-        right_sleeve: null,
-      };
-      anchorsRef.current = null;
-      setBuiltGarment(builtReal);
-
-      const aspect =
-        viewportSize.height > 0 ? viewportSize.width / viewportSize.height : 1.4;
-      const dist = aspect < 0.85 ? 3.2 : 2.75;
-      if (controlsRef.current) {
-        controlsRef.current.target.set(0, 0, 0);
-        controlsRef.current.update();
-      }
-      camAnimRef.current.targetRadius = dist;
-      camAnimRef.current.targetY = 0;
-      camAnimRef.current.active = true;
-      activePhysicsRef.current.triggerSettle();
-      invalidate();
-      return;
-    }
-
     const surfaceMode = getSurfaceModeForGarment(garment);
     const isLeather = surfaceMode === 'leather';
-    const isMetal = surfaceMode === 'metal';
-    const isCeramic = surfaceMode === 'ceramic';
-    const isGlass = surfaceMode === 'glass';
-    const isPoly = surfaceMode === 'polycarbonate';
     const isPoplin = surfaceMode === 'poplin';
     const isPique = surfaceMode === 'pique';
     const isDenim = surfaceMode === 'denim';
@@ -1142,87 +903,72 @@ function GarmentStageScene({
     const isRipstop = surfaceMode === 'ripstop';
     const isWool = surfaceMode === 'wool';
     const isFleece = surfaceMode === 'fleece';
+    const isKnitRib = surfaceMode === 'knit_rib';
 
-    const activeNormal = isGlass
-      ? null
-      : isMetal
-        ? stageResources.metalNormalMap
-        : isCeramic
-          ? stageResources.ceramicNormalMap
-          : isLeather
-            ? stageResources.leatherNormalMap
-            : isDenim
-              ? stageResources.denimNormalMap
-              : isPique
-                ? stageResources.piqueNormalMap
-                : isPoplin
-                  ? stageResources.poplinNormalMap
-                  : isRipstop || isCargoTwill
-                    ? stageResources.ripstopNormalMap
-                    : isWool
-                      ? stageResources.woolNormalMap
-                      : isFleece
-                        ? stageResources.fleeceNormalMap
-                        : stageResources.cottonNormalMap;
-
-    const normalStrength = isGlass
-      ? 0
-      : isMetal
-        ? 0.25
-        : isCeramic
-          ? 0.16
-          : isPoly
-            ? 0.04
-            : isLeather
-              ? 0.62
-              : isDenim || isCargoTwill
-                ? 0.68
-                : isPique
-                  ? 0.64
-                  : isPoplin || isPolyDrape
-                    ? 0.50
-                    : isRipstop
-                      ? 0.44
-                      : isWool || isFleece
-                        ? 0.74
-                        : 0.58;
-    const bumpScale = isGlass || isMetal || isPoly || isCeramic ? 0.008 : isLeather ? 0.012 : 0.026;
-    const clearcoat = isGlass
-      ? 0.88
-      : isCeramic
-        ? 0.48
-        : isMetal
-          ? 0.26
-          : isLeather
-            ? 0.22
-            : isRipstop
-              ? 0.14
-              : isPoly
-                ? 0.16
-                : 0;
-    const sheen =
-      isGlass || isMetal || isCeramic
-        ? 0
-        : isPoly
-          ? 0.08
-          : isLeather
-            ? 0.16
-            : isRipstop
-              ? 0.34
-              : isDenim || isCargoTwill
-                ? 0.38
+    const activeNormal = isLeather
+      ? stageResources.leatherNormalMap
+      : isDenim
+        ? stageResources.denimNormalMap
+        : isKnitRib
+          ? stageResources.ribNormalMap
+          : isPique
+            ? stageResources.piqueNormalMap
+            : isPoplin
+              ? stageResources.poplinNormalMap
+              : isRipstop || isCargoTwill
+                ? stageResources.ripstopNormalMap
                 : isWool
-                  ? 0.86
+                  ? stageResources.woolNormalMap
                   : isFleece
-                    ? 0.80
-                    : isPolyDrape
-                      ? 0.68
-                      : isPique
-                        ? 0.56
-                        : isPoplin
-                          ? 0.46
-                          : 0.64;
-    const metalness = isMetal ? 0.72 : isRipstop ? 0.05 : isPoly ? 0.05 : isGlass ? 0.0 : 0.01;
+                    ? stageResources.fleeceNormalMap
+                    : stageResources.cottonNormalMap;
+
+    const normalStrength = isLeather
+      ? 0.78
+      : isDenim || isCargoTwill
+        ? 0.82
+        : isKnitRib
+          ? 0.84
+          : isPique
+            ? 0.76
+            : isPoplin || isPolyDrape
+              ? 0.62
+              : isRipstop
+                ? 0.64
+                : isWool || isFleece
+                  ? 0.86
+                  : 0.7;
+    const clearcoat = isLeather ? 0.14 : isRipstop ? 0.18 : 0;
+    const clearcoatRoughness = isLeather ? 0.42 : isRipstop ? 0.46 : 0.7;
+    const sheen = isLeather
+      ? 0.18
+      : isRipstop
+        ? 0.34
+        : isDenim || isCargoTwill
+          ? 0.36
+          : isWool
+            ? 0.84
+            : isFleece || isKnitRib
+              ? 0.76
+              : isPolyDrape
+                ? 0.54
+                : isPique
+                  ? 0.52
+                  : isPoplin
+                    ? 0.42
+                    : 0.58;
+    const metalness = isLeather ? 0.04 : isRipstop ? 0.04 : 0.0;
+
+    const effectiveClothHex =
+      fabricToneHex || (color === 'black' ? '#15161A' : '#F3F2EC');
+    const cleanClothHex = effectiveClothHex.replace('#', '');
+    const clothNum = parseInt(cleanClothHex.length === 6 ? cleanClothHex : '15161a', 16);
+    const clothLum =
+      (((clothNum >> 16) & 255) * 0.299 +
+        ((clothNum >> 8) & 255) * 0.587 +
+        (clothNum & 255) * 0.114) /
+      255;
+    const isDarkCloth = clothLum < 0.45;
 
     const allPrintCanvases = [
       { mat: stageResources.frontMaterial, canvas: stageResources.frontCanvas },
@@ -1233,57 +979,60 @@ function GarmentStageScene({
     allPrintCanvases.forEach(({ mat, canvas }) => {
       mat.normalMap = activeNormal;
       mat.normalScale.set(normalStrength, normalStrength);
-      mat.bumpScale = bumpScale;
+      mat.bumpScale = 0.03;
       mat.clearcoat = clearcoat;
-      mat.sheen = sheen;
-      mat.sheenRoughness =
-        isWool || isFleece
-          ? 0.84
-          : isPolyDrape
-            ? 0.56
-            : isPoplin
-              ? 0.64
-              : 0.75;
+      mat.clearcoatRoughness = clearcoatRoughness;
+      mat.sheen = sheen * (isDarkCloth ? 0.24 : 0.68);
+      mat.sheenColor.set(isDarkCloth ? '#3E3663' : '#FFFFFF');
+      mat.sheenRoughness = isLeather
+        ? 0.55
+        : isWool || isFleece || isKnitRib
+          ? 0.92
+          : isDenim || isCargoTwill || isPique
+            ? 0.86
+            : isPolyDrape
+              ? 0.66
+              : isPoplin
+                ? 0.72
+                : 0.84;
+      mat.envMapIntensity = isLeather
+        ? isDarkCloth
+          ? 0.44
+          : 0.58
+        : isRipstop
+          ? isDarkCloth
+            ? 0.42
+            : 0.68
+          : isDarkCloth
+            ? 0.22
+            : 0.46;
       mat.metalness = metalness;
       mat.side = THREE.FrontSide;
-      mat.transparent = isGlass;
-      mat.alphaTest = isGlass ? 0.04 : 0;
-      mat.depthWrite = !isGlass;
+      mat.transparent = false;
+      mat.alphaTest = 0;
+      mat.depthWrite = true;
       mat.polygonOffset = true;
       mat.polygonOffsetFactor = -2;
       mat.polygonOffsetUnits = -2;
-      mat.roughnessMap = isGlass ? null : canvas.roughnessTexture;
-      mat.roughness = isGlass ? 0.16 : 1.0;
+      mat.roughnessMap = canvas.roughnessTexture;
+      mat.roughness = 1.0;
       mat.needsUpdate = true;
     });
 
     stageResources.clothUniforms.uFabricStiffness.value = getFabricStiffness(garment);
-    const isClothWearable =
-      garment !== 'phone' &&
-      garment !== 'lighter' &&
-      garment !== 'mug' &&
-      garment !== 'coffee_cup' &&
-      garment !== 'glass_tumbler' &&
-      garment !== 'iced_glass' &&
-      garment !== 'thermo_cup' &&
-      garment !== 'wine_glass' &&
-      garment !== 'purse' &&
-      garment !== 'tote' &&
-      garment !== 'cap' &&
-      garment !== 'beanie';
-    stageResources.clothUniforms.uClothFlex.value = isClothWearable ? 1.0 : 0.0;
+    stageResources.clothUniforms.uClothFlex.value = 1.0;
+    const baseFuzz =
+      isRipstop || isPolyDrape
+        ? 0.28
+        : isWool || isFleece || isKnitRib
+          ? 0.74
+          : isPoplin || isPique || isDenim || isCargoTwill
+            ? 0.42
+            : 0.58;
     stageResources.clothUniforms.uFuzzStrength.value =
-      isGlass || isMetal || isCeramic || isPoly
-        ? 0.0
-        : isRipstop || isPolyDrape
-          ? 0.28
-          : isWool || isFleece
-            ? 0.85
-            : isPoplin || isPique || isDenim || isCargoTwill
-              ? 0.44
-              : 0.62;
+      baseFuzz * (isDarkCloth ? 0.42 : 0.76);
     stageResources.clothUniforms.uFuzzColor.value.set(
-      color === 'black' ? '#8B92A4' : '#FFFDF8',
+      isDarkCloth ? '#5B3FA6' : '#F3F1FF',
     );
 
     const built = buildGarmentModel(
@@ -1306,17 +1055,7 @@ function GarmentStageScene({
         denimNormalMap: stageResources.denimNormalMap,
         piqueNormalMap: stageResources.piqueNormalMap,
         metalNormalMap: stageResources.metalNormalMap,
-        ceramicNormalMap: stageResources.ceramicNormalMap,
-        lighterColorHex: garment === 'lighter' ? lighterColorHex : undefined,
         fabricToneHex,
-        phoneModelId: garment === 'phone' ? phoneModelId : undefined,
-        isSoftwareGl,
-        hasHumanBody: Boolean(
-          propsRef.current.showHumanBody &&
-            propsRef.current.bodyProfile.bodyScan &&
-            isWearableGarment(garment),
-        ),
-        bodyScan: propsRef.current.bodyProfile.bodyScan ?? null,
       },
     );
 
@@ -1345,8 +1084,8 @@ function GarmentStageScene({
 
     const aspect =
       viewportSize.height > 0 ? viewportSize.width / viewportSize.height : 1.4;
-    const dist = getCameraDistanceForGarment(garment, propsRef.current.showHumanBody, aspect);
-    const targetY = getOrbitTargetY(garment, propsRef.current.showHumanBody);
+    const dist = getCameraDistanceForGarment(garment, aspect);
+    const targetY = getOrbitTargetY();
 
     if (controlsRef.current) {
       controlsRef.current.target.set(0, targetY, 0);
@@ -1364,102 +1103,91 @@ function GarmentStageScene({
     garment,
     color,
     size,
-    lighterColorHex,
     fabricToneHex,
-    phoneModelId,
-    isSoftwareGl,
     stageResources,
     viewportSize.width,
     viewportSize.height,
-    bodyScanSig,
-    effectiveShowBody,
-    isRealGarmentPreview,
-    realGarmentSig,
-    gl,
-    invalidate,
   ]);
 
-  // Mount/unmount Sculpted 3D Scanned Avatar inside garment bodyPivot when a body scan exists
+  // Load optional owner-uploaded GLB/GLTF model and gracefully fall back to built-in PBR garment
   useEffect(() => {
-    if (builtBodyRef.current) {
-      builtGarment?.bodyPivot.remove(builtBodyRef.current.group);
-      builtBodyRef.current.dispose();
-      builtBodyRef.current = null;
-    }
-
-    const bodyVisible = Boolean(builtGarment && effectiveShowBody);
-    builtGarment?.setBodyInside?.(bodyVisible);
-
-    if (!builtGarment || !bodyVisible) {
-      invalidate();
+    const trimmed = model3dUrl?.trim();
+    if (!trimmed) {
+      setCustomGltfRoot((prev) => {
+        if (prev) disposeObjectTree(prev);
+        return null;
+      });
+      onModelStatus?.('idle');
       return;
     }
 
-    const builtBody = buildHumanBodyGroup({
-      garment,
-      size,
-      bodyProfile: propsRef.current.bodyProfile,
-      skinNormalMap: stageResources.skinNormalMap,
-      hairNormalMap: stageResources.hairNormalMap,
-      onFaceReady: () => invalidate(),
-    });
-    builtBodyRef.current = builtBody;
-    builtGarment.bodyPivot.add(builtBody.group);
-    invalidate();
+    let cancelled = false;
+    onModelStatus?.('loading');
+    const loader = new GLTFLoader();
+    loader.load(
+      trimmed,
+      (gltf) => {
+        if (cancelled) {
+          disposeObjectTree(gltf.scene);
+          return;
+        }
+        const root = new THREE.Group();
+        const model = gltf.scene;
+        const box = new THREE.Box3().setFromObject(model);
+        const boxSize = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(boxSize);
+        box.getCenter(center);
+
+        const maxDim = Math.max(boxSize.x, boxSize.y, boxSize.z, 0.001);
+        const targetHeight = 2.02;
+        const scale = targetHeight / maxDim;
+        model.scale.setScalar(scale);
+        model.position.set(
+          -center.x * scale,
+          -center.y * scale + 0.08,
+          -center.z * scale,
+        );
+
+        const tint = fabricToneHex ? new THREE.Color(fabricToneHex) : null;
+        model.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = !isSoftwareGl;
+            obj.receiveShadow = true;
+            if (tint && obj.material && obj.material instanceof THREE.MeshStandardMaterial) {
+              const cloned = obj.material.clone();
+              if (!cloned.map) {
+                cloned.color.lerp(tint, 0.45);
+              }
+              obj.material = cloned;
+            }
+          }
+        });
+
+        root.add(model);
+        setCustomGltfRoot((prev) => {
+          if (prev) disposeObjectTree(prev);
+          return root;
+        });
+        onModelStatus?.('loaded');
+        invalidate();
+      },
+      undefined,
+      () => {
+        if (cancelled) return;
+        setCustomGltfRoot((prev) => {
+          if (prev) disposeObjectTree(prev);
+          return null;
+        });
+        onModelStatus?.('error');
+        invalidate();
+      },
+    );
 
     return () => {
-      if (builtBodyRef.current === builtBody) {
-        builtGarment.bodyPivot.remove(builtBody.group);
-        builtBody.dispose();
-        builtBodyRef.current = null;
-      }
+      cancelled = true;
     };
-  }, [builtGarment, garment, size, effectiveShowBody, bodyScanSig, stageResources, invalidate]);
-
-  // Adjust framing smoothly when toggling Scanned Body / AR Mirror
-  useEffect(() => {
-    if (arMirrorActive) {
-      camAnimRef.current.active = false;
-      camera.position.set(0, 0, 3.6);
-      camera.lookAt(0, 0, 0);
-      if (controlsRef.current) {
-        controlsRef.current.target.set(0, 0, 0);
-        controlsRef.current.enabled = false;
-        controlsRef.current.update();
-      }
-      invalidate();
-      return;
-    }
-
-    if (controlsRef.current) {
-      controlsRef.current.enabled = true;
-    }
-    const aspect =
-      viewportSize.height > 0 ? viewportSize.width / viewportSize.height : 1.4;
-    camAnimRef.current.targetRadius = getCameraDistanceForGarment(
-      garment,
-      effectiveShowBody,
-      aspect,
-    );
-    camAnimRef.current.targetY = getOrbitTargetY(garment, effectiveShowBody);
-    camAnimRef.current.active = true;
-  }, [
-    arMirrorActive,
-    camera,
-    effectiveShowBody,
-    garment,
-    invalidate,
-    viewportSize.width,
-    viewportSize.height,
-  ]);
-
-  // Live Skin Tone + Face Texture/Deformation updates without rebuilding garment geometry
-  useEffect(() => {
-    if (builtBodyRef.current) {
-      builtBodyRef.current.updateProfile(bodyProfile);
-      invalidate();
-    }
-  }, [bodyProfile, invalidate]);
+  }, [model3dUrl, fabricToneHex, isSoftwareGl, invalidate, onModelStatus]);
 
   // Pre-compile WebGL shaders once on GPU-accelerated devices
   useEffect(() => {
@@ -1480,14 +1208,44 @@ function GarmentStageScene({
     const leftLayers = layers.filter((l) => l.side === 'left_sleeve');
     const rightLayers = layers.filter((l) => l.side === 'right_sleeve');
     const toneOverride =
-      garment === 'lighter'
-        ? lighterColorHex
-        : fabricToneHex || (garment === 'jeans' ? (color === 'black' ? '#1E2D45' : '#A9BDD8') : undefined);
+      fabricToneHex || (isDenimGarment(garment) ? (color === 'black' ? '#1E2D45' : '#A9BDD8') : undefined);
 
-    stageResources.frontCanvas.update(color, frontLayers, surfaceMode, toneOverride);
-    stageResources.backCanvas.update(color, backLayers, surfaceMode, toneOverride);
-    stageResources.leftSleeveCanvas.update(color, leftLayers, surfaceMode, toneOverride);
-    stageResources.rightSleeveCanvas.update(color, rightLayers, surfaceMode, toneOverride);
+    stageResources.frontCanvas.update(color, frontLayers, surfaceMode, toneOverride, printTechnique, {
+      garment,
+      side: 'front',
+    });
+    stageResources.backCanvas.update(color, backLayers, surfaceMode, toneOverride, printTechnique, {
+      garment,
+      side: 'back',
+    });
+    stageResources.leftSleeveCanvas.update(color, leftLayers, surfaceMode, toneOverride, printTechnique, {
+      garment,
+      side: 'left_sleeve',
+    });
+    stageResources.rightSleeveCanvas.update(color, rightLayers, surfaceMode, toneOverride, printTechnique, {
+      garment,
+      side: 'right_sleeve',
+    });
+
+    // Dynamically modulate PBR physical surface response per print technique without mesh rebuilds
+    const tech = getPrintTechnique(printTechnique);
+    const zonePairs: Array<[THREE.MeshPhysicalMaterial, boolean]> = [
+      [stageResources.frontMaterial, frontLayers.length > 0],
+      [stageResources.backMaterial, backLayers.length > 0],
+      [stageResources.leftSleeveMaterial, leftLayers.length > 0],
+      [stageResources.rightSleeveMaterial, rightLayers.length > 0],
+    ];
+    for (const [mat, hasLayers] of zonePairs) {
+      if (hasLayers && printTechnique && printTechnique !== 'dtg') {
+        mat.bumpScale = 0.032 + tech.surface.thicknessMm * 0.028;
+        mat.clearcoat = Math.max(mat.clearcoat, tech.surface.clearcoat);
+        mat.clearcoatRoughness = Math.min(mat.clearcoatRoughness, tech.surface.clearcoatRoughness);
+        mat.metalness = Math.max(0.01, tech.surface.metalness * 0.65);
+        mat.sheen = Math.max(0.32, tech.surface.sheen);
+      } else {
+        mat.bumpScale = 0.032;
+      }
+    }
     invalidate();
 
     const selected =
@@ -1553,8 +1311,8 @@ function GarmentStageScene({
   }, [
     color,
     garment,
-    lighterColorHex,
     fabricToneHex,
+    printTechnique,
     layers,
     selectedLayerId,
     activeSide,
@@ -1569,41 +1327,39 @@ function GarmentStageScene({
       const p = propsRef.current;
       const surfaceMode = getSurfaceModeForGarment(p.garment);
       const toneOverride =
-        p.garment === 'lighter'
-          ? p.lighterColorHex
-          : p.fabricToneHex || (p.garment === 'jeans' ? (p.color === 'black' ? '#1E2D45' : '#A9BDD8') : undefined);
+        p.fabricToneHex || (isDenimGarment(p.garment) ? (p.color === 'black' ? '#1E2D45' : '#A9BDD8') : undefined);
       stageResources.frontCanvas.update(
         p.color,
         p.layers.filter((l) => l.side === 'front'),
         surfaceMode,
         toneOverride,
+        p.printTechnique,
       );
       stageResources.backCanvas.update(
         p.color,
         p.layers.filter((l) => l.side === 'back'),
         surfaceMode,
         toneOverride,
+        p.printTechnique,
       );
       stageResources.leftSleeveCanvas.update(
         p.color,
         p.layers.filter((l) => l.side === 'left_sleeve'),
         surfaceMode,
         toneOverride,
+        p.printTechnique,
       );
       stageResources.rightSleeveCanvas.update(
         p.color,
         p.layers.filter((l) => l.side === 'right_sleeve'),
         surfaceMode,
         toneOverride,
+        p.printTechnique,
       );
     };
 
     const focusPresetImpl = (preset: GarmentCameraPreset) => {
       const p = propsRef.current;
-      if (p.arMirrorActive) {
-        activePhysicsRef.current.triggerShake(0.7, preset === 'back' ? 1 : -1);
-        return;
-      }
       const aspect =
         viewportSize.height > 0 ? viewportSize.width / viewportSize.height : 1.4;
       if (preset === 'collar') {
@@ -1622,9 +1378,9 @@ function GarmentStageScene({
       camAnimRef.current = {
         active: true,
         targetAzimuth: getAzimuthForSide(preset),
-        targetPolar: p.garment === 'cap' ? Math.PI * 0.44 : Math.PI * 0.47,
-        targetRadius: getCameraDistanceForGarment(p.garment, p.showHumanBody, aspect),
-        targetY: getOrbitTargetY(p.garment, p.showHumanBody),
+        targetPolar: Math.PI * 0.47,
+        targetRadius: getCameraDistanceForGarment(p.garment, aspect),
+        targetY: getOrbitTargetY(),
       };
       activePhysicsRef.current.triggerShake(0.85, preset === 'back' ? 1 : -1);
     };
@@ -1634,15 +1390,14 @@ function GarmentStageScene({
       focusPreset: focusPresetImpl,
       resetCamera: () => {
         const p = propsRef.current;
-        if (p.arMirrorActive) return;
         const aspect =
           viewportSize.height > 0 ? viewportSize.width / viewportSize.height : 1.4;
         camAnimRef.current = {
           active: true,
           targetAzimuth: getAzimuthForSide(p.activeSide) + 0.18,
-          targetPolar: p.garment === 'cap' ? Math.PI * 0.44 : Math.PI * 0.47,
-          targetRadius: getCameraDistanceForGarment(p.garment, p.showHumanBody, aspect),
-          targetY: getOrbitTargetY(p.garment, p.showHumanBody),
+          targetPolar: Math.PI * 0.47,
+          targetRadius: getCameraDistanceForGarment(p.garment, aspect),
+          targetY: getOrbitTargetY(),
         };
         activePhysicsRef.current.triggerShake(0.7, 1);
       },
@@ -1653,52 +1408,93 @@ function GarmentStageScene({
         refreshTextures();
         gl.render(scene, camera);
         try {
-          const p = propsRef.current;
-          const vid = arVideoElRef.current;
-          if (p.arMirrorActive && vid && vid.videoWidth > 0 && vid.videoHeight > 0) {
-            const w = gl.domElement.width;
-            const h = gl.domElement.height;
-            const comp = document.createElement('canvas');
-            comp.width = w;
-            comp.height = h;
-            const ctx = comp.getContext('2d');
-            if (ctx) {
-              const crop = computeCoverCrop(vid.videoWidth, vid.videoHeight, w, h);
-              const mirrored = (p.arFacingMode ?? 'user') === 'user';
-              // Layer 1: Live camera feed cropped identically to object-cover viewport
-              ctx.save();
-              if (mirrored) {
-                ctx.translate(w, 0);
-                ctx.scale(-1, 1);
-              }
-              ctx.drawImage(
-                vid,
-                crop.sx,
-                crop.sy,
-                crop.sw,
-                crop.sh,
-                0,
-                0,
-                w,
-                h,
-              );
-              ctx.restore();
-
-              // Layer 2: Skeleton-fitted 3D garment WebGL canvas
-              ctx.drawImage(gl.domElement, 0, 0, w, h);
-
-              // Layer 3: Foreground depth-gated arm/hand/head occlusion layer
-              const occCanvas = arOcclusionCanvasRef.current;
-              if (occCanvas && occCanvas.width > 0 && occCanvas.height > 0) {
-                ctx.drawImage(occCanvas, 0, 0, w, h);
-              }
-              return comp.toDataURL('image/png');
-            }
-          }
           return gl.domElement.toDataURL('image/png');
         } catch {
           return null;
         }
+      },
+      exportCustomizedGlb: async () => {
+        refreshTextures();
+        const built = builtRef.current;
+        if (!built?.group) return null;
+        try {
+          const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js');
+          const exporter = new GLTFExporter();
+          const result = await new Promise<ArrayBuffer | Record<string, unknown>>((resolve, reject) => {
+            exporter.parse(
+              built.group,
+              (out) => resolve(out as ArrayBuffer | Record<string, unknown>),
+              (err) => reject(err),
+              { binary: true },
+            );
+          });
+          if (result instanceof ArrayBuffer) {
+            return URL.createObjectURL(new Blob([result], { type: 'model/gltf-binary' }));
+          }
+          return URL.createObjectURL(
+            new Blob([JSON.stringify(result)], { type: 'model/gltf+json' }),
+          );
+        } catch {
+          return null;
+        }
+      },
+      exportCustomizedUsdz: async () => {
+        refreshTextures();
+        const built = builtRef.current;
+        if (!built?.group) return null;
+        try {
+          const { USDZExporter } = await import('three/examples/jsm/exporters/USDZExporter.js');
+          const exporter = new USDZExporter();
+          const arrayBuf = await exporter.parseAsync(built.group);
+          return URL.createObjectURL(
+            new Blob([arrayBuf], { type: 'model/vnd.usdz+zip' }),
+          );
+        } catch {
+          return null;
+        }
+      },
+      captureDualViews: () => {
+        refreshTextures();
+        const prevPos = camera.position.clone();
+        const prevQuat = camera.quaternion.clone();
+        const built = builtRef.current;
+        const prevGroupRot = built ? built.group.rotation.clone() : null;
+        const prevPivotRot = built?.torsoRigPivot ? built.torsoRigPivot.rotation.clone() : null;
+        const aspect =
+          viewportSize.height > 0 ? viewportSize.width / viewportSize.height : 1.4;
+        const dist = getCameraDistanceForGarment(propsRef.current.garment, aspect);
+        const targetY = getOrbitTargetY();
+        let front: string | null = null;
+        let back: string | null = null;
+        try {
+          // Freeze sway/breeze tilt so Front & Back captures are perfectly level & centered
+          if (built) {
+            built.group.rotation.set(0, 0, 0);
+            built.torsoRigPivot?.rotation.set(0, 0, 0);
+          }
+          camera.position.set(0, targetY + 0.14, dist);
+          camera.lookAt(0, targetY, 0);
+          gl.render(scene, camera);
+          front = gl.domElement.toDataURL('image/png');
+
+          camera.position.set(0, targetY + 0.14, -dist);
+          camera.lookAt(0, targetY, 0);
+          gl.render(scene, camera);
+          back = gl.domElement.toDataURL('image/png');
+        } catch {
+          // ignore readback errors
+        } finally {
+          if (built && prevGroupRot) {
+            built.group.rotation.copy(prevGroupRot);
+          }
+          if (built?.torsoRigPivot && prevPivotRot) {
+            built.torsoRigPivot.rotation.copy(prevPivotRot);
+          }
+          camera.position.copy(prevPos);
+          camera.quaternion.copy(prevQuat);
+          gl.render(scene, camera);
+        }
+        return { front, back };
       },
     };
 
@@ -1706,8 +1502,6 @@ function GarmentStageScene({
       sceneApiRef.current = null;
     };
   }, [
-    arOcclusionCanvasRef,
-    arVideoElRef,
     camera,
     gl,
     scene,
@@ -1717,7 +1511,7 @@ function GarmentStageScene({
     viewportSize.height,
   ]);
 
-  // Direct 3D Press-by-Hand Layer Selection + Surface Drag + Two-Finger Pinch/Twist + Shift+Wheel
+  // Direct 3D Surface Drag + Two-Finger Pinch/Twist + Shift+Wheel
   useEffect(() => {
     if (readOnlyPreview) {
       onHoverChange(false);
@@ -1986,22 +1780,10 @@ function GarmentStageScene({
         }
         onGestureStatus(null);
       } else if (wasTap) {
-        // Check if user tapped the flip-top lid of the lighter
-        const built = builtRef.current;
-        if (built?.lighterLidPivot && propsRef.current.garment === 'lighter') {
-          updateNDC(e.clientX, e.clientY);
-          _raycaster.setFromCamera(_vec2, camera);
-          const lidHits = _raycaster.intersectObject(built.lighterLidPivot, true);
-          if (lidHits.length > 0) {
-            propsRef.current.onToggleLighterOpen?.();
-            return;
-          }
-        }
         propsRef.current.onStageTap?.();
       }
     };
 
-    // Shift + Mouse Wheel scales selected graphic cleanly without zooming camera
     const onWheel = (e: WheelEvent) => {
       if (!e.shiftKey) return;
       const placed = getSelectedLayer();
@@ -2037,7 +1819,7 @@ function GarmentStageScene({
     };
   }, [camera, gl, invalidate, onGestureStatus, onHoverChange, readOnlyPreview, stageResources]);
 
-  // Per-frame camera transition + spring physics + lighter lid/flame + 2D selection overlay projection
+  // Per-frame camera damping + cloth physics + 2D selection frame projection
   useFrame((state, rawDelta) => {
     const dt = Math.min(0.05, Math.max(0.001, rawDelta));
     const controls = controlsRef.current;
@@ -2086,397 +1868,56 @@ function GarmentStageScene({
       }
     }
 
-    // Animate lighter hinged flip-top lid & flickering emissive flame
     const built = builtRef.current;
-    if (built?.lighterLidPivot) {
-      const targetAngle = propsRef.current.lighterOpen ? Math.PI * 0.62 : 0;
-      built.lighterLidPivot.rotation.z = THREE.MathUtils.damp(
-        built.lighterLidPivot.rotation.z,
-        targetAngle,
-        11,
-        dt,
-      );
-    }
-    if (built?.lighterFlameMesh) {
-      const showFlame = Boolean(
-        propsRef.current.lighterOpen && propsRef.current.lighterFlame,
-      );
-      built.lighterFlameMesh.visible = showFlame;
-      if (showFlame) {
-        const flicker = 1 + Math.sin(state.clock.elapsedTime * 19) * 0.08;
-        built.lighterFlameMesh.scale.set(
-          1 + Math.cos(state.clock.elapsedTime * 13) * 0.05,
-          flicker,
-          1,
-        );
-      }
-    }
-
-    const p = propsRef.current;
-    const isArActive = Boolean(p.arMirrorActive);
-    const currentPoseMode = p.poseMode ?? 'stand';
-    const currentGarment = p.garment;
-    const poseState = !isArActive
-      ? (builtBodyRef.current?.applyPose(
-          currentPoseMode,
-          state.clock.elapsedTime,
+    if (built) {
+      if (built.torsoRigPivot) {
+        built.torsoRigPivot.position.y = THREE.MathUtils.damp(
+          built.torsoRigPivot.position.y,
+          0,
+          8,
           dt,
-        ) ?? null)
-      : null;
-
-    if (built && !isArActive) {
-      if (poseState) {
-        if (built.torsoRigPivot) {
-          built.torsoRigPivot.position.y = poseState.torsoBobY;
-          if (currentGarment === 'cap' || currentGarment === 'beanie') {
-            built.torsoRigPivot.rotation.set(
-              poseState.torsoPitch + poseState.headPitch,
-              poseState.torsoYaw + poseState.headYaw,
-              poseState.torsoRoll,
-            );
-          } else if (
-            currentGarment === 'pant' ||
-            currentGarment === 'shorts' ||
-            currentGarment === 'jeans' ||
-            currentGarment === 'cargo_pants' ||
-            currentGarment === 'joggers' ||
-            currentGarment === 'sweatpants' ||
-            currentGarment === 'skirt'
-          ) {
-            built.torsoRigPivot.rotation.set(
-              poseState.torsoPitch * 0.4,
-              poseState.torsoYaw * 0.55,
-              poseState.torsoRoll * 0.5,
-            );
-          } else {
-            built.torsoRigPivot.rotation.set(
-              poseState.torsoPitch,
-              poseState.torsoYaw,
-              poseState.torsoRoll,
-            );
-          }
-        }
-        if (built.leftSleevePivot) {
-          built.leftSleevePivot.rotation.set(
-            poseState.leftArmRotX,
-            0,
-            poseState.leftArmRotZ,
-          );
-        }
-        if (built.rightSleevePivot) {
-          built.rightSleevePivot.rotation.set(
-            poseState.rightArmRotX,
-            0,
-            poseState.rightArmRotZ,
-          );
-        }
-        if (built.leftLegPivot) {
-          built.leftLegPivot.rotation.set(
-            poseState.leftLegRotX,
-            0,
-            poseState.leftLegRotZ,
-          );
-        }
-        if (built.rightLegPivot) {
-          built.rightLegPivot.rotation.set(
-            poseState.rightLegRotX,
-            0,
-            poseState.rightLegRotZ,
-          );
-        }
-      } else {
-        if (built.torsoRigPivot) {
-          built.torsoRigPivot.position.y = THREE.MathUtils.damp(
-            built.torsoRigPivot.position.y,
-            0,
-            8,
-            dt,
-          );
-          built.torsoRigPivot.rotation.set(
-            THREE.MathUtils.damp(built.torsoRigPivot.rotation.x, 0, 8, dt),
-            THREE.MathUtils.damp(built.torsoRigPivot.rotation.y, 0, 8, dt),
-            THREE.MathUtils.damp(built.torsoRigPivot.rotation.z, 0, 8, dt),
-          );
-        }
-        if (built.leftSleevePivot) {
-          built.leftSleevePivot.quaternion.slerp(_arIdentityQuat, 1 - Math.exp(-8 * dt));
-        }
-        if (built.rightSleevePivot) {
-          built.rightSleevePivot.quaternion.slerp(_arIdentityQuat, 1 - Math.exp(-8 * dt));
-        }
-        if (built.leftLegPivot) {
-          built.leftLegPivot.rotation.set(
-            THREE.MathUtils.damp(built.leftLegPivot.rotation.x, 0, 8, dt),
-            0,
-            THREE.MathUtils.damp(built.leftLegPivot.rotation.z, 0, 8, dt),
-          );
-        }
-        if (built.rightLegPivot) {
-          built.rightLegPivot.rotation.set(
-            THREE.MathUtils.damp(built.rightLegPivot.rotation.x, 0, 8, dt),
-            0,
-            THREE.MathUtils.damp(built.rightLegPivot.rotation.z, 0, 8, dt),
-          );
-        }
+        );
+        built.torsoRigPivot.rotation.set(
+          THREE.MathUtils.damp(built.torsoRigPivot.rotation.x, 0, 8, dt),
+          THREE.MathUtils.damp(built.torsoRigPivot.rotation.y, 0, 8, dt),
+          THREE.MathUtils.damp(built.torsoRigPivot.rotation.z, 0, 8, dt),
+        );
       }
-    }
-
-    if (arPivotRef.current) {
-      if (isArActive) {
-        // Hold camera locked straight-on to camera lens so pose world coords align 1:1
-        camera.position.set(0, 0, 3.6);
-        camera.lookAt(0, 0, 0);
-
-        const arPose = arPoseFrameRef.current;
-        const nowMs = performance.now();
-        const poseFresh = Boolean(
-          arPose && arPose.tracked && nowMs - arLastLockedMsRef.current < 450,
+      if (built.leftSleevePivot) {
+        built.leftSleevePivot.quaternion.slerp(_identityQuat, 1 - Math.exp(-8 * dt));
+      }
+      if (built.rightSleevePivot) {
+        built.rightSleevePivot.quaternion.slerp(_identityQuat, 1 - Math.exp(-8 * dt));
+      }
+      if (built.leftLegPivot) {
+        built.leftLegPivot.rotation.set(
+          THREE.MathUtils.damp(built.leftLegPivot.rotation.x, 0, 8, dt),
+          0,
+          THREE.MathUtils.damp(built.leftLegPivot.rotation.z, 0, 8, dt),
         );
-        arPivotRef.current.visible = poseFresh;
-
-        if (arPose && poseFresh && built) {
-          const metrics = getArGarmentFitMetrics(
-            p.garment,
-            p.size,
-            p.isRealGarmentPreview,
-          );
-          const userScaleMul = p.arScale ?? 1;
-          const userOffsetY = p.arOffsetY ?? 0;
-
-          let targetScaleX = 1;
-          let targetScaleY = 1;
-          let targetScaleZ = 1;
-          let targetAnchorWorld = arPose.shoulderMid;
-          let anchorLocalY = metrics.shoulderAnchorLocalY;
-
-          if (metrics.kind === 'bottom') {
-            anchorLocalY = metrics.hipAnchorLocalY;
-            targetAnchorWorld = arPose.hasHips
-              ? arPose.hipMid
-              : _arVecC
-                  .copy(arPose.shoulderMid)
-                  .addScaledVector(
-                    _arVecB.set(0, -arPose.shoulderSpanWorld * 1.28, 0),
-                    1,
-                  );
-            const rawHipScale =
-              (arPose.hasHips && arPose.hipSpanWorld > 0.1
-                ? arPose.hipSpanWorld
-                : arPose.shoulderSpanWorld * 0.78) /
-              Math.max(0.25, metrics.hipSpanLocal);
-            targetScaleX = THREE.MathUtils.clamp(rawHipScale * userScaleMul, 0.35, 2.2);
-            targetScaleY = targetScaleX;
-            targetScaleZ = targetScaleX;
-          } else if (metrics.kind === 'head') {
-            targetAnchorWorld = arPose.headAnchorWorld;
-            const rawHeadScale =
-              arPose.headWidthWorld / Math.max(0.25, 0.96 * metrics.sizeScale);
-            targetScaleX = THREE.MathUtils.clamp(rawHeadScale * userScaleMul, 0.3, 1.8);
-            targetScaleY = targetScaleX;
-            targetScaleZ = targetScaleX;
-          } else if (metrics.kind === 'scarf') {
-            targetAnchorWorld = _arVecC
-              .copy(arPose.shoulderMid)
-              .add(_arVecB.set(0, arPose.shoulderSpanWorld * 0.12, 0));
-            targetScaleX = THREE.MathUtils.clamp(
-              (arPose.shoulderSpanWorld / Math.max(0.3, metrics.shoulderSpanLocal)) *
-                userScaleMul,
-              0.35,
-              2.2,
-            );
-            targetScaleY = targetScaleX;
-            targetScaleZ = targetScaleX;
-          } else {
-            // Tops (T-shirt, Shirt, Hoodie, Jacket, Sweater, Fleece, Overcoat, Real Garment)
-            const rawWidthScale =
-              arPose.shoulderSpanWorld / Math.max(0.35, metrics.shoulderSpanLocal);
-            targetScaleX = THREE.MathUtils.clamp(rawWidthScale * userScaleMul, 0.32, 2.4);
-
-            if (arPose.torsoLengthWorld !== null && arPose.torsoLengthWorld > 0.25) {
-              const rawLenScale =
-                (arPose.torsoLengthWorld / Math.max(0.4, metrics.torsoLengthLocal)) *
-                userScaleMul;
-              targetScaleY = THREE.MathUtils.clamp(
-                rawLenScale,
-                targetScaleX * 0.74,
-                targetScaleX * 1.32,
-              );
-            } else {
-              targetScaleY = targetScaleX;
-            }
-            targetScaleZ = targetScaleX * 0.94;
-          }
-
-          const smoothScaleX = THREE.MathUtils.damp(
-            arPivotRef.current.scale.x,
-            targetScaleX,
-            13,
-            dt,
-          );
-          const smoothScaleY = THREE.MathUtils.damp(
-            arPivotRef.current.scale.y,
-            targetScaleY,
-            13,
-            dt,
-          );
-          const smoothScaleZ = THREE.MathUtils.damp(
-            arPivotRef.current.scale.z,
-            targetScaleZ,
-            13,
-            dt,
-          );
-          arPivotRef.current.scale.set(smoothScaleX, smoothScaleY, smoothScaleZ);
-
-          // Rotate torsoRigPivot cleanly around body axes + Front/Back flip
-          const flipYaw = p.activeSide === 'back' ? Math.PI : 0;
-          _arQuatFlip.setFromAxisAngle(_arAxisY, flipYaw);
-          _arEuler.set(
-            arPose.torsoPitch,
-            arPose.torsoYaw,
-            arPose.torsoRoll,
-            'XYZ',
-          );
-          _arQuatTilt.setFromEuler(_arEuler);
-          _arQuatTorsoTarget.multiplyQuaternions(_arQuatTilt, _arQuatFlip);
-
-          if (built.torsoRigPivot) {
-            built.torsoRigPivot.position.y = THREE.MathUtils.damp(
-              built.torsoRigPivot.position.y,
-              0,
-              12,
-              dt,
-            );
-            built.torsoRigPivot.quaternion.slerp(
-              _arQuatTorsoTarget,
-              1 - Math.exp(-14 * dt),
-            );
-          }
-
-          // Anchor rotated shoulder/hip/head seam midpoint directly onto tracked body landmark
-          const activeQuat = built.torsoRigPivot
-            ? built.torsoRigPivot.quaternion
-            : _arQuatTorsoTarget;
-          const seamLocalInRig = _arVecA
-            .set(0, (anchorLocalY - metrics.groupPosY) / Math.max(0.25, metrics.sizeScale), 0)
-            .applyQuaternion(activeQuat)
-            .multiplyScalar(metrics.sizeScale);
-          seamLocalInRig.y += metrics.groupPosY;
-
-          const desiredPivotX =
-            targetAnchorWorld.x - seamLocalInRig.x * smoothScaleX;
-          const desiredPivotY =
-            targetAnchorWorld.y + userOffsetY - seamLocalInRig.y * smoothScaleY;
-          const desiredPivotZ =
-            THREE.MathUtils.clamp(targetAnchorWorld.z * 0.45, -0.35, 0.35) -
-            seamLocalInRig.z * smoothScaleZ;
-
-          const prevX = arPivotRef.current.position.x;
-          const prevY = arPivotRef.current.position.y;
-          arPivotRef.current.position.set(
-            THREE.MathUtils.damp(arPivotRef.current.position.x, desiredPivotX, 15, dt),
-            THREE.MathUtils.damp(arPivotRef.current.position.y, desiredPivotY, 15, dt),
-            THREE.MathUtils.damp(arPivotRef.current.position.z, desiredPivotZ, 12, dt),
-          );
-
-          // Feed body movement velocity into GPU cloth folds shader
-          const moveVelX = (arPivotRef.current.position.x - prevX) / dt;
-          const moveVelY = (arPivotRef.current.position.y - prevY) / dt;
-          stageResources.clothUniforms.uClothSway.value = THREE.MathUtils.damp(
-            stageResources.clothUniforms.uClothSway.value,
-            THREE.MathUtils.clamp(-moveVelX * 0.048, -0.24, 0.24),
-            10,
-            dt,
-          );
-          stageResources.clothUniforms.uClothPitch.value = THREE.MathUtils.damp(
-            stageResources.clothUniforms.uClothPitch.value,
-            THREE.MathUtils.clamp(moveVelY * 0.032, -0.16, 0.16),
-            10,
-            dt,
-          );
-
-          // Articulate left & right sleeves to align with customer's real arms
-          if (built.torsoRigPivot && (built.leftSleevePivot || built.rightSleevePivot)) {
-            const invTorsoQuat = built.torsoRigPivot.quaternion.clone().invert();
-            const isBackFlipped = p.activeSide === 'back';
-            const armForLeftPivot = isBackFlipped
-              ? arPose.screenRightArm
-              : arPose.screenLeftArm;
-            const armForRightPivot = isBackFlipped
-              ? arPose.screenLeftArm
-              : arPose.screenRightArm;
-
-            if (built.leftSleevePivot) {
-              solveSleeveQuaternion({
-                arm: armForLeftPivot,
-                side: -1,
-                isShortSleeve: metrics.isShortSleeve,
-                invTorsoQuat,
-                arScaleVec: arPivotRef.current.scale,
-                outQuat: _arSleeveQuat,
-              });
-              built.leftSleevePivot.quaternion.slerp(
-                _arSleeveQuat,
-                1 - Math.exp(-13 * dt),
-              );
-            }
-
-            if (built.rightSleevePivot) {
-              solveSleeveQuaternion({
-                arm: armForRightPivot,
-                side: 1,
-                isShortSleeve: metrics.isShortSleeve,
-                invTorsoQuat,
-                arScaleVec: arPivotRef.current.scale,
-                outQuat: _arSleeveQuat,
-              });
-              built.rightSleevePivot.quaternion.slerp(
-                _arSleeveQuat,
-                1 - Math.exp(-13 * dt),
-              );
-            }
-          }
-        }
-      } else {
-        arPivotRef.current.visible = true;
-        arPivotRef.current.scale.set(
-          THREE.MathUtils.damp(arPivotRef.current.scale.x, 1, 10, dt),
-          THREE.MathUtils.damp(arPivotRef.current.scale.y, 1, 10, dt),
-          THREE.MathUtils.damp(arPivotRef.current.scale.z, 1, 10, dt),
-        );
-        arPivotRef.current.position.set(
-          THREE.MathUtils.damp(arPivotRef.current.position.x, 0, 10, dt),
-          THREE.MathUtils.damp(arPivotRef.current.position.y, 0, 10, dt),
-          THREE.MathUtils.damp(arPivotRef.current.position.z, 0, 10, dt),
+      }
+      if (built.rightLegPivot) {
+        built.rightLegPivot.rotation.set(
+          THREE.MathUtils.damp(built.rightLegPivot.rotation.x, 0, 8, dt),
+          0,
+          THREE.MathUtils.damp(built.rightLegPivot.rotation.z, 0, 8, dt),
         );
       }
     }
 
-    if (isArActive && clothPivotRef.current) {
-      // Keep wind/fold uniforms active during Live AR while pinning clothPivot origin cleanly
-      clothPivotRef.current.position.set(0, 0, 0);
-      clothPivotRef.current.rotation.set(0, 0, 0);
-      stageResources.clothUniforms.uTime.value = state.clock.elapsedTime;
-      stageResources.clothUniforms.uWindPhase.value += dt * 1.8;
-    } else {
-      activePhysicsRef.current.step({
-        dt,
-        elapsedTime: state.clock.elapsedTime,
-        azimuth: controls ? controls.getAzimuthalAngle() : undefined,
-        polar: controls ? controls.getPolarAngle() : undefined,
-        poseMode: poseState ? currentPoseMode : 'stand',
-        clothUniforms: stageResources.clothUniforms,
-        targetGroup: clothPivotRef.current,
-      });
-    }
+    activePhysicsRef.current.step({
+      dt,
+      elapsedTime: state.clock.elapsedTime,
+      azimuth: controls ? controls.getAzimuthalAngle() : undefined,
+      polar: controls ? controls.getPolarAngle() : undefined,
+      poseMode: 'stand',
+      clothUniforms: stageResources.clothUniforms,
+      targetGroup: clothPivotRef.current,
+    });
 
-    // Keep cloth shader fold & shoulder-pin uniforms synchronized with AR pivot offset/scale
-    if (arPivotRef.current) {
-      stageResources.clothUniforms.uGarmentOffset.value.copy(arPivotRef.current.position);
-      stageResources.clothUniforms.uGarmentScale.value.copy(arPivotRef.current.scale);
-    }
     clothPivotRef.current?.updateMatrixWorld();
 
-    // Project 3D artwork corners & floating action bar directly into DOM (zero React re-renders!)
+    // Project 3D artwork corners & floating action bar directly into DOM
     const domRefs = handleDomRefs.current;
     const anchors = anchorsRef.current;
     const containerEl = domRefs.container;
@@ -2586,65 +2027,67 @@ function GarmentStageScene({
     }
   });
 
-  const shadowY = isRealGarmentPreview
-    ? -1.12
-    : getShadowPlaneY(garment, effectiveShowBody);
+  const shadowY = getShadowPlaneY(garment);
   const bgColor =
     resolvedMood === 'gallery_daylight'
-      ? '#E9E6DD'
+      ? '#ECEAF5'
       : resolvedMood === 'warm_editorial'
-        ? '#14100D'
-        : '#0C0E14';
+        ? '#0E0926'
+        : '#060A1E';
   const cycloramaColor =
     resolvedMood === 'gallery_daylight'
-      ? '#ECEAE2'
+      ? '#E6E4F0'
       : resolvedMood === 'warm_editorial'
-        ? '#1A1512'
-        : '#11141D';
+        ? '#160E38'
+        : '#0B1133';
   const plinthFill =
     resolvedMood === 'gallery_daylight'
-      ? '#DDDAD0'
+      ? '#D7D4E6'
       : resolvedMood === 'warm_editorial'
-        ? '#201915'
-        : '#161A25';
+        ? '#1E144D'
+        : '#101845';
   const plinthRing =
-    resolvedMood === 'gallery_daylight' ? '#BBAE92' : '#D4AF37';
+    resolvedMood === 'gallery_daylight'
+      ? '#2563EB'
+      : resolvedMood === 'warm_editorial'
+        ? '#A855F7'
+        : '#3B82F6';
+  const plinthOuterRing =
+    resolvedMood === 'gallery_daylight'
+      ? '#60A5FA'
+      : resolvedMood === 'warm_editorial'
+        ? '#C084FC'
+        : '#2563EB';
 
   useEffect(() => {
-    if (arMirrorActive) {
-      scene.background = null;
-      scene.fog = null;
-      gl.setClearColor(0x000000, 0);
-    } else {
-      gl.setClearColor(new THREE.Color(bgColor), 1);
-    }
+    gl.setClearColor(new THREE.Color(bgColor), 1);
     invalidate();
-  }, [arMirrorActive, bgColor, gl, invalidate, scene]);
+  }, [bgColor, gl, invalidate]);
 
   return (
     <>
-      {!arMirrorActive && <color attach="background" args={[bgColor]} />}
-      {!arMirrorActive && <fogExp2 attach="fog" args={[bgColor, 0.032]} />}
+      <color attach="background" args={[bgColor]} />
+      <fogExp2 attach="fog" args={[bgColor, 0.032]} />
 
-      {/* Studio Lookbook Key + Soft Diffusion Fill + Hair Boom + Asymmetric Kickers */}
+      {/* Navy Neon Studio Key + Cool Fill + Purple Neon Rim Kickers */}
       <hemisphereLight
         args={[
           resolvedMood === 'gallery_daylight'
-            ? 0xfdfcf9
+            ? 0xf8f7ff
             : resolvedMood === 'warm_editorial'
-              ? 0xffedd5
+              ? 0xe9d5ff
               : 0xdbe5ff,
           resolvedMood === 'gallery_daylight'
-            ? 0xcfcac0
+            ? 0xc8c3dd
             : resolvedMood === 'warm_editorial'
-              ? 0x1e1510
-              : 0x151822,
-          resolvedMood === 'gallery_daylight' ? 0.84 : 0.62,
+              ? 0x160d33
+              : 0x090f2b,
+          resolvedMood === 'gallery_daylight' ? 0.68 : 0.48,
         ]}
       />
       <directionalLight
-        color={resolvedMood === 'warm_editorial' ? 0xffe2be : 0xfff7ed}
-        intensity={resolvedMood === 'gallery_daylight' ? 2.15 : 2.55}
+        color={resolvedMood === 'warm_editorial' ? 0xf5ebff : 0xffffff}
+        intensity={resolvedMood === 'gallery_daylight' ? 1.85 : 2.05}
         position={[3.1, 4.1, 3.6]}
         castShadow={!isSoftwareGl}
         shadow-mapSize-width={2048}
@@ -2659,72 +2102,67 @@ function GarmentStageScene({
         shadow-normalBias={0.018}
       />
       <directionalLight
-        color={resolvedMood === 'warm_editorial' ? 0xd8d0e8 : 0xdde9ff}
-        intensity={resolvedMood === 'gallery_daylight' ? 0.85 : 1.02}
+        color={resolvedMood === 'warm_editorial' ? 0xd8b4fe : 0xdde5ff}
+        intensity={resolvedMood === 'gallery_daylight' ? 0.78 : 0.72}
         position={[-3.4, 1.8, 2.4]}
       />
       <directionalLight
-        color={resolvedMood === 'warm_editorial' ? 0xfbbf24 : 0xfef3c7}
-        intensity={resolvedMood === 'gallery_daylight' ? 1.2 : 1.9}
+        color={resolvedMood === 'gallery_daylight' ? 0xf8fafc : 0xe2e8f0}
+        intensity={resolvedMood === 'gallery_daylight' ? 1.15 : 1.75}
         position={[-2.7, 2.6, -3.5]}
       />
       <directionalLight
-        color={resolvedMood === 'warm_editorial' ? 0xf59e0b : 0xc7d2fe}
-        intensity={resolvedMood === 'gallery_daylight' ? 1.05 : 1.7}
+        color={resolvedMood === 'warm_editorial' ? 0xf5d0fe : 0xdbeafe}
+        intensity={resolvedMood === 'gallery_daylight' ? 1.0 : 1.45}
         position={[2.7, 2.2, -3.6]}
       />
 
-      {/* Asymmetric Photoreal Softbox Studio HDRI Rig */}
+      {/* Photoreal Softbox Studio HDRI Rig */}
       <Environment resolution={isSoftwareGl ? 64 : 256} frames={1}>
-        {/* Primary Key Octabox (camera-right/top-front) */}
         <Lightformer
           form="ring"
-          intensity={3.1}
-          color={resolvedMood === 'warm_editorial' ? '#fff0da' : '#ffffff'}
+          intensity={2.15}
+          color={resolvedMood === 'warm_editorial' ? '#f5ebff' : '#ffffff'}
           position={[3.4, 2.4, 2.8]}
           rotation={[0, -Math.PI * 0.28, 0]}
           scale={[3.2, 3.2, 1]}
         />
-        {/* Large Cool Diffusion Silk Fill (camera-left) */}
         <Lightformer
           form="rect"
-          intensity={1.65}
-          color={resolvedMood === 'warm_editorial' ? '#e7e0f5' : '#e6efff'}
+          intensity={1.15}
+          color={resolvedMood === 'warm_editorial' ? '#e9d5ff' : '#e6efff'}
           position={[-3.8, 1.4, 2.2]}
           rotation={[0, Math.PI * 0.36, 0]}
           scale={[3.8, 4.4, 1]}
         />
-        {/* Overhead Hair & Collar Boom Strip */}
         <Lightformer
           form="rect"
-          intensity={2.05}
-          color="#fffaf0"
+          intensity={1.45}
+          color="#f8f7ff"
           position={[0, 4.6, 0.2]}
           rotation={[Math.PI / 2, 0, 0]}
           scale={[5.6, 2.2, 1]}
         />
-        {/* Back Rim Kicker Strips */}
         <Lightformer
           form="rect"
-          intensity={2.5}
-          color={resolvedMood === 'warm_editorial' ? '#fde68a' : '#eef4ff'}
+          intensity={1.9}
+          color={resolvedMood === 'gallery_daylight' ? '#f3e8ff' : '#c084fc'}
           position={[2.9, 1.5, -3.1]}
           rotation={[0, -Math.PI * 0.74, 0]}
           scale={[1.8, 3.8, 1]}
         />
         <Lightformer
           form="rect"
-          intensity={2.1}
-          color={resolvedMood === 'warm_editorial' ? '#fed7aa' : '#f3efff'}
+          intensity={1.4}
+          color={resolvedMood === 'warm_editorial' ? '#e9d5ff' : '#dbe5ff'}
           position={[-2.9, 1.5, -3.1]}
           rotation={[0, Math.PI * 0.74, 0]}
           scale={[1.8, 3.8, 1]}
         />
-        {/* Subtle Floor Bounce Card */}
         <Lightformer
           form="rect"
-          intensity={resolvedMood === 'gallery_daylight' ? 0.75 : 0.42}
-          color="#f3f1ea"
+          intensity={resolvedMood === 'gallery_daylight' ? 0.65 : 0.3}
+          color="#ede9fe"
           position={[0, -2.8, 1.2]}
           rotation={[-Math.PI / 2, 0, 0]}
           scale={[6.0, 4.0, 1]}
@@ -2736,7 +2174,6 @@ function GarmentStageScene({
         geometry={stageResources.cycloramaGeo}
         position={[0, shadowY - 0.048, 0]}
         receiveShadow
-        visible={!arMirrorActive}
       >
         <meshStandardMaterial
           color={cycloramaColor}
@@ -2745,40 +2182,56 @@ function GarmentStageScene({
         />
       </mesh>
 
-      <group ref={arPivotRef}>
-        <group ref={clothPivotRef}>
-          {builtGarment && <primitive object={builtGarment.group} />}
-        </group>
+      <group ref={clothPivotRef}>
+        {customGltfRoot ? (
+          <primitive object={customGltfRoot} />
+        ) : (
+          builtGarment && <primitive object={builtGarment.group} />
+        )}
       </group>
 
-      {/* Crisp Editorial Studio Plinth + Fast Zero-Cost Contact Shadow */}
-      <group position={[0, shadowY - 0.024, 0]} visible={!arMirrorActive}>
+      {/* Navy Editorial Studio Plinth + Electric Blue Glow Ring + Contact Shadow */}
+      <group position={[0, shadowY - 0.024, 0]}>
         <mesh receiveShadow>
-          <cylinderGeometry args={[1.3, 1.36, 0.044, 56]} />
+          <cylinderGeometry args={[1.32, 1.38, 0.052, 64]} />
           <meshPhysicalMaterial
             color={plinthFill}
-            roughness={0.82}
-            metalness={0.04}
-            clearcoat={0.08}
-            clearcoatRoughness={0.6}
+            roughness={0.55}
+            metalness={0.28}
+            clearcoat={0.22}
+            clearcoatRoughness={0.35}
           />
         </mesh>
-        <mesh position={[0, 0.023, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <ringGeometry args={[1.22, 1.245, 64]} />
+        <mesh position={[0, 0.027, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[1.22, 1.258, 72]} />
           <meshStandardMaterial
             color={plinthRing}
-            roughness={0.28}
-            metalness={0.78}
+            emissive={plinthRing}
+            emissiveIntensity={resolvedMood === 'gallery_daylight' ? 0.25 : 1.15}
+            roughness={0.2}
+            metalness={0.75}
             transparent
-            opacity={0.76}
+            opacity={0.95}
           />
         </mesh>
-        <mesh position={[0, 0.0235, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <mesh position={[0, -0.024, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[1.35, 1.41, 72]} />
+          <meshStandardMaterial
+            color={plinthOuterRing}
+            emissive={plinthOuterRing}
+            emissiveIntensity={resolvedMood === 'gallery_daylight' ? 0.16 : 0.85}
+            roughness={0.28}
+            metalness={0.5}
+            transparent
+            opacity={resolvedMood === 'gallery_daylight' ? 0.3 : 0.72}
+          />
+        </mesh>
+        <mesh position={[0, 0.028, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[2.1, 2.1]} />
           <meshBasicMaterial
             map={stageResources.groundShadowTex}
             transparent
-            opacity={resolvedMood === 'gallery_daylight' ? 0.56 : 0.78}
+            opacity={resolvedMood === 'gallery_daylight' ? 0.56 : 0.8}
             depthWrite={false}
           />
         </mesh>
@@ -2810,7 +2263,9 @@ function GarmentStageScene({
 
 export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewport3DProps>(
   function GarmentViewport3D(props, ref) {
+    const webglAvailable = useMemo(() => isWebGLAvailable(), []);
     const isSoftwareGl = useMemo(() => detectSoftwareWebGL(), []);
+    const [glError, setGlError] = useState(false);
     const sceneApiRef = useRef<SceneApi | null>(null);
     const controlsLockRef = useRef<(locked: boolean) => void>(() => {});
     const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -2853,6 +2308,7 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
     const [hoveringDesign, setHoveringDesign] = useState(false);
     const [gestureStatus, setGestureStatus] = useState<string | null>(null);
     const [contextLost, setContextLost] = useState(false);
+    const [modelStatus, setModelStatus] = useState<'idle' | 'loading' | 'loaded' | 'error'>('idle');
 
     const selectedLayer = useMemo(
       () =>
@@ -2993,158 +2449,15 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
         resetCamera: () => sceneApiRef.current?.resetCamera(),
         triggerShake: (strength) => sceneApiRef.current?.triggerShake(strength),
         captureSnapshot: () => sceneApiRef.current?.captureSnapshot() ?? null,
+        captureDualViews: () =>
+          sceneApiRef.current?.captureDualViews() ?? { front: null, back: null },
+        exportCustomizedGlb: () =>
+          sceneApiRef.current?.exportCustomizedGlb() ?? Promise.resolve(null),
+        exportCustomizedUsdz: () =>
+          sceneApiRef.current?.exportCustomizedUsdz() ?? Promise.resolve(null),
       }),
       [],
     );
-
-    const arVideoElRef = useRef<HTMLVideoElement | null>(null);
-    const arOcclusionCanvasRef = useRef<HTMLCanvasElement | null>(null);
-    const arPoseFrameRef = useRef<ArPoseFrame | null>(null);
-    const arLastLockedMsRef = useRef<number>(0);
-    const arTrackerRef = useRef<ArPoseTrackerService | null>(null);
-    const arOcclusionRef = useRef<ArOcclusionRenderer | null>(null);
-    const [arTrackerStatus, setArTrackerStatus] = useState<
-      'loading' | 'searching' | 'locked' | 'error'
-    >('loading');
-    const [arErrorMsg, setArErrorMsg] = useState<string | undefined>(undefined);
-
-    const arFacingMode = props.arFacingMode ?? 'user';
-    const isMirroredCamera = arFacingMode === 'user';
-    const onArTrackingStateRef = useRef(props.onArTrackingStateChange);
-    onArTrackingStateRef.current = props.onArTrackingStateChange;
-
-    useEffect(() => {
-      const vid = arVideoElRef.current;
-      if (!vid) return;
-      if (props.arMirrorActive && props.arCameraStream) {
-        if (vid.srcObject !== props.arCameraStream) {
-          vid.srcObject = props.arCameraStream;
-        }
-        void vid.play().catch(() => {});
-      } else {
-        vid.srcObject = null;
-      }
-    }, [props.arMirrorActive, props.arCameraStream]);
-
-    // Continuous MediaPipe PoseLandmarker + Segmentation Arm-in-Front Occlusion Loop
-    useEffect(() => {
-      if (!props.arMirrorActive) {
-        arPoseFrameRef.current = null;
-        arLastLockedMsRef.current = 0;
-        arOcclusionRef.current?.clear(arOcclusionCanvasRef.current);
-        return;
-      }
-
-      let cancelled = false;
-      let rafId = 0;
-      const tracker = new ArPoseTrackerService();
-      const occlusion = new ArOcclusionRenderer();
-      arTrackerRef.current = tracker;
-      arOcclusionRef.current = occlusion;
-      setArTrackerStatus('loading');
-      setArErrorMsg(undefined);
-      onArTrackingStateRef.current?.({
-        status: 'loading',
-        armsOccluding: false,
-        hasHips: false,
-      });
-
-      let lastReportedStatus: 'loading' | 'searching' | 'locked' | 'error' = 'loading';
-      let lastArmsOcc = false;
-      let lastHasHips = false;
-
-      const reportTracking = (
-        status: 'loading' | 'searching' | 'locked' | 'error',
-        armsOccluding: boolean,
-        hasHips: boolean,
-        errorMessage?: string,
-      ) => {
-        if (
-          status !== lastReportedStatus ||
-          armsOccluding !== lastArmsOcc ||
-          hasHips !== lastHasHips
-        ) {
-          lastReportedStatus = status;
-          lastArmsOcc = armsOccluding;
-          lastHasHips = hasHips;
-          setArTrackerStatus(status);
-          setArErrorMsg(errorMessage);
-          onArTrackingStateRef.current?.({
-            status,
-            armsOccluding,
-            hasHips,
-            errorMessage,
-          });
-        }
-      };
-
-      const startLoop = async () => {
-        const ok = await tracker.init((st, msg) => {
-          if (cancelled) return;
-          if (st === 'error') {
-            reportTracking('error', false, false, msg);
-          } else if (st === 'ready') {
-            reportTracking('searching', false, false);
-          }
-        });
-        if (!ok || cancelled) return;
-
-        const tick = () => {
-          if (cancelled) return;
-          const vid = arVideoElRef.current;
-          const wrapper = wrapperRef.current;
-          if (vid && wrapper) {
-            const rect = wrapper.getBoundingClientRect();
-            const includeHeadOcclusion =
-              props.garment !== 'cap' && props.garment !== 'beanie';
-
-            tracker.processVideoFrame({
-              video: vid,
-              viewWidth: rect.width,
-              viewHeight: rect.height,
-              mirrored: (props.arFacingMode ?? 'user') === 'user',
-              onFrame: (pose, mask) => {
-                if (cancelled) return;
-                if (pose && pose.tracked) {
-                  arPoseFrameRef.current = pose;
-                  arLastLockedMsRef.current = performance.now();
-                  const { armsOccluding } = occlusion.render({
-                    overlayCanvas: arOcclusionCanvasRef.current,
-                    video: vid,
-                    pose,
-                    mask,
-                    viewWidth: rect.width,
-                    viewHeight: rect.height,
-                    includeHeadOcclusion,
-                  });
-                  reportTracking('locked', armsOccluding, pose.hasHips);
-                } else {
-                  const elapsed = performance.now() - arLastLockedMsRef.current;
-                  if (elapsed > 450) {
-                    arPoseFrameRef.current = null;
-                    occlusion.clear(arOcclusionCanvasRef.current);
-                    reportTracking('searching', false, false);
-                  }
-                }
-              },
-            });
-          }
-          rafId = window.requestAnimationFrame(tick);
-        };
-        rafId = window.requestAnimationFrame(tick);
-      };
-
-      void startLoop();
-
-      return () => {
-        cancelled = true;
-        if (rafId) window.cancelAnimationFrame(rafId);
-        occlusion.clear(arOcclusionCanvasRef.current);
-        tracker.dispose();
-        arTrackerRef.current = null;
-        arOcclusionRef.current = null;
-      };
-    }, [props.arMirrorActive, props.arFacingMode, props.garment]);
 
     useEffect(() => {
       const el = canvasElRef.current;
@@ -3164,6 +2477,42 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
       };
     }, []);
 
+    if (!webglAvailable || glError) {
+      return (
+        <div
+          ref={wrapperRef}
+          className="relative flex h-full w-full flex-col items-center justify-center gap-4 overflow-hidden bg-[#F4F5F7] p-4 sm:p-6 dark:bg-[#080E27]"
+        >
+          <div className="grid w-full max-w-2xl grid-cols-2 gap-3 sm:gap-5">
+            {(['front', 'back'] as const).map((side) => (
+              <div
+                key={side}
+                className="flex flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-sm dark:border-[#232E66] dark:bg-[#0B1130]"
+              >
+                <div className="aspect-[4/4.4] w-full overflow-hidden bg-[#F4F5F7]">
+                  <ClothProductThumbnail
+                    garment={props.garment}
+                    color={props.color}
+                    toneHex={props.fabricToneHex}
+                    side={side}
+                    preferStudioWhite
+                    alt={`${props.color} ${props.garment} ${side} studio photo`}
+                    className="h-full w-full object-contain p-2"
+                  />
+                </div>
+                <span className="border-t border-[#E2E8F0] py-2 text-center text-[11px] font-semibold uppercase tracking-[0.08em] text-[#475569] dark:border-[#232E66] dark:text-[#A7B0D6]">
+                  {side} Photo
+                </span>
+              </div>
+            ))}
+          </div>
+          <p className="max-w-md text-center text-xs font-medium text-[#475569] dark:text-[#A7B0D6]">
+            Showing studio front &amp; back photography because interactive 3D graphics are unavailable on this device.
+          </p>
+        </div>
+      );
+    }
+
     return (
       <div
         ref={wrapperRef}
@@ -3173,72 +2522,40 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
             : 'cursor-move'
         }`}
       >
-        {props.arMirrorActive && (
-          <video
-            ref={arVideoElRef}
-            autoPlay
-            playsInline
-            muted
-            className={`absolute inset-0 w-full h-full object-cover pointer-events-none ${
-              isMirroredCamera ? 'scale-x-[-1]' : ''
-            }`}
-          />
-        )}
+        <ViewportErrorBoundary onError={() => setGlError(true)}>
+          <Canvas
+            className="relative z-[1]"
+            shadows={!isSoftwareGl}
+            dpr={isSoftwareGl ? 1 : [1, typeof window !== 'undefined' && window.innerWidth < 768 ? 1.5 : 2]}
+            camera={{ fov: 36, position: [0, 0.24, 3.6], near: 0.1, far: 40 }}
+            gl={{
+              alpha: true,
+              antialias: !isSoftwareGl,
+              preserveDrawingBuffer: true,
+              powerPreference: 'high-performance',
+              toneMapping: THREE.ACESFilmicToneMapping,
+              toneMappingExposure: 1.14,
+            }}
+            onCreated={({ gl }) => {
+              gl.outputColorSpace = THREE.SRGBColorSpace;
+              canvasElRef.current = gl.domElement;
+            }}
+          >
+            <GarmentStageScene
+              {...props}
+              isSoftwareGl={isSoftwareGl}
+              sceneApiRef={sceneApiRef}
+              handleDomRefs={handleDomRefs}
+              projectedFrameRef={projectedFrameRef}
+              controlsLockRef={controlsLockRef}
+              onHoverChange={setHoveringDesign}
+              onGestureStatus={setGestureStatus}
+              onModelStatus={setModelStatus}
+            />
+          </Canvas>
+        </ViewportErrorBoundary>
 
-        <Canvas
-          className="relative z-[1]"
-          shadows={!isSoftwareGl}
-          dpr={isSoftwareGl ? 1 : [1, 2]}
-          camera={{ fov: 36, position: [0, 0.24, 3.6], near: 0.1, far: 40 }}
-          gl={{
-            alpha: true,
-            antialias: !isSoftwareGl,
-            preserveDrawingBuffer: true,
-            powerPreference: 'high-performance',
-            toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: 1.06,
-          }}
-          onCreated={({ gl }) => {
-            gl.outputColorSpace = THREE.SRGBColorSpace;
-            canvasElRef.current = gl.domElement;
-          }}
-        >
-          <GarmentStageScene
-            {...props}
-            isSoftwareGl={isSoftwareGl}
-            sceneApiRef={sceneApiRef}
-            handleDomRefs={handleDomRefs}
-            projectedFrameRef={projectedFrameRef}
-            controlsLockRef={controlsLockRef}
-            arVideoElRef={arVideoElRef}
-            arOcclusionCanvasRef={arOcclusionCanvasRef}
-            arPoseFrameRef={arPoseFrameRef}
-            arLastLockedMsRef={arLastLockedMsRef}
-            onHoverChange={setHoveringDesign}
-            onGestureStatus={setGestureStatus}
-          />
-        </Canvas>
-
-        {props.arMirrorActive && (
-          <canvas
-            ref={arOcclusionCanvasRef}
-            className="absolute inset-0 z-[2] w-full h-full pointer-events-none"
-          />
-        )}
-
-        {props.arMirrorActive && arTrackerStatus !== 'locked' && (
-          <div className="pointer-events-none absolute inset-x-0 top-14 z-[3] flex justify-center px-4">
-            <div className="px-3.5 py-2 rounded-xl bg-[#0D0F15]/85 border border-[#2C3142] text-xs text-[#F5F5F0] shadow-xl text-center">
-              {arTrackerStatus === 'loading'
-                ? 'Initializing real-time body pose & segmentation tracking…'
-                : arTrackerStatus === 'error'
-                  ? arErrorMsg || 'Live pose tracking unavailable on this browser.'
-                  : 'Step back so both shoulders and chest appear in frame to fit garment.'}
-            </div>
-          </div>
-        )}
-
-        {/* Direct On-Garment Projected Resize/Rotate Box + Press-by-Hand Floating Layer Toolbar */}
+        {/* Direct On-Cloth Projected Resize/Rotate Box + Floating Layer Toolbar */}
         <div
           ref={(el) => {
             handleDomRefs.current.container = el;
@@ -3252,7 +2569,7 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
                 handleDomRefs.current.svgPolygon = el;
               }}
               fill="none"
-              stroke="rgba(37, 99, 235, 0.72)"
+              stroke="rgba(168, 85, 247, 0.85)"
               strokeWidth="1.5"
               strokeDasharray="4 4"
             />
@@ -3260,7 +2577,7 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
               ref={(el) => {
                 handleDomRefs.current.svgRotLine = el;
               }}
-              stroke="rgba(245, 158, 11, 0.85)"
+              stroke="rgba(192, 132, 252, 0.9)"
               strokeWidth="1.5"
             />
           </svg>
@@ -3279,7 +2596,7 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
               onPointerCancel={endCornerDrag}
               className="absolute top-0 left-0 w-9 h-9 flex items-center justify-center cursor-nwse-resize touch-none group"
             >
-              <span className="w-3 h-3 rounded-full bg-white border-2 border-[#2563EB] shadow-md group-hover:scale-125 group-active:scale-125 transition-transform" />
+              <span className="w-3 h-3 rounded-full bg-white border-2 border-[#A855F7] shadow-md group-hover:scale-125 group-active:scale-125 transition-transform" />
             </button>
           ))}
 
@@ -3295,17 +2612,17 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
             onPointerCancel={endCornerDrag}
             className="absolute top-0 left-0 w-9 h-9 flex items-center justify-center cursor-grab active:cursor-grabbing touch-none group"
           >
-            <span className="w-3.5 h-3.5 rounded-full bg-[#F59E0B] border-2 border-white shadow-md group-hover:scale-125 group-active:scale-125 transition-transform" />
+            <span className="w-3.5 h-3.5 rounded-full bg-[#C084FC] border-2 border-[#060A1F] shadow-md group-hover:scale-125 group-active:scale-125 transition-transform" />
           </button>
 
-          {/* Inline Press-by-Hand Layer Action Bar (resize, rotate, remove BG, delete directly on stage) */}
+          {/* Inline Layer Action Bar */}
           {selectedLayer && (
             <div
               ref={(el) => {
                 handleDomRefs.current.actionBar = el;
               }}
               onPointerDown={(e) => e.stopPropagation()}
-              className="absolute top-0 left-0 flex items-center gap-1 p-1 rounded-xl bg-[#0D0F15] border border-[#2C3142] shadow-2xl pointer-events-auto"
+              className="absolute top-0 left-0 flex items-center gap-1 p-1 rounded-xl bg-[#060A1F] border border-[#232E66] shadow-2xl pointer-events-auto"
             >
               <button
                 type="button"
@@ -3315,7 +2632,7 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
                     scale: Number(Math.max(0.25, selectedLayer.scale - 0.1).toFixed(2)),
                   })
                 }
-                className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-[#C9CDD8] hover:text-white hover:bg-[#1C202B] cursor-pointer"
+                className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-[#A7B0D6] hover:text-[#F3F1FF] hover:bg-[#121A44] cursor-pointer"
               >
                 <Minus className="w-3.5 h-3.5" />
               </button>
@@ -3327,7 +2644,7 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
                     scale: Number(Math.min(1.65, selectedLayer.scale + 0.1).toFixed(2)),
                   })
                 }
-                className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-[#C9CDD8] hover:text-white hover:bg-[#1C202B] cursor-pointer"
+                className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-[#A7B0D6] hover:text-[#F3F1FF] hover:bg-[#121A44] cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
@@ -3339,28 +2656,31 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
                     rotation: wrapDegrees(selectedLayer.rotation + 15),
                   })
                 }
-                className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-[#C9CDD8] hover:text-white hover:bg-[#1C202B] cursor-pointer"
+                className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-[#A7B0D6] hover:text-[#F3F1FF] hover:bg-[#121A44] cursor-pointer"
               >
                 <RotateCw className="w-3.5 h-3.5" />
               </button>
-              <button
-                type="button"
-                aria-label="Toggle cutout background removal"
-                title={selectedLayer.removeBg !== false ? 'BG Stripped' : 'Remove BG'}
-                onClick={() =>
-                  props.onDesignTransform?.(selectedLayer.id, {
-                    removeBg: selectedLayer.removeBg === false,
-                  })
-                }
-                className={`px-2 min-h-[32px] text-[11px] font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer ${
-                  selectedLayer.removeBg !== false
-                    ? 'bg-emerald-700 text-white'
-                    : 'text-[#D4AF37] hover:bg-[#1C202B]'
-                }`}
-              >
-                <Eraser className="w-3.5 h-3.5" />
-                <span>BG</span>
-              </button>
+              {!isJerseyOnlyGarment(props.garment) &&
+                !(selectedLayer.kind && isKitTextKind(selectedLayer.kind)) && (
+                  <button
+                    type="button"
+                    aria-label="Toggle cutout background removal"
+                    title={selectedLayer.removeBg !== false ? 'BG Stripped' : 'Remove BG'}
+                    onClick={() =>
+                      props.onDesignTransform?.(selectedLayer.id, {
+                        removeBg: selectedLayer.removeBg === false,
+                      })
+                    }
+                    className={`px-2 min-h-[32px] text-[11px] font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer ${
+                      selectedLayer.removeBg !== false
+                        ? 'bg-[#9333EA] text-white'
+                        : 'text-[#C084FC] hover:bg-[#121A44]'
+                    }`}
+                  >
+                    <Eraser className="w-3.5 h-3.5" />
+                    <span>BG</span>
+                  </button>
+                )}
               {props.onDeleteLayer && (
                 <button
                   type="button"
@@ -3377,16 +2697,28 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
         </div>
 
         {gestureStatus && (
-          <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-20 px-3 py-1 bg-[#12141B] text-[#F6F5F0] border border-[#2A2E3B] rounded-lg shadow-lg text-xs font-mono-tabular">
+          <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-20 px-3 py-1 bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] rounded-lg shadow-lg text-xs font-mono-tabular">
             {gestureStatus}
           </div>
         )}
 
+        {modelStatus === 'loading' && (
+          <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 rounded-lg bg-[#080F2B]/90 border border-[#2563EB]/60 text-[11px] font-semibold text-[#93C5FD] shadow-lg">
+            Loading custom 3D model…
+          </div>
+        )}
+
+        {modelStatus === 'error' && (
+          <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 rounded-lg bg-[#080F2B]/90 border border-amber-500/60 text-[11px] font-semibold text-amber-200 shadow-lg">
+            Custom GLB unavailable — showing built-in 3D garment
+          </div>
+        )}
+
         {contextLost && (
-          <div className="absolute inset-0 flex items-center justify-center bg-[#EAE8E1] text-[#141518] p-6">
+          <div className="absolute inset-0 flex items-center justify-center bg-[#060A1F] text-[#F3F1FF] p-6">
             <div className="max-w-sm text-center space-y-2">
               <p className="font-display text-lg font-semibold">3D Graphics Context Paused</p>
-              <p className="text-sm text-[#52525B]">
+              <p className="text-sm text-[#A7B0D6]">
                 Restoring the garment studio viewport. Please reload if the display stays paused.
               </p>
             </div>

@@ -1,7 +1,7 @@
 {
   "name": "Ascent Shop",
-  "description": "Interactive 3D custom studio with 13 products across clothes, phone cases, lighters, bags, and mugs, 150 numbered cutout designs, multi-layer placement, and a 3D human body with customizable skin tone and 3D face sculpting.",
-  "requestFramePermissions": ["camera"],
+  "description": "Interactive 3D clothing atelier featuring 21 tailored garments across tops, outerwear, bottoms, and dresses & skirts, rich garment descriptions, 173 numbered transparent-cutout designs, and custom typography.",
+  "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ]

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0B122E"/><stop offset="55%" stop-color="#1D4ED8"/><stop offset="100%" stop-color="#38BDF8"/></linearGradient></defs><rect width="1280" height="720" fill="url(#bg)"/>
+     <g stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1.5">
+       <line x1="0" y1="0" x2="0" y2="720"/><line x1="80" y1="0" x2="80" y2="720"/><line x1="160" y1="0" x2="160" y2="720"/><line x1="240" y1="0" x2="240" y2="720"/><line x1="320" y1="0" x2="320" y2="720"/><line x1="400" y1="0" x2="400" y2="720"/><line x1="480" y1="0" x2="480" y2="720"/><line x1="560" y1="0" x2="560" y2="720"/><line x1="640" y1="0" x2="640" y2="720"/><line x1="720" y1="0" x2="720" y2="720"/><line x1="800" y1="0" x2="800" y2="720"/><line x1="880" y1="0" x2="880" y2="720"/><line x1="960" y1="0" x2="960" y2="720"/><line x1="1040" y1="0" x2="1040" y2="720"/><line x1="1120" y1="0" x2="1120" y2="720"/><line x1="1200" y1="0" x2="1200" y2="720"/><line x1="1280" y1="0" x2="1280" y2="720"/>
+       <line x1="0" y1="0" x2="1280" y2="0"/><line x1="0" y1="80" x2="1280" y2="80"/><line x1="0" y1="160" x2="1280" y2="160"/><line x1="0" y1="240" x2="1280" y2="240"/><line x1="0" y1="320" x2="1280" y2="320"/><line x1="0" y1="400" x2="1280" y2="400"/><line x1="0" y1="480" x2="1280" y2="480"/><line x1="0" y1="560" x2="1280" y2="560"/><line x1="0" y1="640" x2="1280" y2="640"/><line x1="0" y1="720" x2="1280" y2="720"/>
+     </g>
+     <path d="M0 570 L1280 500 L1280 720 L0 720 Z" fill="#0F172A" opacity="0.65"/>
+     <g transform="translate(360,340)">
+       <rect x="-125" y="-135" width="250" height="295" rx="68" fill="#2563EB" stroke="#93C5FD" stroke-width="6"/>
+       <path d="M-55 -135 Q0 -195 55 -135" fill="none" stroke="#1E3A8A" stroke-width="18"/>
+       <rect x="-90" y="-45" width="180" height="140" rx="28" fill="#1D4ED8" stroke="#FBBF24" stroke-width="6"/>
+       <rect x="-90" y="15" width="180" height="10" fill="#FDE047"/>
+     </g>
+     <g transform="translate(860,330) rotate(-14)">
+       <rect x="-45" y="-165" width="90" height="290" rx="10" fill="#FACC15" stroke="#B45309" stroke-width="4"/>
+       <polygon points="-45,125 45,125 0,195" fill="#FDE68A"/>
+       <polygon points="-14,173 14,173 0,195" fill="#0F172A"/>
+       <rect x="-45" y="-195" width="90" height="35" rx="8" fill="#F43F5E"/>
+     </g>
+     <g transform="translate(1030,400) rotate(12)">
+       <rect x="-65" y="-115" width="130" height="230" rx="12" fill="#F8FAFC"/>
+       <rect x="-65" y="-115" width="24" height="230" fill="#EF4444"/>
+       <rect x="-25" y="-65" width="70" height="10" rx="5" fill="#CBD5E1"/>
+       <rect x="-25" y="-35" width="55" height="10" rx="5" fill="#CBD5E1"/>
+     </g></svg>

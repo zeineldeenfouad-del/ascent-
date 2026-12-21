@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#0284C7"/><stop offset="48%" stop-color="#38BDF8"/><stop offset="72%" stop-color="#BAE6FD"/><stop offset="73%" stop-color="#0891B2"/><stop offset="86%" stop-color="#06B6D4"/><stop offset="100%" stop-color="#FDE68A"/></linearGradient></defs><rect width="1280" height="720" fill="url(#sky)"/>
+     <circle cx="960" cy="185" r="95" fill="#FDE047"/>
+     <circle cx="960" cy="185" r="140" fill="#FDE047" opacity="0.22"/>
+     <path d="M0 530 Q320 495 640 535 T1280 515 L1280 720 L0 720 Z" fill="#F59E0B" opacity="0.22"/>
+     <path d="M0 590 Q320 555 640 595 T1280 570 L1280 720 L0 720 Z" fill="#FDE68A"/>
+     <g transform="translate(150,720)">
+       <path d="M-20 0 Q10 -280 120 -510" fill="none" stroke="#78350F" stroke-width="34"/>
+       <path d="M120 -510 Q200.2974697307329 -596.0992397684818 251.01166113961682 -620.4777069906808" fill="none" stroke="#15803D" stroke-width="26" stroke-linecap="round"/><path d="M120 -510 Q292.1984795369635 -550.1487348653665 400.95541398136146 -545.5058305698084" fill="none" stroke="#15803D" stroke-width="26" stroke-linecap="round"/><path d="M120 -510 Q300.70073809607914 -480.64338553438 414.8275200514976 -432.10236587188314" fill="none" stroke="#15803D" stroke-width="26" stroke-linecap="round"/><path d="M120 -510 Q209.19959692931928 -426.11997867840194 265.53618446362617 -343.14312310686637" fill="none" stroke="#15803D" stroke-width="26" stroke-linecap="round"/><path d="M120 -510 Q61.286771068760004 -419.6496309519604 24.20473174376633 -332.58623997425116" fill="none" stroke="#15803D" stroke-width="26" stroke-linecap="round"/><path d="M120 -510 Q-44.54482671904336 -462.5 -148.46787517317603 -402.5" fill="none" stroke="#15803D" stroke-width="26" stroke-linecap="round"/>
+     </g>
+     <g transform="translate(760,555) rotate(-8)">
+       <path d="M-190 -20 L190 -20 L170 40 Q120 115 35 60 Q0 28 -35 60 Q-120 115 -170 40 Z" fill="#0F172A"/>
+       <ellipse cx="-100" cy="22" rx="68" ry="44" fill="#0284C7" stroke="#38BDF8" stroke-width="4"/>
+       <ellipse cx="100" cy="22" rx="68" ry="44" fill="#0284C7" stroke="#38BDF8" stroke-width="4"/>
+     </g></svg>

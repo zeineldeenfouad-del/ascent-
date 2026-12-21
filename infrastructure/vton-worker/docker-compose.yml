@@ -1,0 +1,24 @@
+services:
+  vton-worker:
+    build: .
+    container_name: ascent-vton-worker
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - VTON_WORKER_AUTH_TOKEN=${VTON_WORKER_AUTH_TOKEN:?Set VTON_WORKER_AUTH_TOKEN in environment}
+      - VTON_CALLBACK_SECRET=${VTON_CALLBACK_SECRET:?Set VTON_CALLBACK_SECRET in environment}
+      - VTON_MODEL_ID=fashn-ai/fashn-vton-1.5
+      - VTON_RETENTION_HOURS=24
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
