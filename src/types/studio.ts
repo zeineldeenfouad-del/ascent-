@@ -393,6 +393,8 @@ export interface OrderRecord {
   verificationSignature?: string;
   promoCode?: string;
   discountAmount?: number;
+  shippingUsd?: number;
+  taxUsd?: number;
   totalAmount: number;
   currencyAtOrder?: 'USD' | 'IQD';
   lockedUsdToIqdRate?: number;

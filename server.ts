@@ -46,8 +46,10 @@ import {
   resolveActiveStoreEvent,
 } from './src/lib/events.ts';
 import { isProductPurchasable } from './src/lib/productAssets.ts';
+import { quoteOrder, type OrderLineInput, type ShippingMethod } from './src/lib/orderPricing.ts';
 import {
-  isAuthorizedAdminEmail,
+  isVerifiedStoreOwner,
+  type CountryCode,
   type MarketplaceOrderStatus,
 } from './src/types/marketplace.ts';
 import { ORDER_STATUS_LABELS, ORDER_STATUS_SEQUENCE } from './src/lib/marketplace.ts';
@@ -429,7 +431,11 @@ async function startServer() {
 
     const store = readStore();
     const isOwnerQuery = req.query.owner === '1';
-    const isStoreOwner = isAuthorizedAdminEmail(authUser.email) || authUser.email === APP_OWNER_EMAIL;
+    if (!authUser.emailVerified) {
+      res.status(403).json({ error: 'Verify your email address to view order records.' });
+      return;
+    }
+    const isStoreOwner = isVerifiedStoreOwner(authUser, APP_OWNER_EMAIL);
 
     if (isOwnerQuery) {
       if (!isStoreOwner) {
@@ -461,20 +467,17 @@ async function startServer() {
   app.post('/api/orders', (req: Request, res: Response) => {
     try {
       const raw = (req.body ?? {}) as Partial<OrderRecord> & {
-        cartItems?: Array<{
-          id?: string;
-          quantity?: number;
-          config?: {
-            garment?: GarmentType;
-            color?: GarmentColor;
-            fabricToneHex?: string;
-            size?: GarmentSize;
-            layers?: PlacedDesign[];
-            printTechnique?: string;
-            manifestId?: string;
-            manifestVersion?: string;
-          };
-        }>;
+        cartItems?: Array<
+          OrderLineInput & {
+            config?: OrderLineInput['config'] & {
+              printTechnique?: string;
+              manifestId?: string;
+              manifestVersion?: string;
+            };
+          }
+        >;
+        country?: CountryCode;
+        shippingMethod?: ShippingMethod;
       };
       const orderNumber = String(raw.orderNumber ?? '').trim().slice(0, 32);
       const customerName = String(raw.customerName ?? '').trim().slice(0, 80);
@@ -482,37 +485,34 @@ async function startServer() {
       const phone = String(raw.phone ?? '').trim().slice(0, 40);
       const shippingAddress = String(raw.shippingAddress ?? '').trim().slice(0, 240);
       const city = String(raw.city ?? '').trim().slice(0, 80);
-      const itemsSummary = String(raw.itemsSummary ?? '').trim().slice(0, 1000);
 
-      const storePre = readStore();
-      const recomputed =
-        Array.isArray(raw.cartItems) && raw.cartItems.length > 0
-          ? validateAndRecomputeCartOrder(raw.cartItems, raw.promoCode, {
-              liveCoupons: storePre.coupons,
-              priceOverrides: buildGarmentPriceOverrides(storePre.products),
-            })
-          : null;
-      const totalAmount = recomputed ? recomputed.totalAmount : Number(raw.totalAmount);
-
-      if (
-        !orderNumber ||
-        !customerName ||
-        !customerEmail ||
-        !phone ||
-        !shippingAddress ||
-        !city ||
-        !itemsSummary ||
-        !Number.isFinite(totalAmount) ||
-        totalAmount <= 0
-      ) {
+      if (!orderNumber || !customerName || !customerEmail || !phone || !shippingAddress || !city) {
         res.status(400).json({ error: 'Invalid or incomplete order payload.' });
         return;
       }
 
-      const id = String(raw.id || `order_${Date.now()}`).slice(0, 120);
+      // Amounts, summary, order ID and status are all set here, never taken from the browser.
+      let quote: ReturnType<typeof quoteOrder>;
+      try {
+        quote = quoteOrder(
+          {
+            lines: raw.cartItems ?? [],
+            promoCode: raw.promoCode,
+            country: raw.country ?? 'IQ',
+            shippingMethod: raw.shippingMethod === 'express' ? 'express' : 'standard',
+          },
+          readStore(),
+        );
+      } catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to price this order.' });
+        return;
+      }
+      const totalAmount = quote.totalAmount;
+      const numberTaken = readStore().orders.some((o) => o.orderNumber === orderNumber);
+
       const order: OrderRecord = {
-        id,
-        orderNumber,
+        id: `order_${Date.now()}_${crypto.randomBytes(8).toString('hex')}`,
+        orderNumber: numberTaken ? `ASC-${crypto.randomInt(1_000_000, 10_000_000)}` : orderNumber,
         customerName,
         customerEmail,
         phone,
@@ -527,54 +527,23 @@ async function startServer() {
         ...(raw.whatsappNotified !== undefined
           ? { whatsappNotified: Boolean(raw.whatsappNotified) }
           : {}),
-        itemsSummary,
-        itemsCount: recomputed
-          ? recomputed.itemsCount
-          : Math.max(1, Math.min(100, Math.round(Number(raw.itemsCount) || 1))),
-        ...(recomputed
-          ? {
-              basePriceTotal: recomputed.basePriceTotal,
-              designsTotal: recomputed.designsTotal,
-              namesTotal: recomputed.namesTotal,
-              customizationTotal: recomputed.customizationTotal,
-              customizations: recomputed.customizations,
-              pricingBreakdownText: recomputed.pricingBreakdownText,
-              serverVerified: true,
-              verificationSignature: signOrderPayload(recomputed),
-              ...(recomputed.promoCode ? { promoCode: recomputed.promoCode } : {}),
-              ...(recomputed.discountAmount > 0
-                ? { discountAmount: recomputed.discountAmount }
-                : {}),
-            }
-          : {
-              ...(typeof raw.basePriceTotal === 'number'
-                ? { basePriceTotal: raw.basePriceTotal }
-                : {}),
-              ...(typeof raw.designsTotal === 'number'
-                ? { designsTotal: raw.designsTotal }
-                : {}),
-              ...(typeof raw.namesTotal === 'number' ? { namesTotal: raw.namesTotal } : {}),
-              ...(typeof raw.customizationTotal === 'number'
-                ? { customizationTotal: raw.customizationTotal }
-                : {}),
-              ...(Array.isArray(raw.customizations)
-                ? { customizations: raw.customizations.slice(0, 30) }
-                : {}),
-              ...(raw.pricingBreakdownText
-                ? { pricingBreakdownText: String(raw.pricingBreakdownText).slice(0, 1400) }
-                : {}),
-              serverVerified: Boolean(raw.serverVerified),
-              ...(raw.verificationSignature
-                ? { verificationSignature: String(raw.verificationSignature).slice(0, 128) }
-                : {}),
-              ...(raw.promoCode ? { promoCode: String(raw.promoCode).slice(0, 24) } : {}),
-              ...(typeof raw.discountAmount === 'number'
-                ? { discountAmount: Math.max(0, raw.discountAmount) }
-                : {}),
-            }),
+        itemsSummary: quote.itemsSummary,
+        itemsCount: quote.itemsCount,
+        basePriceTotal: quote.basePriceTotal,
+        designsTotal: quote.designsTotal,
+        namesTotal: quote.namesTotal,
+        customizationTotal: quote.customizationTotal,
+        customizations: quote.customizations,
+        pricingBreakdownText: quote.pricingBreakdownText,
+        serverVerified: true,
+        verificationSignature: signOrderPayload(quote),
+        ...(quote.promoCode ? { promoCode: quote.promoCode } : {}),
+        ...(quote.discountAmount > 0 ? { discountAmount: quote.discountAmount } : {}),
+        shippingUsd: quote.shippingUsd,
+        taxUsd: quote.taxUsd,
         totalAmount,
         status: 'confirmed',
-        createdAt: Number(raw.createdAt) || Date.now(),
+        createdAt: Date.now(),
       };
 
       const store = readStore();
@@ -598,7 +567,7 @@ async function startServer() {
         const snapItems = raw.cartItems
           .map((ci, idx) => {
             const cfg = ci.config ?? {};
-            const gType: GarmentType = cfg.garment ?? 'tshirt';
+            const gType: GarmentType = cfg.garment ?? 'tshirt'; // lines without a design are filtered out below
             const manifest =
               store.garmentManifests.find((m) => m.garmentType === gType && m.status === 'published') ??
               store.garmentManifests.find((m) => m.garmentType === gType);
@@ -657,7 +626,7 @@ async function startServer() {
         }
       }
 
-      store.orders = [order, ...store.orders.filter((o) => o.id !== order.id)].slice(0, 500);
+      store.orders = [order, ...store.orders].slice(0, 500);
       store.orderMeta[order.id] = {
         orderId: order.id,
         marketplaceStatus: 'order_placed',
@@ -703,7 +672,7 @@ async function startServer() {
       res.status(401).json({ error: 'Authentication required to update order status.' });
       return;
     }
-    if (!isAuthorizedAdminEmail(authUser.email) && authUser.email !== APP_OWNER_EMAIL) {
+    if (!isVerifiedStoreOwner(authUser, APP_OWNER_EMAIL)) {
       res.status(403).json({ error: 'Owner authorization required.' });
       return;
     }
@@ -887,9 +856,9 @@ async function startServer() {
         return;
       }
       const isLookOwner =
-        authUser.email === APP_OWNER_EMAIL ||
+        isVerifiedStoreOwner(authUser, APP_OWNER_EMAIL) ||
         (target.ownerUid && target.ownerUid === authUser.uid) ||
-        (target.ownerEmail && target.ownerEmail.toLowerCase() === authUser.email);
+        (authUser.emailVerified && target.ownerEmail && target.ownerEmail.toLowerCase() === authUser.email);
       if (!isLookOwner) {
         res.status(403).json({ error: 'Not authorized to delete this saved look.' });
         return;
@@ -907,12 +876,12 @@ async function startServer() {
       return;
     }
     const store = readStore();
-    const isStoreOwner = authUser.email === APP_OWNER_EMAIL;
+    const isStoreOwner = isVerifiedStoreOwner(authUser, APP_OWNER_EMAIL);
     const filtered = isStoreOwner
       ? store.messages
       : store.messages.filter(
           (m) =>
-            m.senderEmail.toLowerCase() === authUser.email ||
+            (authUser.emailVerified && m.senderEmail.toLowerCase() === authUser.email) ||
             (m.senderUid && m.senderUid === authUser.uid),
         );
     res.json({

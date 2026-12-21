@@ -118,6 +118,20 @@ function isAdminUser(user: VerifiedUser | null): boolean {
   return isAuthorizedAdminEmail(user.email);
 }
 
+/**
+ * True only for a browser on the server's own machine during development. Claiming the
+ * first Owner Panel passcode is limited to this; a hosted store sets OWNER_ADMIN_PASSCODE.
+ */
+function isLocalDevRequest(req: Request): boolean {
+  return (
+    process.env.NODE_ENV !== 'production' &&
+    ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '') &&
+    /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host ?? '') &&
+    !req.headers['x-forwarded-for'] &&
+    !req.headers.forwarded
+  );
+}
+
 function safeImageDataUrl(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
@@ -2292,6 +2306,13 @@ export function registerMarketplaceRoutes({
     ) {
       res.status(409).json({
         error: 'An Owner Panel passcode is already configured. Please unlock using your existing passcode.',
+      });
+      return;
+    }
+
+    if (!isLocalDevRequest(req)) {
+      res.status(403).json({
+        error: 'Set OWNER_ADMIN_PASSCODE in the server environment to enable the Owner Panel passcode.',
       });
       return;
     }

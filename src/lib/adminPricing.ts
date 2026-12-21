@@ -269,7 +269,12 @@ export function buildGarmentPriceOverrides(
   products: MarketplaceProduct[],
 ): Partial<Record<GarmentType, GarmentPriceOverrideEntry>> {
   const map: Partial<Record<GarmentType, GarmentPriceOverrideEntry>> = {};
-  for (const p of products) {
+  // Several products can share a garment (adult and kids tees). Pick one the same way
+  // whatever order the list is in, so the browser and the server charge the same price:
+  // an adult product before a kids one, then by id.
+  const rank = (p: MarketplaceProduct) => `${p.id.startsWith('kids_') ? 1 : 0}${p.id}`;
+  const lastWins = [...products].sort((a, b) => (rank(a) < rank(b) ? 1 : -1));
+  for (const p of lastWins) {
     if (!p.garmentType) continue;
     map[p.garmentType] = {
       price: p.price,

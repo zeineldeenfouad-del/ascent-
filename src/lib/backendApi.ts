@@ -1,3 +1,5 @@
+import type { OrderLineInput, ShippingMethod } from './orderPricing';
+import type { CountryCode } from '../types/marketplace';
 import { auth } from './firebase';
 import type {
   CartItem,
@@ -59,36 +61,25 @@ export async function validatePromoCodeApi(
   };
 }
 
+/** Saves the order on the server, which prices it. Throws if it was not saved. */
 export async function persistOrderToBackend(
   order: OrderRecord,
-  cartItems?: CartItem[],
-  promoCode?: string,
-): Promise<OrderRecord | null> {
+  checkout: { cartItems: OrderLineInput[]; country: CountryCode; shippingMethod: ShippingMethod },
+): Promise<OrderRecord> {
+  const failed = 'Your order was not placed. Check your connection and try again.';
+  let res: Response;
   try {
-    const headers = await getAuthHeaders(true);
-    const res = await fetch('/api/orders', {
+    res = await fetch('/api/orders', {
       method: 'POST',
-      headers,
-      body: JSON.stringify({
-        ...order,
-        ...(Array.isArray(cartItems) && cartItems.length > 0
-          ? {
-              cartItems: cartItems.map((it) => ({
-                id: it.id,
-                quantity: it.quantity,
-                config: it.config,
-              })),
-            }
-          : {}),
-        ...(promoCode ? { promoCode } : {}),
-      }),
+      headers: await getAuthHeaders(true),
+      body: JSON.stringify({ ...order, ...checkout }),
     });
-    if (!res.ok) return null;
-    const payload = (await res.json()) as { order?: OrderRecord };
-    return payload.order ?? null;
   } catch {
-    return null;
+    throw new Error(failed);
   }
+  const payload = (await res.json().catch(() => null)) as { order?: OrderRecord; error?: string } | null;
+  if (!res.ok || !payload?.order) throw new Error(payload?.error || failed);
+  return payload.order;
 }
 
 export async function fetchOrdersFromBackend(params: {

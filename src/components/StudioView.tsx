@@ -165,6 +165,8 @@ interface StudioViewProps {
   onAddToCart: (thumbnailDataUrl: string) => void;
   onUpdateCartQuantity: (id: string, delta: number) => void;
   onRemoveCartItem: (id: string) => void;
+  /** Shipping and tax the server will add to the studio cart's subtotal. */
+  deliveryFor: (subtotalUsd: number) => { shippingUsd: number; taxUsd: number };
   onPlaceOrder: (shipping: {
     customerName: string;
     customerEmail: string;
@@ -215,6 +217,7 @@ export function StudioView({
   onUpdateCartQuantity,
   onRemoveCartItem,
   onPlaceOrder,
+  deliveryFor,
   onOpenCatalog,
   onOpen3DCatalog,
   onOpenLooksModal,
@@ -450,7 +453,10 @@ export function StudioView({
   );
 
   const cartCount = cartOrderSummary.itemsCount;
-  const cartSubtotal = cartOrderSummary.totalAmount;
+  const delivery = deliveryFor(cartOrderSummary.subtotalAmount);
+  const deliveryUsd = cartOrderSummary.itemsCount > 0 ? delivery.shippingUsd + delivery.taxUsd : 0;
+  // What the customer pays: items after promo, plus shipping and tax.
+  const cartSubtotal = Math.round((cartOrderSummary.totalAmount + deliveryUsd) * 100) / 100;
 
   const handleApplyPromoCode = async (overrideCode?: string) => {
     const raw = (overrideCode ?? promoCodeInput).trim().toUpperCase();
@@ -3384,6 +3390,12 @@ export function StudioView({
                         ) : null}
                       </div>
                     )}
+                    <div className="flex justify-between text-[11px] text-[#A7B0D6]">
+                      <span>Shipping &amp; tax</span>
+                      <span className="font-mono-tabular">
+                        +${((confirmedOrder.shippingUsd ?? 0) + (confirmedOrder.taxUsd ?? 0)).toFixed(2)}
+                      </span>
+                    </div>
                     <div className="flex justify-between pt-2 border-t border-[#232E66] text-sm font-bold">
                       <span>
                         {confirmedOrder.paymentMethod === 'credit_card'
@@ -3720,10 +3732,14 @@ export function StudioView({
                         ))}
                       </div>
                     )}
+                    <div className="flex justify-between text-[11px] text-[#E2DDFF]">
+                      <span>Shipping &amp; tax</span>
+                      <span className="font-mono-tabular">+${deliveryUsd.toFixed(2)}</span>
+                    </div>
                     <div className="pt-2 border-t border-[#232E66] flex items-center justify-between font-bold text-sm">
                       <span>Final Order Total</span>
                       <span className="font-mono-tabular text-[#C084FC]">
-                        ${cartOrderSummary.totalAmount.toFixed(2)}
+                        ${cartSubtotal.toFixed(2)}
                       </span>
                     </div>
                   </div>
@@ -3913,6 +3929,10 @@ export function StudioView({
                       </span>
                     </div>
                   )}
+                  <div className="flex items-center justify-between text-xs text-[#A7B0D6]">
+                    <span>Shipping &amp; tax</span>
+                    <span className="font-mono-tabular">+${deliveryUsd.toFixed(2)}</span>
+                  </div>
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-[#A7B0D6]">Total ({cartCount} items)</span>
                     <span className="font-mono-tabular text-lg font-bold text-[#C084FC]">

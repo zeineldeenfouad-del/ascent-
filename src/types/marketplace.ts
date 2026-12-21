@@ -478,6 +478,15 @@ export const ADMIN_EMAILS: ReadonlyArray<string> = [
   'zeineldeenfouad@gmail.com',
 ];
 
+/** Owner rights need a sign-in whose email address has been verified. */
+export function isVerifiedStoreOwner(
+  user: { email: string; emailVerified: boolean } | null,
+  appOwnerEmail?: string,
+): boolean {
+  if (!user || !user.emailVerified) return false;
+  return isAuthorizedAdminEmail(user.email) || (Boolean(appOwnerEmail) && user.email === appOwnerEmail);
+}
+
 export function isAuthorizedAdminEmail(email?: string | null): boolean {
   if (!email) return false;
   return ADMIN_EMAILS.includes(email.trim().toLowerCase());

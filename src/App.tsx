@@ -38,7 +38,7 @@ import {
   persistOrderToBackend,
   saveLookToBackendApi,
 } from './lib/backendApi';
-import { validateCheckoutWithServer } from './lib/checkoutPayment';
+import { deliveryCharges, type OrderLineInput } from './lib/orderPricing';
 import {
   auth,
   createOrderInFirestore,
@@ -1429,44 +1429,28 @@ export default function App() {
     paymentMethod: PaymentMethod;
     promoCode?: string;
     totalUsd: number;
+    /** Set by the studio's own checkout, which orders the studio cart only. */
+    studioOnly?: boolean;
   }): Promise<OrderRecord> => {
     const now = Date.now();
     const orderNumber = `ASC-${Math.floor(100000 + Math.random() * 900000)}`;
-    const itemsCount = marketplaceCart.reduce((s, it) => s + it.quantity, 0);
-    const itemsSummary = marketplaceCart
-      .map((it) => {
-        const meta = [it.selectedColor, it.selectedSize].filter(Boolean).join(', ');
-        return `${it.quantity}x ${it.title}${meta ? ` (${meta})` : ''}${it.customizationSummary ? ` — ${it.customizationSummary}` : ''}`;
-      })
-      .join(' | ')
-      .slice(0, 980);
-
-    // If every item is a studio garment, run HMAC server validation
-    const allStudio =
-      marketplaceCart.length > 0 &&
-      studioCart.length > 0 &&
-      marketplaceCart.every((mi) => studioCart.some((si) => si.id === mi.id));
-
-    let verifiedFields: Partial<OrderRecord> = {};
-    if (allStudio) {
-      try {
-        const validated = await validateCheckoutWithServer(studioCart, payload.promoCode);
-        verifiedFields = {
-          basePriceTotal: validated.basePriceTotal,
-          designsTotal: validated.designsTotal,
-          namesTotal: validated.namesTotal,
-          customizationTotal: validated.customizationTotal,
-          customizations: validated.customizations,
-          pricingBreakdownText: validated.pricingBreakdownText,
-          serverVerified: true,
-          verificationSignature: validated.verificationSignature,
-          ...(validated.promoCode ? { promoCode: validated.promoCode } : {}),
-          ...(validated.discountAmount > 0 ? { discountAmount: validated.discountAmount } : {}),
-        };
-      } catch {
-        // Proceed with marketplace order payload
-      }
-    }
+    const lines: OrderLineInput[] = payload.studioOnly
+      ? studioCart.map((it) => ({ id: it.id, quantity: it.quantity, config: it.config }))
+      : marketplaceCart.map((it) => {
+          const design = studioCart.find((si) => si.id === it.id);
+          if (it.customizationMeta && !design) {
+            throw new Error(`The design for "${it.title}" is missing. Remove it and add it again.`);
+          }
+          return {
+            id: it.id,
+            productId: it.productId,
+            quantity: it.quantity,
+            size: it.selectedSize,
+            color: it.selectedColor,
+            ...(design ? { config: design.config } : {}),
+          };
+        });
+    const orderedIds = new Set(lines.map((l) => l.id));
 
     const cleanPhone = sanitizePhoneForFirestore(payload.phone);
     const order: OrderRecord = {
@@ -1479,23 +1463,21 @@ export default function App() {
       shippingAddress: `${payload.shippingAddress.trim()}`,
       city: `${payload.city.trim()}, ${payload.country}`,
       paymentMethod: payload.paymentMethod,
-      itemsSummary: itemsSummary || 'Ascent Shop Order',
-      itemsCount: Math.max(1, itemsCount),
-      ...verifiedFields,
-      ...(payload.promoCode && !verifiedFields.promoCode ? { promoCode: payload.promoCode } : {}),
-      totalAmount: Math.max(1, Number(payload.totalUsd.toFixed(2))),
+      itemsSummary: 'Ascent Shop Order',
+      itemsCount: lines.length,
+      ...(payload.promoCode ? { promoCode: payload.promoCode } : {}),
+      totalAmount: Number(payload.totalUsd.toFixed(2)),
       currencyAtOrder: profile.currency,
       status: 'confirmed',
       createdAt: now,
     };
 
-    const persisted = await persistOrderToBackend(
-      order,
-      allStudio ? studioCart : [],
-      payload.promoCode,
-    );
-
-    const savedOrder = persisted ?? order;
+    // Throws if the server did not save it, so nothing below runs and the cart is kept.
+    const savedOrder = await persistOrderToBackend(order, {
+      cartItems: lines,
+      country: payload.country,
+      shippingMethod: payload.shippingMethod,
+    });
 
     if (account && !account.isLocalFallback) {
       const emailMsg: EmailMessage = {
@@ -1514,14 +1496,15 @@ export default function App() {
         recordOrderInOwnerDirectory(savedOrder, account.uid).catch(() => {}),
         createOrderInFirestore(account.uid, savedOrder).catch(() => {}),
         recordInboxEmail(account.uid, emailMsg).catch(() => {}),
-        ...studioCart.map((item) => deleteCartItemFromFirestore(account.uid, item.id).catch(() => {})),
+        ...studioCart.filter((item) => orderedIds.has(item.id)).map((item) => deleteCartItemFromFirestore(account.uid, item.id).catch(() => {})),
       ]);
     } else if (account?.isLocalFallback) {
       await recordOrderInOwnerDirectory(savedOrder, account.uid).catch(() => {});
     }
 
     // Record real purchase analytics events
-    for (const it of marketplaceCart) {
+    const ordered = marketplaceCart.filter((it) => orderedIds.has(it.id));
+    for (const it of ordered) {
       void recordAnalyticsEventApi({
         type: 'purchase',
         productId: it.productId,
@@ -1531,7 +1514,7 @@ export default function App() {
     }
     setProducts((prev) =>
       prev.map((p) => {
-        const boughtQty = marketplaceCart
+        const boughtQty = ordered
           .filter((it) => it.productId === p.id)
           .reduce((s, it) => s + it.quantity, 0);
         return boughtQty > 0
@@ -1548,8 +1531,8 @@ export default function App() {
 
     setOrders((prev) => [savedOrder, ...prev]);
     setAllCustomerOrders((prev) => [savedOrder, ...prev]);
-    setMarketplaceCart([]);
-    setStudioCart([]);
+    setMarketplaceCart((prev) => prev.filter((it) => !orderedIds.has(it.id)));
+    setStudioCart((prev) => prev.filter((it) => !orderedIds.has(it.id)));
     setCheckoutPromo({});
     showToast(`Order ${savedOrder.orderNumber} placed.`);
     return savedOrder;
@@ -1569,8 +1552,8 @@ export default function App() {
     whatsappNotified?: boolean;
     promoCode?: string;
   }): Promise<OrderRecord> => {
-    const validated = await validateCheckoutWithServer(studioCart, shipping.promoCode);
     return handlePlaceMarketplaceOrder({
+      studioOnly: true,
       customerName: shipping.customerName,
       customerEmail: shipping.customerEmail,
       phone: shipping.phone,
@@ -1580,7 +1563,7 @@ export default function App() {
       shippingMethod: 'standard',
       paymentMethod: shipping.paymentMethod,
       promoCode: shipping.promoCode,
-      totalUsd: validated.totalAmount,
+      totalUsd: 0, // the server prices the order
     });
   };
 
@@ -1613,6 +1596,7 @@ export default function App() {
           onUpdateCartQuantity={handleUpdateStudioCartQty}
           onRemoveCartItem={handleRemoveStudioCartItem}
           onPlaceOrder={handlePlaceStudioOrder}
+          deliveryFor={(subtotalUsd) => deliveryCharges(subtotalUsd, profile.country, 'standard', settings)}
           onOpenCatalog={() => setCatalogOpen(true)}
           onOpen3DCatalog={() => setCatalog3DOpen(true)}
           onOpenLooksModal={(thumb) => {

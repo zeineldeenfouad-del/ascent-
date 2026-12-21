@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { deliveryCharges } from '../../lib/orderPricing';
 import {
   ArrowLeft,
   Bookmark,
@@ -386,10 +387,7 @@ export function CheckoutFlow({
 
   const countryCfg = getCountryConfig(country);
   const subtotal = items.reduce((s, it) => s + it.price * it.quantity, 0);
-  const baseShipping =
-    subtotal >= settings.freeShippingThresholdUsd ? 0 : countryCfg.baseShippingUsd;
-  const shippingUsd = shippingMethod === 'express' ? baseShipping + 12 : baseShipping;
-  const taxUsd = Math.round(subtotal * (settings.taxRatePercent / 100) * 100) / 100;
+  const { shippingUsd, taxUsd } = deliveryCharges(subtotal, country, shippingMethod, settings);
   const totalUsd = Math.max(0, subtotal - discountAmount + shippingUsd + taxUsd);
 
   const handleConfirmOrder = async () => {
@@ -555,13 +553,13 @@ export function CheckoutFlow({
                   id: 'standard' as const,
                   title: 'Standard International Tracked',
                   desc: `${countryCfg.shippingDays} · ${countryCfg.name}`,
-                  cost: baseShipping,
+                  cost: deliveryCharges(subtotal, country, 'standard', settings).shippingUsd,
                 },
                 {
                   id: 'express' as const,
                   title: 'Priority Express Courier',
                   desc: 'Faster dispatch & priority customs handling',
-                  cost: baseShipping + 12,
+                  cost: deliveryCharges(subtotal, country, 'express', settings).shippingUsd,
                 },
               ].map((opt) => (
                 <button
