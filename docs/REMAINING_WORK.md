@@ -8,7 +8,8 @@ Tick an item only when its "Done when" is true and has been checked in the runni
 
 ## 1. Fix first: can lose orders or money
 
-- [ ] **Order storage.** The server keeps orders in one file, `.data/ascent-store.json`. They can be lost if the hosting doesn't keep files between restarts.
+- [ ] **Order storage.** Built, not switched on yet: the server can keep orders, products, settings and uploads in Firestore. AI Studio's disk is wiped on every restart, so until then orders can be lost.
+  - To switch on: publish `firestore.rules`, add the secret `STORE_DB_KEY` in AI Studio, publish the shop, and check that `/api/health` says `database-live`.
   - Done when: orders are still there after the live shop is restarted and republished.
 - [ ] **Stock.** Orders don't reduce `stockQty`, so items can be oversold.
   - Done when: ordering lowers the stock, cancelling restores it, and nobody can order more than is left.

@@ -32,7 +32,8 @@ import {
   saveActiveIccProfile,
   verifyIccProfileWithSharp,
 } from './iccProfiles.ts';
-import { runProductionJob, saveSourceArtwork, trimProductionJobs } from './productionQueue.ts';
+import { keepFile } from './cloudStore.ts';
+import { remakeMissingPrintFiles, runProductionJob, saveSourceArtwork, trimProductionJobs } from './productionQueue.ts';
 
 interface VerifiedUser {
   uid: string;
@@ -335,7 +336,7 @@ export function registerCustomizationRoutes({
     const artifactId = String(req.params.artifactId || '').replace(/[^a-zA-Z0-9_-]/g, '');
     const store = readStore();
     const job = store.productionJobs.find((j) => j.artifacts.some((a) => a.id === artifactId));
-    const meta = job?.artifacts.find((a) => a.id === artifactId);
+    let meta = job?.artifacts.find((a) => a.id === artifactId);
     if (!job || !meta) {
       res.status(404).json({ error: 'Production artifact not found.' });
       return;
@@ -357,6 +358,10 @@ export function registerCustomizationRoutes({
     }
 
     const safePath = resolveSafeFile(ARTIFACT_DIR, meta.filename);
+    if (safePath && !fs.existsSync(safePath)) {
+      const remade = await remakeMissingPrintFiles(job, readStore, writeStore);
+      meta = remade?.artifacts.find((a) => a.id === artifactId) ?? meta;
+    }
     if (!safePath || !fs.existsSync(safePath)) {
       res.status(404).json({ error: 'Artifact file expired or missing on disk.' });
       return;
@@ -688,6 +693,7 @@ export function registerCustomizationRoutes({
         return;
       }
       fs.writeFileSync(destPath, buffer);
+      keepFile(destPath);
       const assetUrl = `/api/product-models/${filename}`;
 
       const manifest = store.garmentManifests[idx];

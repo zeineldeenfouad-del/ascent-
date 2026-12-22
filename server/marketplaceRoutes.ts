@@ -1,3 +1,4 @@
+import { keepFile } from './cloudStore.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -86,7 +87,7 @@ export interface VerifiedUser {
 interface RegisterMarketplaceDeps {
   app: Express;
   readStore: () => AscentStoreData;
-  writeStore: (data: AscentStoreData) => void;
+  writeStore: (data: AscentStoreData, options?: { lazy?: boolean }) => void;
   verifyBearer: (req: Request) => Promise<VerifiedUser | null>;
   createGeminiClient: () => GoogleGenAI;
   extractErrorDetails: (err: unknown) => { status: number; message: string };
@@ -510,7 +511,7 @@ export function registerMarketplaceRoutes({
         }
       }
     }
-    writeStore(store);
+    writeStore(store, { lazy: true });
     res.json({ ok: true });
   });
 
@@ -2222,6 +2223,7 @@ export function registerMarketplaceRoutes({
       return;
     }
     fs.writeFileSync(destPath, buffer);
+    keepFile(destPath);
     const model3dUrl = `/api/product-models/${filename}`;
     if (ext === 'usdz') {
       const targetManifest = store.garmentManifests.find(
@@ -2281,6 +2283,7 @@ export function registerMarketplaceRoutes({
       return;
     }
     fs.writeFileSync(destPath, buffer);
+    keepFile(destPath);
     const imageUrl = `/api/product-images/${filename}`;
     const prevImages = store.products[idx].images.filter((img) => !img.startsWith('/api/product-images/'));
     store.products[idx] = {
@@ -2880,6 +2883,7 @@ export function registerMarketplaceRoutes({
       return;
     }
     fs.writeFileSync(destPath, buffer);
+    keepFile(destPath);
 
     const newUrl = `/api/event-banners/${filename}`;
     store.events[idx] = { ...store.events[idx], imageUrl: newUrl };

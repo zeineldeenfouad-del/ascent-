@@ -37,7 +37,16 @@ import {
 } from './server/marketplaceStore.ts';
 import { createRateLimiter, registerMarketplaceRoutes } from './server/marketplaceRoutes.ts';
 import { computeFxSnapshot, fetchLiveUsdToIqdRate } from './server/fxService.ts';
-import { enqueueOrderProductionJobs, type TransientLayerArtwork } from './server/productionQueue.ts';
+import { enqueueOrderProductionJobs, startProductionJobs, type TransientLayerArtwork } from './server/productionQueue.ts';
+import {
+  CloudStore,
+  configureCloudFiles,
+  fetchFile,
+  filesSaved,
+  keepFile,
+  waitForSaves,
+} from './server/cloudStore.ts';
+import { restoreActiveIccProfile } from './server/iccProfiles.ts';
 import { sanitizeSvgPayload } from './server/svgSanitizer.ts';
 import { readStoreFile, writeStoreFile } from './server/storeFile.ts';
 import { COD_COUNTRIES, convertUsdToIqd } from './src/lib/i18n.ts';
@@ -161,14 +170,68 @@ async function verifyFirebaseBearerToken(req: Request): Promise<VerifiedFirebase
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const STORE_FILE = path.join(DATA_DIR, 'ascent-store.json');
 
-function readStore(): AscentStoreData {
+/** Set when STORE_DB_KEY is: the store then lives in Firestore instead of in STORE_FILE. */
+let cloudStore: CloudStore | null = null;
+
+function readStoreFromFile(): AscentStoreData {
   const saved = readStoreFile<Partial<AscentStoreData>>(STORE_FILE);
   return saved ? hydrateStore(saved) : createDefaultStore();
 }
 
-function writeStore(data: AscentStoreData): void {
-  writeStoreFile(STORE_FILE, data);
+function readStore(): AscentStoreData {
+  if (!cloudStore) return readStoreFromFile();
+  const saved = cloudStore.read<Partial<AscentStoreData>>();
+  const store = hydrateStore(saved);
+  cloudStore.linkOrigin(store, saved);
+  return store;
 }
+
+/** `lazy` is for statistics, where losing the last few seconds doesn't matter. */
+function writeStore(data: AscentStoreData, options?: { lazy?: boolean }): void {
+  if (cloudStore) cloudStore.write(data, options);
+  else writeStoreFile(STORE_FILE, data);
+}
+
+// AI Studio's previews run on addresses that start with "ais-". They get their own copy of the
+// data, so trying things out in a preview never touches real orders.
+const STORE_SPACE = IS_PROD && !process.env.K_SERVICE?.startsWith('ais-') ? 'live' : 'preview';
+
+async function openStore(): Promise<void> {
+  const key = process.env.STORE_DB_KEY?.trim();
+  if (!key) {
+    if (process.env.K_SERVICE) {
+      console.error(
+        '[store] STORE_DB_KEY is not set. Orders are kept on a temporary disk and WILL BE LOST on the next restart. See .env.example.',
+      );
+    }
+    readStore(); // Fails here, before serving anything, if the store is damaged beyond recovery.
+    return;
+  }
+  const { createFirestoreBackend } = await import('./server/firestoreBackend.ts');
+  const backend = createFirestoreBackend(key, STORE_SPACE);
+  configureCloudFiles(backend, DATA_DIR);
+  const { store, created } = await CloudStore.open({ backend, initial: readStoreFromFile });
+  cloudStore = store;
+  await restoreActiveIccProfile();
+  console.log(`[store] Using the database (${STORE_SPACE}${created ? ', first start: existing data copied in' : ''}).`);
+  if (created) await keepLocalFiles();
+
+  // Cloud Run sends this before it stops the server.
+  process.once('SIGTERM', () => {
+    void store.flush().catch(() => {}).finally(() => process.exit(0));
+  });
+}
+
+/** Copies the uploads that came with the code to the database, once. */
+async function keepLocalFiles(): Promise<void> {
+  for (const folder of ['production-sources', 'icc-profiles', ...PUBLIC_UPLOAD_FOLDERS]) {
+    const dir = path.join(DATA_DIR, folder);
+    if (!fs.existsSync(dir)) continue;
+    for (const name of fs.readdirSync(dir)) keepFile(path.join(dir, name));
+  }
+}
+
+const PUBLIC_UPLOAD_FOLDERS = ['product-images', 'product-models', 'event-banners'];
 
 function signOrderPayload(validated: RecomputedOrderValidation): string {
   const canonicalPayload = JSON.stringify({
@@ -274,8 +337,7 @@ function extractErrorDetails(err: unknown): { status: number; message: string } 
 }
 
 async function startServer() {
-  // Fails here, before serving anything, if the store is damaged beyond recovery.
-  readStore();
+  await openStore();
 
   const app = express();
   // Rate limits are per visitor address. Behind a proxy that address is only correct when the
@@ -297,9 +359,31 @@ async function startServer() {
   });
   app.use(express.json({ limit: '14mb' }));
 
+  app.use('/api', waitForSaves);
+
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, model: 'gemini-helium', timezone: 'Asia/Baghdad' });
+    res.json({
+      ok: true,
+      model: 'gemini-helium',
+      timezone: 'Asia/Baghdad',
+      // "temporary" means orders are lost when the server restarts.
+      storage: cloudStore ? `database-${STORE_SPACE}` : process.env.K_SERVICE ? 'temporary' : 'local-file',
+    });
   });
+
+  // After a restart, uploaded pictures and models are fetched from the database when first needed.
+  for (const folder of PUBLIC_UPLOAD_FOLDERS) {
+    app.get(`/api/${folder}/:filename`, async (req: Request, _res: Response, next) => {
+      const name = String(req.params.filename);
+      // Only names the store uses, so that made-up names can't use up the database quota.
+      if (cloudStore && /^[a-zA-Z0-9_-]+\.[a-z0-9]+$/.test(name) && cloudStore.mentions(`/api/${folder}/${name}`)) {
+        await fetchFile(path.join(DATA_DIR, folder, name)).catch((err) => {
+          console.error('[store] A file could not be fetched:', err instanceof Error ? err.message : err);
+        });
+      }
+      next();
+    });
+  }
 
   app.get('/api/catalog', (_req: Request, res: Response) => {
     const store = readStore();
@@ -476,7 +560,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/orders', createRateLimiter(20, 10 * 60_000), (req: Request, res: Response) => {
+  app.post('/api/orders', createRateLimiter(20, 10 * 60_000), async (req: Request, res: Response) => {
     try {
       const raw = (req.body ?? {}) as Partial<OrderRecord> & {
         cartItems?: Array<
@@ -635,10 +719,9 @@ async function startServer() {
             capturedAt: Date.now(),
             items: snapItems,
           };
-          const jobIds = enqueueOrderProductionJobs(order, store, readStore, writeStore, {
-            runAsync: true,
-            transientArtworkByLayerId,
-          });
+          const jobIds = enqueueOrderProductionJobs(order, store, transientArtworkByLayerId);
+          // An order whose artwork wasn't saved can't be printed, so it isn't accepted.
+          await filesSaved();
           if (jobIds.length > 0) {
             order.productionJobIds = jobIds;
           }
@@ -668,6 +751,7 @@ async function startServer() {
         );
       }
       writeStore(store);
+      startProductionJobs(order.productionJobIds ?? [], readStore, writeStore);
       res.status(201).json({
         ok: true,
         order,
@@ -1197,7 +1281,7 @@ ${designCatalogText}`,
           ? { liveOfficialRate: result.rate, lastUpdatedAt: Date.now(), lastError: undefined }
           : { lastError: result.error }),
       };
-      writeStore(store);
+      writeStore(store, { lazy: true });
     } catch {
       // Non-fatal: fallback rate remains active
     }

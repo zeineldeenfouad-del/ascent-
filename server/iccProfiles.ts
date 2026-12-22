@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
+import { fetchFile, forgetFile, keepFile } from './cloudStore.ts';
 
 export const ICC_PROFILES_DIR = path.resolve(process.cwd(), '.data', 'icc-profiles');
 export const ACTIVE_ICC_META_FILE = path.resolve(ICC_PROFILES_DIR, 'active-profile.json');
@@ -129,11 +130,23 @@ export function saveActiveIccProfile(
     uploadedBy,
   };
   fs.writeFileSync(ACTIVE_ICC_META_FILE, JSON.stringify(meta, null, 2));
+  keepFile(dest);
+  keepFile(ACTIVE_ICC_META_FILE);
   return meta;
+}
+
+/** Fetches the shop's own colour profile after a restart, so orders aren't printed without it. */
+export async function restoreActiveIccProfile(): Promise<void> {
+  if (!(await fetchFile(ACTIVE_ICC_META_FILE, { refresh: true }))) return;
+  const { filename } = JSON.parse(fs.readFileSync(ACTIVE_ICC_META_FILE, 'utf8')) as ActiveIccProfileMeta;
+  const profile = resolveSafeIccPath(filename);
+  if (!profile || !(await fetchFile(profile))) throw new Error('The saved print colour profile is missing.');
 }
 
 export function clearActiveIccProfile(): boolean {
   const existing = readActiveIccProfile();
+  if (existing) forgetFile(existing.filePath);
+  forgetFile(ACTIVE_ICC_META_FILE);
   if (existing && fs.existsSync(existing.filePath)) {
     fs.unlinkSync(existing.filePath);
   }

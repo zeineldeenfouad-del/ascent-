@@ -6,6 +6,12 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // The shop server's own data: orders, products, settings and uploads. The path holds a secret key
+    // that only the server has (STORE_DB_KEY). Only its hash is here, so this file can be public.
+    match /server_store/{key}/{space}/{docId} {
+      allow read, write: if hashing.sha256(key).toHexString().lower() == '0de09fb6432e68ea18181675a491ac4951b38ad587af8e141affc55517857b8b';
+    }
+
     function isSignedIn() {
       return request.auth != null;
     }

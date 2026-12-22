@@ -177,9 +177,7 @@ test('enqueueOrderProductionJobs and runProductionJob generate all 4 real format
     },
   };
 
-  const jobIds = enqueueOrderProductionJobs(order, memStore, readStore, writeStore, {
-    runAsync: false,
-  });
+  const jobIds = enqueueOrderProductionJobs(order, memStore);
   assert.equal(jobIds.length, 1);
   assert.equal(memStore.productionJobs[0].status, 'queued');
 

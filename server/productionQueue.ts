@@ -5,6 +5,7 @@ import { getPrintZoneForGarment } from '../src/lib/garmentManifest.ts';
 import type { PrintTechniqueId } from '../src/lib/printTechniques.ts';
 import type { DesignSide, GarmentSize, GarmentType, OrderRecord } from '../src/types/studio.ts';
 import type { AscentStoreData, ProductionJobRecord } from './marketplaceStore.ts';
+import { fetchFile, keepFile } from './cloudStore.ts';
 import { readActiveIccProfile } from './iccProfiles.ts';
 import { generateProductionBundle, type ProductionLayerInput } from './productionEngine.ts';
 
@@ -61,10 +62,11 @@ export function saveSourceArtwork(
   return ref;
 }
 
-function loadSourceArtwork(ref?: string): { dataUrl?: string; svgText?: string } {
+async function loadSourceArtwork(ref?: string): Promise<{ dataUrl?: string; svgText?: string }> {
   if (!ref) return {};
   const file = resolveSafeSourcePath(ref);
-  if (!file || !fs.existsSync(file)) return {};
+  // Printing without it would produce a sheet with the design missing.
+  if (!file || !(await fetchFile(file))) throw new Error('The artwork for this print is missing.');
   try {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as {
       dataUrl?: string;
@@ -94,9 +96,10 @@ export async function runProductionJob(
 
   try {
     const zone = getPrintZoneForGarment(storeStart.garmentManifests, job.garmentType, job.zoneSide);
-    const layers: ProductionLayerInput[] = (job.sourceLayers ?? []).map((l) => {
-      const savedArt = loadSourceArtwork(l.artworkRef);
-      return {
+    const layers: ProductionLayerInput[] = [];
+    for (const l of job.sourceLayers ?? []) {
+      const savedArt = await loadSourceArtwork(l.artworkRef);
+      layers.push({
         id: l.id,
         label: l.label,
         side: l.side,
@@ -110,8 +113,8 @@ export async function runProductionJob(
         ...(savedArt.svgText ? { svgText: savedArt.svgText } : {}),
         customText: l.customText,
         textColor: l.textColor,
-      };
-    });
+      });
+    }
 
     const activeIcc = readActiveIccProfile();
     const bundle = await generateProductionBundle({
@@ -162,6 +165,20 @@ export async function runProductionJob(
   }
 }
 
+/**
+ * Print files are large, so they are only on disk. When a restart removed them, this makes them
+ * again from the saved artwork of the order.
+ */
+export async function remakeMissingPrintFiles(
+  job: ProductionJobRecord,
+  readStore: () => AscentStoreData,
+  writeStore: (next: AscentStoreData) => void,
+): Promise<ProductionJobRecord | null> {
+  if (job.orderItemIndex === undefined) return null;
+  const done = await runProductionJob(job.id, readStore, writeStore);
+  return done?.status === 'completed' ? done : null;
+}
+
 /** Keeps every job that belongs to a placed order, and the newest 250 of the rest (previews). */
 export function trimProductionJobs(jobs: ProductionJobRecord[]): ProductionJobRecord[] {
   let others = 0;
@@ -171,18 +188,12 @@ export function trimProductionJobs(jobs: ProductionJobRecord[]): ProductionJobRe
 export function enqueueOrderProductionJobs(
   order: OrderRecord,
   store: AscentStoreData,
-  readStore: () => AscentStoreData,
-  writeStore: (next: AscentStoreData) => void,
-  options?: {
-    runAsync?: boolean;
-    transientArtworkByLayerId?: Record<string, TransientLayerArtwork>;
-  },
+  transientMap: Record<string, TransientLayerArtwork> = {},
 ): string[] {
   const snap = order.customizationSnapshot;
   if (!snap || !Array.isArray(snap.items) || snap.items.length === 0) return [];
   const createdIds: string[] = [];
   const now = Date.now();
-  const transientMap = options?.transientArtworkByLayerId ?? {};
 
   for (let idx = 0; idx < snap.items.length; idx++) {
     const item = snap.items[idx];
@@ -223,6 +234,8 @@ export function enqueueOrderProductionJobs(
                   svgText: transient.svgText,
                 })
               : undefined;
+          const artworkFile = artworkRef && resolveSafeSourcePath(artworkRef);
+          if (artworkFile) keepFile(artworkFile);
           return {
             id: l.id,
             label: l.label,
@@ -249,15 +262,21 @@ export function enqueueOrderProductionJobs(
     }
   }
 
-  if (createdIds.length > 0 && options?.runAsync !== false) {
-    setImmediate(() => {
-      void (async () => {
-        for (const id of createdIds) {
-          await runProductionJob(id, readStore, writeStore);
-        }
-      })();
-    });
-  }
-
   return createdIds;
+}
+
+/** Makes the print files in the background, once the order has been written to the store. */
+export function startProductionJobs(
+  jobIds: string[],
+  readStore: () => AscentStoreData,
+  writeStore: (next: AscentStoreData) => void,
+): void {
+  if (jobIds.length === 0) return;
+  setImmediate(() => {
+    void (async () => {
+      for (const id of jobIds) {
+        await runProductionJob(id, readStore, writeStore);
+      }
+    })();
+  });
 }
