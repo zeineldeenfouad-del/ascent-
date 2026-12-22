@@ -1,4 +1,4 @@
-import { auth } from './firebase';
+import { auth, getCurrentIdToken } from './firebase';
 import type {
   AdminBroadcastLog,
   AdminSecurityPublicState,
@@ -62,7 +62,7 @@ async function getHeaders(json = true, forceRefresh = false): Promise<Record<str
     return headers;
   }
   try {
-    const token = await auth.currentUser?.getIdToken(forceRefresh);
+    const token = await getCurrentIdToken(forceRefresh);
     if (token) headers.Authorization = `Bearer ${token}`;
   } catch {
     // Unauthenticated or local fallback session

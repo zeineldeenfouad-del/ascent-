@@ -1,4 +1,8 @@
-import { authenticate, defineMiddlewares } from '@medusajs/framework/http';
+import { authenticate, defineMiddlewares, type MedusaRequestHandler } from '@medusajs/framework/http';
+
+// Medusa types `authenticate` as a plain Express handler, which its own route config rejects.
+const requireAuth = (...args: Parameters<typeof authenticate>) =>
+  authenticate(...args) as unknown as MedusaRequestHandler;
 
 /**
  * Medusa v2 route-level authentication guards for Phase 3 Ascent endpoints (P3-01, P3-05).
@@ -11,31 +15,31 @@ export default defineMiddlewares({
   routes: [
     {
       matcher: '/store/ascent/me',
-      middlewares: [authenticate('customer', ['session', 'bearer'])],
+      middlewares: [requireAuth('customer', ['session', 'bearer'])],
     },
     {
       matcher: '/store/ascent/addresses*',
-      middlewares: [authenticate('customer', ['session', 'bearer'])],
+      middlewares: [requireAuth('customer', ['session', 'bearer'])],
     },
     {
       matcher: '/store/ascent/orders*',
-      middlewares: [authenticate('customer', ['session', 'bearer'])],
+      middlewares: [requireAuth('customer', ['session', 'bearer'])],
     },
     {
       matcher: '/store/ascent/designs*',
       middlewares: [
-        authenticate('customer', ['session', 'bearer'], { allowUnauthenticated: true }),
+        requireAuth('customer', ['session', 'bearer'], { allowUnauthenticated: true }),
       ],
     },
     {
       matcher: '/store/ascent/carts*',
       middlewares: [
-        authenticate('customer', ['session', 'bearer'], { allowUnauthenticated: true }),
+        requireAuth('customer', ['session', 'bearer'], { allowUnauthenticated: true }),
       ],
     },
     {
       matcher: '/admin/ascent*',
-      middlewares: [authenticate('user', ['session', 'bearer', 'api-key'])],
+      middlewares: [requireAuth('user', ['session', 'bearer', 'api-key'])],
     },
   ],
 });

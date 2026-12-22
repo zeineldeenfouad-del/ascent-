@@ -661,7 +661,7 @@ export function AccountDashboard({
           <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-3 dark:border-[#232E66] dark:bg-[#0B1130]">
             <h2 className="text-[20px] font-extrabold">Payment Methods</h2>
             <p className="text-[13px] text-[#64748B] dark:text-[#A7B0D6]">
-              For your security, Ascent Shop never stores raw credit card numbers or CVVs. Cash on Delivery is available in eligible countries (IQ, AE, SA, TR). Online card processing requires connecting a live payment provider such as Stripe.
+              Pay cash when your order arrives. Cash on Delivery is available in Iraq, the United Arab Emirates, Saudi Arabia and Turkey. Card payment is not available yet.
             </p>
           </div>
         )}

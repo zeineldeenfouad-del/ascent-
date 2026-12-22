@@ -1,6 +1,6 @@
 import type { OrderLineInput, ShippingMethod } from './orderPricing';
 import type { CountryCode } from '../types/marketplace';
-import { auth } from './firebase';
+import { getCurrentIdToken } from './firebase';
 import type {
   CartItem,
   GarmentColor,
@@ -20,7 +20,7 @@ async function getAuthHeaders(includeJson = true): Promise<Record<string, string
     headers['Content-Type'] = 'application/json';
   }
   try {
-    const token = await auth.currentUser?.getIdToken();
+    const token = await getCurrentIdToken();
     if (token) {
       headers.Authorization = `Bearer ${token}`;
     }

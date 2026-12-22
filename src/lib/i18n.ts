@@ -54,6 +54,14 @@ export const COUNTRIES: CountryConfig[] = [
   { code: 'TR', name: 'Turkey', region: 'EMEA', defaultCurrency: 'USD', shippingDays: '4–6 business days', baseShippingUsd: 8, supportsCod: true },
 ];
 
+/** Where orders can be placed. Until a card processor is connected, that is cash on delivery only. */
+export const COD_COUNTRIES = COUNTRIES.filter((c) => c.supportsCod);
+
+/** The given country when it can be ordered to, otherwise the shop's home country. */
+export function orderableCountry(code: CountryCode): CountryCode {
+  return COD_COUNTRIES.some((c) => c.code === code) ? code : 'IQ';
+}
+
 export interface FormatMoneyOptions {
   usdToIqdRate?: number;
   iqdRoundingStep?: number;

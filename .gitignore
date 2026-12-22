@@ -9,3 +9,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Live orders and customer details, plus their backups
+.data/

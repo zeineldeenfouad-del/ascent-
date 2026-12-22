@@ -2,9 +2,12 @@
 
 import { ArrowUpRight } from 'lucide-react';
 import { useState } from 'react';
-import type { GarmentCategoryId, GarmentTypeId } from '@ascent/garment-engine';
+import type { GarmentTypeId } from '@ascent/garment-engine';
 import { getGarmentImageSrc } from '../lib/garment-images';
 import { Link } from '../i18n/navigation';
+
+/** The garment engine has no categories yet, so whoever renders the grid chooses the ids. */
+export type GarmentCategoryId = string;
 
 export interface ProductGridItem {
   id: GarmentTypeId;

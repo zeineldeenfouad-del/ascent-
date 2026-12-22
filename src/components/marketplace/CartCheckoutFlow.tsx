@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   Bookmark,
   CheckCircle2,
-  CreditCard,
   Loader2,
   Minus,
   Plus,
@@ -16,7 +15,7 @@ import {
 } from 'lucide-react';
 import { ClothProductThumbnail } from '../ClothProductThumbnail';
 import { validatePromoCodeApi } from '../../lib/backendApi';
-import { COUNTRIES, formatMoney, getCountryConfig, getTranslations } from '../../lib/i18n';
+import { COD_COUNTRIES, formatMoney, getCountryConfig, getTranslations, orderableCountry } from '../../lib/i18n';
 import type {
   CountryCode,
   CurrencyCode,
@@ -376,11 +375,8 @@ export function CheckoutFlow({
   const [phone, setPhone] = useState(account?.phone ?? '');
   const [street, setStreet] = useState('');
   const [city, setCity] = useState('');
-  const [country, setCountry] = useState<CountryCode>(defaultCountry);
+  const [country, setCountry] = useState<CountryCode>(orderableCountry(defaultCountry));
   const [shippingMethod, setShippingMethod] = useState<'standard' | 'express'>('standard');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
-    getCountryConfig(defaultCountry).supportsCod ? 'cash_whatsapp' : 'credit_card',
-  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [placedOrder, setPlacedOrder] = useState<OrderRecord | null>(null);
@@ -402,7 +398,7 @@ export function CheckoutFlow({
         city: city.trim(),
         country,
         shippingMethod,
-        paymentMethod,
+        paymentMethod: 'cash_whatsapp',
         promoCode,
         totalUsd,
       });
@@ -506,7 +502,7 @@ export function CheckoutFlow({
               onChange={(e) => setCountry(e.target.value as CountryCode)}
               className="h-11 w-full rounded-xl border border-[#CBD5E1] bg-white px-3.5 text-[14px] dark:border-[#232E66] dark:bg-[#121A44]"
             >
-              {COUNTRIES.map((c) => (
+              {COD_COUNTRIES.map((c) => (
                 <option key={c.code} value={c.code}>{c.name} ({c.region})</option>
               ))}
             </select>
@@ -598,43 +594,12 @@ export function CheckoutFlow({
           <div className="space-y-4">
             <h2 className="text-[20px] font-extrabold">4. Payment Method</h2>
             <div className="space-y-2.5">
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('cash_whatsapp')}
-                disabled={!countryCfg.supportsCod}
-                className={`flex w-full items-center justify-between rounded-2xl border p-4 text-left disabled:opacity-50 ${
-                  paymentMethod === 'cash_whatsapp'
-                    ? 'border-[#2563EB] bg-[#EFF6FF] dark:bg-[#121A44]'
-                    : 'border-[#E2E8F0] dark:border-[#232E66]'
-                }`}
-              >
-                <div>
-                  <div className="text-[14px] font-bold">Cash on Delivery</div>
-                  <div className="text-[12px] text-[#64748B] dark:text-[#A7B0D6]">
-                    {countryCfg.supportsCod
-                      ? `Available in ${countryCfg.name}. Pay cash when your parcel arrives.`
-                      : `Not currently available in ${countryCfg.name}.`}
-                  </div>
+              <div className="w-full rounded-2xl border border-[#2563EB] bg-[#EFF6FF] p-4 text-left dark:bg-[#121A44]">
+                <div className="text-[14px] font-bold">Cash on Delivery</div>
+                <div className="text-[12px] text-[#64748B] dark:text-[#A7B0D6]">
+                  Available in {countryCfg.name}. Pay cash when your parcel arrives.
                 </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('credit_card')}
-                className={`flex w-full items-start gap-3 rounded-2xl border p-4 text-left ${
-                  paymentMethod === 'credit_card'
-                    ? 'border-[#2563EB] bg-[#EFF6FF] dark:bg-[#121A44]'
-                    : 'border-[#E2E8F0] dark:border-[#232E66]'
-                }`}
-              >
-                <CreditCard className="mt-0.5 h-5 w-5 text-[#2563EB]" />
-                <div>
-                  <div className="text-[14px] font-bold">Online Payment (Pending Provider Confirmation)</div>
-                  <div className="mt-1 text-[12px] text-[#64748B] dark:text-[#A7B0D6]">
-                    No live card processor is connected yet, so orders placed with this option are recorded as <strong className="text-[#0F172A] dark:text-white">Awaiting Payment Verification</strong> — we never falsely mark an unpaid charge as succeeded.
-                  </div>
-                </div>
-              </button>
+              </div>
             </div>
             <div className="flex gap-3">
               <button type="button" onClick={() => setStep(2)} className="h-11 rounded-xl border border-[#CBD5E1] px-5 font-semibold dark:border-[#232E66]">Back</button>
@@ -651,7 +616,7 @@ export function CheckoutFlow({
             <div className="rounded-xl bg-[#F8FAFC] p-4 text-[13px] space-y-1 dark:bg-[#121A44]">
               <div><span className="text-[#64748B]">Recipient:</span> <strong>{customerName}</strong> ({phone})</div>
               <div><span className="text-[#64748B]">Ship to:</span> {street}, {city}, {countryCfg.name}</div>
-              <div><span className="text-[#64748B]">Payment:</span> {paymentMethod === 'cash_whatsapp' ? 'Cash on Delivery' : 'Online Payment (Pending Provider Verification)'}</div>
+              <div><span className="text-[#64748B]">Payment:</span> Cash on Delivery</div>
             </div>
             <div className="divide-y divide-[#E2E8F0] dark:divide-[#232E66]">
               {items.map((it) => (
@@ -720,9 +685,7 @@ export function CheckoutFlow({
               Order #{placedOrder.orderNumber}
             </p>
             <p className="mx-auto max-w-md text-[13.5px] text-[#475569] dark:text-[#CBD5E1]">
-              {placedOrder.paymentMethod === 'cash_whatsapp'
-                ? 'Your Cash on Delivery order has been saved and queued for dispatch confirmation.'
-                : 'Your order is saved with status Pending Payment Verification. Payment will only show as confirmed once verified by a live payment provider.'}
+              Your Cash on Delivery order has been saved and queued for dispatch confirmation.
             </p>
             <div className="mx-auto max-w-sm rounded-2xl bg-[#F8FAFC] p-4 text-left text-[12.5px] dark:bg-[#121A44]">
               <div className="flex justify-between"><span>{t.total}</span><strong className="font-mono-tabular">{formatMoney(placedOrder.totalAmount, currency, placedOrder.lockedUsdToIqdRate ? { usdToIqdRate: placedOrder.lockedUsdToIqdRate, iqdRoundingStep: fx?.iqdRoundingStep } : fxOpts)}</strong></div>

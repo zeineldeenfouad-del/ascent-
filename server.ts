@@ -35,11 +35,12 @@ import {
   hydrateStore,
   type AscentStoreData,
 } from './server/marketplaceStore.ts';
-import { registerMarketplaceRoutes } from './server/marketplaceRoutes.ts';
+import { createRateLimiter, registerMarketplaceRoutes } from './server/marketplaceRoutes.ts';
 import { computeFxSnapshot, fetchLiveUsdToIqdRate } from './server/fxService.ts';
 import { enqueueOrderProductionJobs, type TransientLayerArtwork } from './server/productionQueue.ts';
 import { sanitizeSvgPayload } from './server/svgSanitizer.ts';
-import { convertUsdToIqd } from './src/lib/i18n.ts';
+import { readStoreFile, writeStoreFile } from './server/storeFile.ts';
+import { COD_COUNTRIES, convertUsdToIqd } from './src/lib/i18n.ts';
 import {
   applyEventDiscountToProduct,
   getBaghdadDateParts,
@@ -161,21 +162,12 @@ const DATA_DIR = path.resolve(process.cwd(), '.data');
 const STORE_FILE = path.join(DATA_DIR, 'ascent-store.json');
 
 function readStore(): AscentStoreData {
-  try {
-    if (!fs.existsSync(STORE_FILE)) {
-      return createDefaultStore();
-    }
-    const raw = fs.readFileSync(STORE_FILE, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<AscentStoreData>;
-    return hydrateStore(parsed);
-  } catch {
-    return createDefaultStore();
-  }
+  const saved = readStoreFile<Partial<AscentStoreData>>(STORE_FILE);
+  return saved ? hydrateStore(saved) : createDefaultStore();
 }
 
 function writeStore(data: AscentStoreData): void {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(STORE_FILE, JSON.stringify(data, null, 2), 'utf8');
+  writeStoreFile(STORE_FILE, data);
 }
 
 function signOrderPayload(validated: RecomputedOrderValidation): string {
@@ -282,7 +274,27 @@ function extractErrorDetails(err: unknown): { status: number; message: string } 
 }
 
 async function startServer() {
+  // Fails here, before serving anything, if the store is damaged beyond recovery.
+  readStore();
+
   const app = express();
+  // Rate limits are per visitor address. Behind a proxy that address is only correct when the
+  // number of proxies is known. Cloud Run (which sets K_SERVICE) has one.
+  const proxyHops = Number(process.env.TRUST_PROXY_HOPS || (process.env.K_SERVICE ? 1 : 0));
+  if (!Number.isInteger(proxyHops) || proxyHops < 0) {
+    throw new Error('TRUST_PROXY_HOPS must be a whole number, 0 or more.');
+  }
+  app.set('trust proxy', proxyHops);
+  let warnedAboutProxy = proxyHops > 0;
+  app.use((req, _res, next) => {
+    if (!warnedAboutProxy && req.headers['x-forwarded-for']) {
+      warnedAboutProxy = true;
+      console.warn(
+        '[proxy] Requests arrive through a proxy but TRUST_PROXY_HOPS is not set, so all visitors may share one rate limit. See .env.example.',
+      );
+    }
+    next();
+  });
   app.use(express.json({ limit: '14mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -464,7 +476,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/orders', (req: Request, res: Response) => {
+  app.post('/api/orders', createRateLimiter(20, 10 * 60_000), (req: Request, res: Response) => {
     try {
       const raw = (req.body ?? {}) as Partial<OrderRecord> & {
         cartItems?: Array<
@@ -491,6 +503,17 @@ async function startServer() {
         return;
       }
 
+      // No card processor is connected, so a card order could never be paid.
+      if (raw.paymentMethod !== 'cash_whatsapp') {
+        res.status(400).json({ error: 'Card payment is not available yet. Please choose cash on delivery.' });
+        return;
+      }
+      const country = COD_COUNTRIES.find((c) => c.code === (raw.country ?? 'IQ'));
+      if (!country) {
+        res.status(400).json({ error: 'Cash on delivery is not available in this country yet.' });
+        return;
+      }
+
       // Amounts, summary, order ID and status are all set here, never taken from the browser.
       let quote: ReturnType<typeof quoteOrder>;
       try {
@@ -498,7 +521,7 @@ async function startServer() {
           {
             lines: raw.cartItems ?? [],
             promoCode: raw.promoCode,
-            country: raw.country ?? 'IQ',
+            country: country.code,
             shippingMethod: raw.shippingMethod === 'express' ? 'express' : 'standard',
           },
           readStore(),
@@ -519,11 +542,7 @@ async function startServer() {
         phoneVerified: Boolean(raw.phoneVerified),
         shippingAddress,
         city,
-        paymentMethod: raw.paymentMethod === 'credit_card' ? 'credit_card' : 'cash_whatsapp',
-        ...(raw.cardBrand ? { cardBrand: String(raw.cardBrand).slice(0, 24) } : {}),
-        ...(raw.cardLast4 && /^\d{4}$/.test(String(raw.cardLast4))
-          ? { cardLast4: String(raw.cardLast4) }
-          : {}),
+        paymentMethod: 'cash_whatsapp',
         ...(raw.whatsappNotified !== undefined
           ? { whatsappNotified: Boolean(raw.whatsappNotified) }
           : {}),
@@ -626,7 +645,7 @@ async function startServer() {
         }
       }
 
-      store.orders = [order, ...store.orders].slice(0, 500);
+      store.orders = [order, ...store.orders];
       store.orderMeta[order.id] = {
         orderId: order.id,
         marketplaceStatus: 'order_placed',
@@ -635,14 +654,10 @@ async function startServer() {
             status: 'order_placed',
             label: ORDER_STATUS_LABELS.order_placed,
             timestamp: order.createdAt,
-            note:
-              order.paymentMethod === 'cash_whatsapp'
-                ? 'Cash on delivery order placed — pending courier confirmation.'
-                : 'Awaiting verified payment provider confirmation.',
+            note: 'Cash on delivery order placed — pending courier confirmation.',
           },
         ],
-        paymentState:
-          order.paymentMethod === 'cash_whatsapp' ? 'pending_cod' : 'pending_provider_verification',
+        paymentState: 'pending_cod',
         estimatedDelivery: '3–7 business days after confirmation',
       };
       if (order.promoCode) {
@@ -843,8 +858,7 @@ async function startServer() {
       res.status(400).json({ error: 'Look ID is required.' });
       return;
     }
-    const store = readStore();
-    const target = store.looks.find((l) => l.id === id);
+    const target = readStore().looks.find((l) => l.id === id);
     if (!target) {
       res.json({ ok: true });
       return;
@@ -864,6 +878,8 @@ async function startServer() {
         return;
       }
     }
+    // Read again: orders may have been saved while the token was being checked.
+    const store = readStore();
     store.looks = store.looks.filter((l) => l.id !== id);
     writeStore(store);
     res.json({ ok: true });
@@ -1187,14 +1203,22 @@ ${designCatalogText}`,
     }
   };
   void refreshFxRatesQuietly();
-  setInterval(() => {
+  // A failed background check must not stop the server.
+  const logErrors = (task: () => void) => {
+    try {
+      task();
+    } catch (err) {
+      console.error('[background]', err);
+    }
+  };
+  setInterval(() => logErrors(() => {
     const store = readStore();
     const hours = Math.max(1, store.fxConfig.refreshIntervalHours || 6);
     const lastAttempt = store.fxCache.lastAttemptAt ?? 0;
     if (Date.now() - lastAttempt >= hours * 3600_000) {
       void refreshFxRatesQuietly();
     }
-  }, 30 * 60_000);
+  }), 30 * 60_000);
 
   // Background Asia/Baghdad seasonal event scheduler (checks every 60 seconds)
   let lastLoggedEventId: string | null = null;
@@ -1213,7 +1237,7 @@ ${designCatalogText}`,
     }
   };
   tickEventScheduler();
-  setInterval(tickEventScheduler, 60_000);
+  setInterval(() => logErrors(tickEventScheduler), 60_000);
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Ascent Shop full-stack server running on http://0.0.0.0:${PORT}`);

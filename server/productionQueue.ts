@@ -162,6 +162,12 @@ export async function runProductionJob(
   }
 }
 
+/** Keeps every job that belongs to a placed order, and the newest 250 of the rest (previews). */
+export function trimProductionJobs(jobs: ProductionJobRecord[]): ProductionJobRecord[] {
+  let others = 0;
+  return jobs.filter((j) => j.orderItemIndex !== undefined || ++others <= 250);
+}
+
 export function enqueueOrderProductionJobs(
   order: OrderRecord,
   store: AscentStoreData,
@@ -238,7 +244,7 @@ export function enqueueOrderProductionJobs(
         createdAt: now,
         updatedAt: now,
       };
-      store.productionJobs = [record, ...store.productionJobs].slice(0, 250);
+      store.productionJobs = trimProductionJobs([record, ...store.productionJobs]);
       createdIds.push(jobId);
     }
   }

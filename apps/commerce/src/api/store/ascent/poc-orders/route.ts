@@ -33,35 +33,6 @@ interface PocOrderBody {
 
 const POC_DELIVERY_USD_CENTS = 300;
 
-export async function GET(_req: MedusaRequest, res: MedusaResponse) {
-  try {
-    const db = getPgPool();
-    const result = await db.query(
-      `SELECT
-         s.id,
-         s.medusa_order_id,
-         s.medusa_line_item_id,
-         s.source_design_project_id,
-         s.garment_template_id,
-         s.variant_snapshot,
-         s.layers_snapshot,
-         s.pricing_snapshot,
-         s.currency_code,
-         s.exchange_rate_iqd_per_usd,
-         s.production_status,
-         s.created_at
-       FROM ascent_order_design_snapshots s
-       ORDER BY s.created_at DESC
-       LIMIT 20`,
-    );
-    res.json({ ok: true, orders: result.rows });
-  } catch (err) {
-    res.status(500).json({
-      error: err instanceof Error ? err.message : 'Could not fetch PoC orders.',
-    });
-  }
-}
-
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const body = (req.body ?? {}) as PocOrderBody;
   const customerName = (body.customerName ?? '').trim();

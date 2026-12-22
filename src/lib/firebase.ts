@@ -1050,7 +1050,7 @@ export async function registerWithEmailPassword(params: {
     body: `Hello ${params.displayName},\n\nWelcome to Ascent Shop! Your custom apparel profile (${params.gender.toUpperCase()} fit) is active.\n\n${
       verificationSent
         ? `We also sent a verification email to ${normalizedEmail}. Please check your inbox or spam folder.`
-        : 'Your account is ready to customize garments, upload your own artwork, and pay by Credit Card or Cash via WhatsApp.'
+        : 'Your account is ready to customize garments, upload your own artwork, and pay cash on delivery.'
     }\n\n— Ascent Shop Atelier`,
     type: 'welcome',
   });
@@ -1139,7 +1139,7 @@ export async function loginWithGoogle(
         id: `welcome_${Date.now()}`,
         toEmail: email,
         subject: 'Welcome to Ascent Shop — Account Confirmed',
-        body: `Hello ${displayName},\n\nWelcome to Ascent Shop! Your profile (${gender.toUpperCase()} fit) is ready.\nYou can customize Black & White apparel with our 40 lookbook prints or upload your own named design and checkout by Credit Card or Cash via WhatsApp.\n\n— Ascent Shop Atelier`,
+        body: `Hello ${displayName},\n\nWelcome to Ascent Shop! Your profile (${gender.toUpperCase()} fit) is ready.\nYou can customize Black & White apparel with our 40 lookbook prints or upload your own named design and pay cash on delivery.\n\n— Ascent Shop Atelier`,
         type: 'welcome',
       });
     } catch (err) {
@@ -1251,4 +1251,15 @@ export async function deleteLookFromFirestore(
 
 export async function logoutUser(): Promise<void> {
   await signOut(auth);
+}
+
+/**
+ * The signed-in user's token for our own server. A token issued before the user clicked the
+ * verification link still says "unverified" for up to an hour, so replace it once they have.
+ */
+export async function getCurrentIdToken(forceRefresh = false): Promise<string | undefined> {
+  const user = auth.currentUser;
+  if (!user) return undefined;
+  const { token, claims } = await user.getIdTokenResult(forceRefresh);
+  return user.emailVerified && !claims.email_verified ? user.getIdToken(true) : token;
 }

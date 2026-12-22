@@ -881,7 +881,7 @@ export function AccountModal({
                           )}
                           <p className="text-[11px] font-medium text-[#C084FC]">
                             {ord.paymentMethod === 'credit_card'
-                              ? `Paid via ${ord.cardBrand || 'Credit Card'} •••• ${ord.cardLast4 || '0000'}`
+                              ? 'Card order. No payment was collected.'
                               : 'Cash via WhatsApp (+964 750 829 2450)'}
                           </p>
 
@@ -1042,7 +1042,7 @@ export function AccountModal({
                 <div className="space-y-3">
                   {orders.length === 0 ? (
                     <p className="text-sm text-[#A7B0D6] py-6 text-center">
-                      No orders placed yet. Customize your cloth in 3D and checkout by Credit Card or Cash via WhatsApp.
+                      No orders placed yet. Customize your cloth in 3D and checkout by Cash via WhatsApp.
                     </p>
                   ) : (
                     orders.map((ord) => (
@@ -1057,7 +1057,7 @@ export function AccountModal({
                           <span className="text-xs font-semibold text-emerald-400 capitalize">
                             {ord.status.replace('_', ' ')} ·{' '}
                             {ord.paymentMethod === 'credit_card'
-                              ? `${ord.cardBrand || 'Card'} •••• ${ord.cardLast4 || '0000'}`
+                              ? 'Card · Not paid'
                               : 'Cash · WhatsApp'}
                           </span>
                         </div>

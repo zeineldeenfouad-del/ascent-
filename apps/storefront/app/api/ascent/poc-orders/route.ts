@@ -6,24 +6,6 @@ function getCommerceHeaders(): Record<string, string> {
   return headers;
 }
 
-export async function GET() {
-  const baseUrl = process.env.MEDUSA_BACKEND_URL;
-  if (!baseUrl) {
-    return Response.json({ error: 'MEDUSA_BACKEND_URL is not configured.' }, { status: 503 });
-  }
-  try {
-    const upstream = await fetch(new URL('/store/ascent/poc-orders', baseUrl), {
-      headers: getCommerceHeaders(),
-      cache: 'no-store',
-      signal: AbortSignal.timeout(25000),
-    });
-    const data = await upstream.json().catch(() => ({}));
-    return Response.json(data, { status: upstream.status });
-  } catch {
-    return Response.json({ error: 'Commerce backend unavailable.' }, { status: 503 });
-  }
-}
-
 export async function POST(request: Request) {
   const baseUrl = process.env.MEDUSA_BACKEND_URL;
   if (!baseUrl) {

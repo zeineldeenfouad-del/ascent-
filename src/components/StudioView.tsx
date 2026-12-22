@@ -18,7 +18,6 @@ import {
   ChevronDown,
   Columns2,
   Copy,
-  CreditCard,
   Download,
   Eraser,
   ExternalLink,
@@ -71,14 +70,9 @@ import { validatePromoCodeApi } from '../lib/backendApi';
 import {
   buildWhatsAppOrderText,
   buildWhatsAppOrderUrl,
-  cleanCardDigits,
-  detectCardBrand,
-  formatCardNumberDisplay,
-  formatExpiryInput,
   openWhatsAppOrderSummary,
   processGalleryImageFile,
   renderCustomNameTypographyDataUrl,
-  validateCreditCard,
 } from '../lib/checkoutPayment';
 import {
   applyPromoDiscount,
@@ -101,6 +95,8 @@ import {
   renderJerseyNumberDataUrl,
 } from '../lib/jerseyKit';
 import { validatePhoneNumber } from '../lib/firebase';
+import { COD_COUNTRIES, orderableCountry } from '../lib/i18n';
+import type { CountryCode } from '../types/marketplace';
 import {
   APP_OWNER_EMAIL,
   formatSideLabel,
@@ -166,7 +162,9 @@ interface StudioViewProps {
   onUpdateCartQuantity: (id: string, delta: number) => void;
   onRemoveCartItem: (id: string) => void;
   /** Shipping and tax the server will add to the studio cart's subtotal. */
-  deliveryFor: (subtotalUsd: number) => { shippingUsd: number; taxUsd: number };
+  deliveryFor: (subtotalUsd: number, country: CountryCode) => { shippingUsd: number; taxUsd: number };
+  /** The visitor's country, used as the starting delivery country when we deliver there. */
+  defaultCountry: CountryCode;
   onPlaceOrder: (shipping: {
     customerName: string;
     customerEmail: string;
@@ -174,9 +172,8 @@ interface StudioViewProps {
     phoneVerified: boolean;
     shippingAddress: string;
     city: string;
+    country: CountryCode;
     paymentMethod: PaymentMethod;
-    cardBrand?: string;
-    cardLast4?: string;
     whatsappNotified?: boolean;
     promoCode?: string;
   }) => Promise<OrderRecord>;
@@ -218,6 +215,7 @@ export function StudioView({
   onRemoveCartItem,
   onPlaceOrder,
   deliveryFor,
+  defaultCountry,
   onOpenCatalog,
   onOpen3DCatalog,
   onOpenLooksModal,
@@ -291,11 +289,7 @@ export function StudioView({
   const [addFeedback, setAddFeedback] = useState(false);
 
   // Dual checkout state
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('credit_card');
-  const [cardHolderName, setCardHolderName] = useState(account?.displayName || '');
-  const [cardNumber, setCardNumber] = useState('');
-  const [cardExpiry, setCardExpiry] = useState('');
-  const [cardCvc, setCardCvc] = useState('');
+  const [country, setCountry] = useState<CountryCode>(() => orderableCountry(defaultCountry));
 
   const [customerName, setCustomerName] = useState(account?.displayName || '');
   const [customerEmail, setCustomerEmail] = useState(account?.email || '');
@@ -318,11 +312,6 @@ export function StudioView({
   const [promoError, setPromoError] = useState<string | null>(null);
 
   const isAppOwner = account?.email.toLowerCase() === APP_OWNER_EMAIL;
-  const detectedCardBrand = useMemo(
-    () => detectCardBrand(cleanCardDigits(cardNumber)),
-    [cardNumber],
-  );
-
   useEffect(() => {
     const unsub = subscribeDesignImagesReady(() => setAiCatalogBump((n) => n + 1));
     return unsub;
@@ -453,7 +442,7 @@ export function StudioView({
   );
 
   const cartCount = cartOrderSummary.itemsCount;
-  const delivery = deliveryFor(cartOrderSummary.subtotalAmount);
+  const delivery = deliveryFor(cartOrderSummary.subtotalAmount, country);
   const deliveryUsd = cartOrderSummary.itemsCount > 0 ? delivery.shippingUsd + delivery.taxUsd : 0;
   // What the customer pays: items after promo, plus shipping and tax.
   const cartSubtotal = Math.round((cartOrderSummary.totalAmount + deliveryUsd) * 100) / 100;
@@ -1296,24 +1285,6 @@ export function StudioView({
     }
     setPhoneVerified(true);
 
-    let sanitizedCardBrand: string | undefined;
-    let sanitizedCardLast4: string | undefined;
-
-    if (paymentMethod === 'credit_card') {
-      const cardRes = validateCreditCard({
-        holderName: cardHolderName || customerName,
-        cardNumber,
-        expiry: cardExpiry,
-        cvc: cardCvc,
-      });
-      if (!cardRes.valid) {
-        setCheckoutError(cardRes.error || 'Please check your credit card details.');
-        return;
-      }
-      sanitizedCardBrand = cardRes.brand;
-      sanitizedCardLast4 = cardRes.last4;
-    }
-
     setPlacingOrder(true);
     try {
       const ord = await onPlaceOrder({
@@ -1323,23 +1294,17 @@ export function StudioView({
         phoneVerified: true,
         shippingAddress: shippingAddress.trim(),
         city: city.trim(),
-        paymentMethod,
-        cardBrand: sanitizedCardBrand,
-        cardLast4: sanitizedCardLast4,
-        whatsappNotified: paymentMethod === 'cash_whatsapp',
+        country,
+        paymentMethod: 'cash_whatsapp',
+        whatsappNotified: true,
         promoCode: appliedPromoCode || undefined,
       });
-      setCardNumber('');
-      setCardExpiry('');
-      setCardCvc('');
       setAppliedPromoCode('');
       setPromoCodeInput('');
       setPromoFeedback(null);
       setPromoError(null);
 
-      if (ord.paymentMethod === 'cash_whatsapp') {
-        openWhatsAppOrderSummary(ord);
-      }
+      openWhatsAppOrderSummary(ord);
 
       setWhatsappOrderNote('');
       setConfirmedOrder(ord);
@@ -3244,7 +3209,7 @@ export function StudioView({
                   {confirmedOrder
                     ? 'Order Confirmed'
                     : checkoutMode
-                      ? 'Checkout · Card or Cash'
+                      ? 'Checkout · Cash on Delivery'
                       : 'Your Shopping Cart'}
                 </h2>
                 <p className="text-xs text-[#A7B0D6]">
@@ -3275,9 +3240,7 @@ export function StudioView({
                   <div className="p-4 bg-emerald-950/60 border border-emerald-700/70 rounded-xl text-emerald-100 space-y-1.5">
                     <div className="flex items-center gap-2 font-display font-bold text-base">
                       <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                      {confirmedOrder.paymentMethod === 'credit_card'
-                        ? `Paid via ${confirmedOrder.cardBrand || 'Card'} •••• ${confirmedOrder.cardLast4 || '0000'}`
-                        : 'Cash Order Verified — WhatsApp Summary Ready'}
+                      Cash Order Verified — WhatsApp Summary Ready
                     </div>
                     <p className="text-xs">
                       Order Number:{' '}
@@ -3290,9 +3253,7 @@ export function StudioView({
 
                   <div className="p-4 bg-[#060A1F] border border-[#232E66] rounded-xl space-y-3">
                     <p className="text-xs text-[#E2DDFF] leading-relaxed">
-                      {confirmedOrder.paymentMethod === 'cash_whatsapp'
-                        ? 'Your numbered order summary has been prepared for '
-                        : 'Send your numbered order summary & custom requests to '}
+                      Your numbered order summary has been prepared for{' '}
                       <strong className="font-mono-tabular text-[#C084FC]">
                         {OWNER_WHATSAPP_DISPLAY}
                       </strong>
@@ -3326,9 +3287,7 @@ export function StudioView({
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
                         <span className="truncate">
-                          {confirmedOrder.paymentMethod === 'cash_whatsapp'
-                            ? 'Open WhatsApp'
-                            : 'Send via WhatsApp'}
+                          Open WhatsApp
                         </span>
                         <ExternalLink className="w-3 h-3 shrink-0" />
                       </a>
@@ -3397,11 +3356,7 @@ export function StudioView({
                       </span>
                     </div>
                     <div className="flex justify-between pt-2 border-t border-[#232E66] text-sm font-bold">
-                      <span>
-                        {confirmedOrder.paymentMethod === 'credit_card'
-                          ? 'Total Paid'
-                          : 'Total Due on Delivery'}
-                      </span>
+                      <span>Total Due on Delivery</span>
                       <span className="font-mono-tabular text-[#C084FC]">
                         ${confirmedOrder.totalAmount.toFixed(2)}
                       </span>
@@ -3422,153 +3377,18 @@ export function StudioView({
                 </div>
               ) : checkoutMode ? (
                 <form onSubmit={handleCheckoutSubmit} className="space-y-4">
-                  <div className="space-y-2">
-                    <span className="block text-xs font-semibold text-[#E2DDFF]">
-                      Choose Payment Method
-                    </span>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPaymentMethod('credit_card');
-                          setCheckoutError(null);
-                        }}
-                        className={`p-3 rounded-xl border text-left cursor-pointer transition-colors ${
-                          paymentMethod === 'credit_card'
-                            ? 'bg-[#9333EA] border-[#A855F7] text-white'
-                            : 'bg-[#060A1F] border-[#232E66] text-[#E2DDFF] hover:border-[#A855F7]'
-                        }`}
-                      >
-                        <CreditCard className="w-4 h-4 mb-1.5" />
-                        <span className="block text-xs font-bold">Credit Card</span>
-                        <span
-                          className={`block text-[10px] ${
-                            paymentMethod === 'credit_card' ? 'text-purple-100' : 'text-[#A7B0D6]'
-                          }`}
-                        >
-                          Instant paid receipt
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPaymentMethod('cash_whatsapp');
-                          setCheckoutError(null);
-                        }}
-                        className={`p-3 rounded-xl border text-left cursor-pointer transition-colors ${
-                          paymentMethod === 'cash_whatsapp'
-                            ? 'bg-emerald-700 border-emerald-600 text-white'
-                            : 'bg-[#060A1F] border-[#232E66] text-[#E2DDFF] hover:border-[#A855F7]'
-                        }`}
-                      >
-                        <MessageCircle className="w-4 h-4 mb-1.5" />
-                        <span className="block text-xs font-bold">Pay by Cash</span>
-                        <span
-                          className={`block text-[10px] ${
-                            paymentMethod === 'cash_whatsapp' ? 'text-emerald-100' : 'text-[#A7B0D6]'
-                          }`}
-                        >
-                          WhatsApp +964 750 829 2450
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-
                   {checkoutError && (
                     <div className="p-3 bg-red-950/60 border border-red-800/70 text-red-300 text-xs rounded-lg">
                       {checkoutError}
                     </div>
                   )}
 
-                  {paymentMethod === 'credit_card' ? (
-                    <div className="p-3.5 bg-[#060A1F] border border-[#232E66] rounded-xl space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-[#F3F1FF] inline-flex items-center gap-1.5">
-                          <CreditCard className="w-3.5 h-3.5 text-[#C084FC]" />
-                          Card Details
-                        </span>
-                        <span className="text-[11px] font-mono-tabular font-semibold text-[#C084FC]">
-                          {detectedCardBrand}
-                        </span>
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] text-[#A7B0D6] mb-1">
-                          Cardholder Name
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={cardHolderName}
-                          onChange={(e) => setCardHolderName(e.target.value)}
-                          placeholder="Name on card"
-                          className="w-full px-3 py-2 text-base sm:text-sm bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] rounded-lg focus:outline-none focus:border-[#A855F7]"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] text-[#A7B0D6] mb-1">
-                          Card Number
-                        </label>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          autoComplete="cc-number"
-                          required
-                          value={cardNumber}
-                          onChange={(e) =>
-                            setCardNumber(formatCardNumberDisplay(e.target.value))
-                          }
-                          placeholder="1234 5678 9012 3456"
-                          className="w-full px-3 py-2 text-base sm:text-sm font-mono-tabular bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] rounded-lg focus:outline-none focus:border-[#A855F7]"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <div>
-                          <label className="block text-[11px] text-[#A7B0D6] mb-1">
-                            Expiry (MM/YY)
-                          </label>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            autoComplete="cc-exp"
-                            maxLength={5}
-                            required
-                            value={cardExpiry}
-                            onChange={(e) => setCardExpiry(formatExpiryInput(e.target.value))}
-                            placeholder="MM/YY"
-                            className="w-full px-3 py-2 text-base sm:text-sm font-mono-tabular bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] rounded-lg focus:outline-none focus:border-[#A855F7]"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] text-[#A7B0D6] mb-1">
-                            CVC
-                          </label>
-                          <input
-                            type="password"
-                            inputMode="numeric"
-                            autoComplete="cc-csc"
-                            maxLength={4}
-                            required
-                            value={cardCvc}
-                            onChange={(e) =>
-                              setCardCvc(e.target.value.replace(/\D/g, '').slice(0, 4))
-                            }
-                            placeholder={detectedCardBrand === 'Amex' ? '4 digits' : '3 digits'}
-                            className="w-full px-3 py-2 text-base sm:text-sm font-mono-tabular bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] rounded-lg focus:outline-none focus:border-[#A855F7]"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="p-3 bg-[#060A1F] border border-[#232E66] rounded-xl text-xs text-[#E2DDFF] leading-relaxed">
-                      Enter your real phone number below. Once confirmed, you will enter our WhatsApp (
-                      <strong className="font-mono-tabular text-[#C084FC]">{OWNER_WHATSAPP_DISPLAY}</strong>
-                      ) with your order details ready to send.
-                    </div>
-                  )}
+                  <div className="p-3 bg-[#060A1F] border border-[#232E66] rounded-xl text-xs text-[#E2DDFF] leading-relaxed">
+                    Pay cash when your order arrives. Enter your real phone number below. Once confirmed, you will
+                    enter our WhatsApp (
+                    <strong className="font-mono-tabular text-[#C084FC]">{OWNER_WHATSAPP_DISPLAY}</strong>
+                    ) with your order details ready to send.
+                  </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-[#E2DDFF] mb-1">
@@ -3672,9 +3492,30 @@ export function StudioView({
                       required
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
-                      placeholder="Erbil / Baghdad / Miami"
+                      placeholder="Erbil / Baghdad / Dubai"
                       className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-[#060A1F] text-[#F3F1FF] border border-[#232E66] rounded-lg focus:outline-none focus:border-[#A855F7]"
                     />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="studio-delivery-country"
+                      className="block text-xs font-semibold text-[#E2DDFF] mb-1"
+                    >
+                      Country
+                    </label>
+                    <select
+                      id="studio-delivery-country"
+                      value={country}
+                      onChange={(e) => setCountry(e.target.value as CountryCode)}
+                      className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-[#060A1F] text-[#F3F1FF] border border-[#232E66] rounded-lg focus:outline-none focus:border-[#A855F7]"
+                    >
+                      {COD_COUNTRIES.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   {/* Pre-Payment Itemized Order Price Breakdown */}
@@ -3755,17 +3596,11 @@ export function StudioView({
                     <button
                       type="submit"
                       disabled={placingOrder}
-                      className={`flex-1 py-2.5 text-sm font-semibold text-white rounded-lg disabled:opacity-60 cursor-pointer ${
-                        paymentMethod === 'credit_card'
-                          ? 'bg-[#9333EA] hover:bg-[#A855F7]'
-                          : 'bg-emerald-600 hover:bg-emerald-500'
-                      }`}
+                      className="flex-1 py-2.5 text-sm font-semibold text-white rounded-lg disabled:opacity-60 cursor-pointer bg-emerald-600 hover:bg-emerald-500"
                     >
                       {placingOrder
                         ? 'Verifying & Processing...'
-                        : paymentMethod === 'credit_card'
-                          ? `Pay by Card · $${cartSubtotal.toFixed(2)}`
-                          : `Confirm Cash & Open WhatsApp · $${cartSubtotal.toFixed(2)}`}
+                        : `Confirm Cash & Open WhatsApp · $${cartSubtotal.toFixed(2)}`}
                     </button>
                   </div>
                 </form>
@@ -3941,7 +3776,7 @@ export function StudioView({
                   </div>
                 </div>
                 <p className="text-[11px] text-[#A7B0D6]">
-                  Pay by Credit Card or Cash via WhatsApp ({OWNER_WHATSAPP_DISPLAY})
+                  Pay by Cash via WhatsApp ({OWNER_WHATSAPP_DISPLAY})
                 </p>
                 <button
                   type="button"

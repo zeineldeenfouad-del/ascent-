@@ -7,120 +7,6 @@ import {
 } from '../types/studio';
 import { type RecomputedOrderValidation } from './pricing';
 
-export type CardBrand = 'Visa' | 'Mastercard' | 'Amex' | 'Discover' | 'Card';
-
-export interface CardValidationResult {
-  valid: boolean;
-  brand: CardBrand;
-  last4: string;
-  error?: string;
-}
-
-export function cleanCardDigits(raw: string): string {
-  return raw.replace(/\D/g, '').slice(0, 19);
-}
-
-export function formatCardNumberDisplay(raw: string): string {
-  const digits = cleanCardDigits(raw);
-  const brand = detectCardBrand(digits);
-  if (brand === 'Amex') {
-    const p1 = digits.slice(0, 4);
-    const p2 = digits.slice(4, 10);
-    const p3 = digits.slice(10, 15);
-    return [p1, p2, p3].filter(Boolean).join(' ');
-  }
-  return digits.replace(/(\d{4})(?=\d)/g, '$1 ').trim();
-}
-
-export function formatExpiryInput(raw: string): string {
-  const digits = raw.replace(/\D/g, '').slice(0, 4);
-  if (digits.length <= 2) return digits;
-  return `${digits.slice(0, 2)}/${digits.slice(2)}`;
-}
-
-export function detectCardBrand(digits: string): CardBrand {
-  if (/^4/.test(digits)) return 'Visa';
-  if (/^(5[1-5]|222[1-9]|22[3-9]\d|2[3-6]\d\d|27[01]\d|2720)/.test(digits)) {
-    return 'Mastercard';
-  }
-  if (/^3[47]/.test(digits)) return 'Amex';
-  if (/^(6011|65|64[4-9])/.test(digits)) return 'Discover';
-  return 'Card';
-}
-
-export function isValidLuhn(digits: string): boolean {
-  if (digits.length < 13 || digits.length > 19) return false;
-  if (/^(\d)\1+$/.test(digits)) return false;
-
-  let sum = 0;
-  let shouldDouble = false;
-  for (let i = digits.length - 1; i >= 0; i--) {
-    let digit = Number(digits[i]);
-    if (shouldDouble) {
-      digit *= 2;
-      if (digit > 9) digit -= 9;
-    }
-    sum += digit;
-    shouldDouble = !shouldDouble;
-  }
-  return sum % 10 === 0;
-}
-
-export function validateCreditCard(params: {
-  holderName: string;
-  cardNumber: string;
-  expiry: string;
-  cvc: string;
-}): CardValidationResult {
-  const holder = params.holderName.trim();
-  const digits = cleanCardDigits(params.cardNumber);
-  const brand = detectCardBrand(digits);
-  const last4 = digits.slice(-4);
-
-  if (holder.length < 2) {
-    return { valid: false, brand, last4, error: 'Enter the cardholder name.' };
-  }
-
-  if (brand === 'Amex' && digits.length !== 15) {
-    return { valid: false, brand, last4, error: 'American Express card numbers must be 15 digits.' };
-  }
-  if (brand !== 'Amex' && (digits.length < 13 || digits.length > 19)) {
-    return { valid: false, brand, last4, error: 'Enter a valid 13–19 digit card number.' };
-  }
-  if (!isValidLuhn(digits)) {
-    return { valid: false, brand, last4, error: 'Card number is invalid. Please double-check the digits.' };
-  }
-
-  const expMatch = params.expiry.trim().match(/^(\d{2})\/(\d{2})$/);
-  if (!expMatch) {
-    return { valid: false, brand, last4, error: 'Enter expiration date as MM/YY.' };
-  }
-  const month = Number(expMatch[1]);
-  const year2 = Number(expMatch[2]);
-  if (month < 1 || month > 12) {
-    return { valid: false, brand, last4, error: 'Expiry month must be between 01 and 12.' };
-  }
-  const now = new Date();
-  const curYear2 = now.getFullYear() % 100;
-  const curMonth = now.getMonth() + 1;
-  if (year2 < curYear2 || (year2 === curYear2 && month < curMonth)) {
-    return { valid: false, brand, last4, error: 'This card has expired. Use a current expiry date.' };
-  }
-
-  const cvcDigits = params.cvc.replace(/\D/g, '');
-  const expectedCvcLen = brand === 'Amex' ? 4 : 3;
-  if (cvcDigits.length < expectedCvcLen || cvcDigits.length > 4) {
-    return {
-      valid: false,
-      brand,
-      last4,
-      error: `Enter a valid ${expectedCvcLen}-digit security code (CVC).`,
-    };
-  }
-
-  return { valid: true, brand, last4 };
-}
-
 export interface ServerValidatedCheckout extends RecomputedOrderValidation {
   ok: boolean;
   verificationSignature: string;
@@ -168,7 +54,7 @@ export function buildWhatsAppOrderText(order: OrderRecord, customNote?: string):
       : [];
   const lines = [
     isCard
-      ? `*ASCENT SHOP — PAID ORDER (${order.orderNumber})*`
+      ? `*ASCENT SHOP — CARD ORDER, NOT PAID (${order.orderNumber})*`
       : `*ASCENT SHOP — CASH ORDER (${order.orderNumber})*`,
     `Customer: ${order.customerName}`,
     `Verified Phone: ${order.phone} (Verified)`,
@@ -181,10 +67,10 @@ export function buildWhatsAppOrderText(order: OrderRecord, customNote?: string):
     ...promoLine,
     ``,
     isCard
-      ? `Total Paid: $${order.totalAmount.toFixed(2)}`
+      ? `Total Due: $${order.totalAmount.toFixed(2)}`
       : `Total Due on Delivery: $${order.totalAmount.toFixed(2)}`,
     isCard
-      ? `Payment: ${order.cardBrand || 'Card'} •••• ${order.cardLast4 || '0000'}`
+      ? `Payment: Card, no payment was collected`
       : `Payment: Pay by Cash`,
     ...(trimmedNote ? [``, `Notes / Special Requests: ${trimmedNote}`] : []),
   ];

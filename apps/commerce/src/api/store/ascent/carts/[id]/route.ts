@@ -102,7 +102,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
       iqdRoundingStep: rate.iqd_rounding_step,
     };
 
-    const region = ASCENT_REGIONS.find((r) => r.code === cart.region_code) ?? ASCENT_REGIONS[0];
+    const region = ASCENT_REGIONS.find((r) => r.code === cart.region_code) ?? ASCENT_REGIONS[0]!;
     let deliveryUsdCents = region.defaultDeliveryUsdCents;
     if (cart.shipping_address_id) {
       const addrRes = await db.query<{ country_code: string; governorate_code: string }>(

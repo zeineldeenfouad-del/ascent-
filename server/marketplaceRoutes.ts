@@ -92,7 +92,7 @@ interface RegisterMarketplaceDeps {
   extractErrorDetails: (err: unknown) => { status: number; message: string };
 }
 
-function createRateLimiter(maxRequests: number, windowMs: number) {
+export function createRateLimiter(maxRequests: number, windowMs: number) {
   const buckets = new Map<string, { count: number; resetAt: number }>();
   return (req: Request, res: Response, next: NextFunction) => {
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
@@ -111,6 +111,14 @@ function createRateLimiter(maxRequests: number, windowMs: number) {
     existing.count += 1;
     next();
   };
+}
+
+/**
+ * Whether a record saved under an email address belongs to this user. Anyone can sign up with
+ * someone else's address, so an unverified email never counts.
+ */
+export function ownsEmail(user: VerifiedUser, email: string | undefined): boolean {
+  return user.emailVerified && Boolean(user.email) && email?.trim().toLowerCase() === user.email;
 }
 
 function isAdminUser(user: VerifiedUser | null): boolean {
@@ -787,10 +795,10 @@ export function registerMarketplaceRoutes({
     const authorEmail = user?.email || String(body.authorEmail ?? '').trim().toLowerCase();
     const authorName = String(body.authorName || user?.email?.split('@')[0] || 'Ascent Customer').slice(0, 60);
     const verifiedPurchase = Boolean(
-      authorEmail &&
+      user &&
         store.orders.some(
           (o) =>
-            o.customerEmail.toLowerCase() === authorEmail &&
+            ownsEmail(user, o.customerEmail) &&
             o.itemsSummary.toLowerCase().includes(product.title.toLowerCase()),
         ),
     );
@@ -887,7 +895,7 @@ export function registerMarketplaceRoutes({
     }
     const store = readStore();
     const collections = store.wishlists.filter(
-      (w) => w.ownerUid === user.uid || w.ownerEmail.toLowerCase() === user.email,
+      (w) => w.ownerUid === user.uid || ownsEmail(user, w.ownerEmail),
     );
     res.json({ ok: true, collections });
   });
@@ -934,7 +942,7 @@ export function registerMarketplaceRoutes({
       return;
     }
     const existing = store.wishlists[idx];
-    if (existing.ownerUid !== user.uid && existing.ownerEmail.toLowerCase() !== user.email) {
+    if (existing.ownerUid !== user.uid && !ownsEmail(user, existing.ownerEmail)) {
       res.status(403).json({ error: 'Not authorized to modify this collection.' });
       return;
     }
@@ -960,7 +968,7 @@ export function registerMarketplaceRoutes({
     }
     const store = readStore();
     store.wishlists = store.wishlists.filter(
-      (w) => !(w.id === req.params.id && (w.ownerUid === user.uid || w.ownerEmail.toLowerCase() === user.email)),
+      (w) => !(w.id === req.params.id && (w.ownerUid === user.uid || ownsEmail(user, w.ownerEmail))),
     );
     writeStore(store);
     res.json({ ok: true });
@@ -977,7 +985,7 @@ export function registerMarketplaceRoutes({
     const sellers = isAdminUser(user)
       ? store.sellers
       : store.sellers.filter(
-          (s) => s.ownerUid === user.uid || s.ownerEmail.toLowerCase() === user.email,
+          (s) => s.ownerUid === user.uid || ownsEmail(user, s.ownerEmail),
         );
     res.json({ ok: true, sellers });
   });
@@ -1039,7 +1047,7 @@ export function registerMarketplaceRoutes({
     }
     if (user) {
       const seller = store.sellers.find(
-        (s) => s.ownerUid === user.uid || s.ownerEmail.toLowerCase() === user.email,
+        (s) => s.ownerUid === user.uid || ownsEmail(user, s.ownerEmail),
       );
       const list = seller
         ? store.promotions.filter((p) => p.sellerId === seller.id || p.status === 'active')
@@ -1141,7 +1149,7 @@ export function registerMarketplaceRoutes({
     const tickets = isAdminUser(user)
       ? store.tickets
       : store.tickets.filter(
-          (t) => t.userUid === user.uid || t.userEmail.toLowerCase() === user.email,
+          (t) => t.userUid === user.uid || ownsEmail(user, t.userEmail),
         );
     res.json({ ok: true, tickets: [...tickets].sort((a, b) => b.updatedAt - a.updatedAt) });
   });
@@ -1198,7 +1206,7 @@ export function registerMarketplaceRoutes({
     }
     const ticket = store.tickets[idx];
     const admin = isAdminUser(user);
-    if (!admin && ticket.userUid !== user.uid && ticket.userEmail.toLowerCase() !== user.email) {
+    if (!admin && ticket.userUid !== user.uid && !ownsEmail(user, ticket.userEmail)) {
       res.status(403).json({ error: 'Not authorized to update this ticket.' });
       return;
     }
@@ -1240,7 +1248,7 @@ export function registerMarketplaceRoutes({
     }
     const store = readStore();
     const items = store.notifications.filter(
-      (n) => n.userUid === user.uid || n.userEmail.toLowerCase() === user.email,
+      (n) => n.userUid === user.uid || ownsEmail(user, n.userEmail),
     );
     res.json({ ok: true, notifications: items.slice(0, 60) });
   });
@@ -1253,7 +1261,7 @@ export function registerMarketplaceRoutes({
     }
     const store = readStore();
     const note = store.notifications.find(
-      (n) => n.id === req.params.id && (n.userUid === user.uid || n.userEmail.toLowerCase() === user.email),
+      (n) => n.id === req.params.id && (n.userUid === user.uid || ownsEmail(user, n.userEmail)),
     );
     if (note) {
       note.read = true;
@@ -1270,7 +1278,7 @@ export function registerMarketplaceRoutes({
     }
     const store = readStore();
     const tx = store.rewards.filter(
-      (r) => r.userUid === user.uid || r.userEmail.toLowerCase() === user.email,
+      (r) => r.userUid === user.uid || ownsEmail(user, r.userEmail),
     );
     const balance = tx.reduce((sum, item) => sum + item.points, 0);
     const lifetimeEarned = tx.filter((i) => i.points > 0).reduce((s, i) => s + i.points, 0);
@@ -1291,7 +1299,7 @@ export function registerMarketplaceRoutes({
     }
     const allowedIds = new Set(
       store.orders
-        .filter((o) => o.customerEmail.toLowerCase() === user.email)
+        .filter((o) => ownsEmail(user, o.customerEmail))
         .map((o) => o.id),
     );
     const meta: Record<string, MarketplaceOrderMeta> = {};
@@ -1313,8 +1321,12 @@ export function registerMarketplaceRoutes({
       res.status(404).json({ error: 'Order not found.' });
       return;
     }
-    if (!isAdminUser(user) && order.customerEmail.toLowerCase() !== user.email) {
-      res.status(403).json({ error: 'Not authorized to request a return on this order.' });
+    if (!isAdminUser(user) && !ownsEmail(user, order.customerEmail)) {
+      res.status(403).json({
+        error: user.emailVerified
+          ? 'Not authorized to request a return on this order.'
+          : 'Verify your email address to manage your orders. You can send the link from your account profile.',
+      });
       return;
     }
     const body = (req.body ?? {}) as { type?: 'cancel' | 'return'; reason?: string };
@@ -1374,7 +1386,7 @@ export function registerMarketplaceRoutes({
     }
     const orderId = String((req.body as { orderId?: string } | undefined)?.orderId ?? '');
     const store = readStore();
-    const order = store.orders.find((o) => o.id === orderId && o.customerEmail.toLowerCase() === user.email);
+    const order = store.orders.find((o) => o.id === orderId && ownsEmail(user, o.customerEmail));
     if (!order) {
       res.status(404).json({ error: 'Matching order not found.' });
       return;
@@ -1385,7 +1397,7 @@ export function registerMarketplaceRoutes({
       return;
     }
     const lifetime = store.rewards
-      .filter((r) => r.userEmail.toLowerCase() === user.email && r.points > 0)
+      .filter((r) => ownsEmail(user, r.userEmail) && r.points > 0)
       .reduce((s, r) => s + r.points, 0);
     const pts = calculatePurchaseRewardPoints(order.totalAmount, lifetime);
     if (pts > 0) {
@@ -2075,13 +2087,13 @@ export function registerMarketplaceRoutes({
     }
     const store = readStore();
     store.wishlists = store.wishlists.filter(
-      (w) => w.ownerUid !== user.uid && w.ownerEmail.toLowerCase() !== user.email,
+      (w) => w.ownerUid !== user.uid && !ownsEmail(user, w.ownerEmail),
     );
     store.notifications = store.notifications.filter(
-      (n) => n.userUid !== user.uid && n.userEmail.toLowerCase() !== user.email,
+      (n) => n.userUid !== user.uid && !ownsEmail(user, n.userEmail),
     );
     store.looks = store.looks.filter(
-      (l) => l.ownerUid !== user.uid && l.ownerEmail?.toLowerCase() !== user.email,
+      (l) => l.ownerUid !== user.uid && !ownsEmail(user, l.ownerEmail),
     );
     appendAuditLog(store, user.uid, user.email, 'account.delete_data', 'account', user.uid, 'Purged personal wishlists, notifications, and looks');
     writeStore(store);

@@ -1487,7 +1487,7 @@ export default function App() {
         body: `Hello ${savedOrder.customerName},\n\nYour order (${savedOrder.orderNumber}) has been received.\n\nItems:\n${savedOrder.itemsSummary}\n\nPayment: ${
           savedOrder.paymentMethod === 'cash_whatsapp'
             ? `Cash on Delivery / WhatsApp (${OWNER_WHATSAPP_DISPLAY})`
-            : 'Online Payment — Pending Provider Verification'
+            : 'Card order, not paid'
         }\nTotal: $${savedOrder.totalAmount.toFixed(2)}\n\n— Ascent Shop`,
         type: 'order',
         createdAt: now,
@@ -1546,9 +1546,8 @@ export default function App() {
     phoneVerified: boolean;
     shippingAddress: string;
     city: string;
+    country: CountryCode;
     paymentMethod: PaymentMethod;
-    cardBrand?: string;
-    cardLast4?: string;
     whatsappNotified?: boolean;
     promoCode?: string;
   }): Promise<OrderRecord> => {
@@ -1559,7 +1558,7 @@ export default function App() {
       phone: shipping.phone,
       shippingAddress: shipping.shippingAddress,
       city: shipping.city,
-      country: profile.country,
+      country: shipping.country,
       shippingMethod: 'standard',
       paymentMethod: shipping.paymentMethod,
       promoCode: shipping.promoCode,
@@ -1596,7 +1595,8 @@ export default function App() {
           onUpdateCartQuantity={handleUpdateStudioCartQty}
           onRemoveCartItem={handleRemoveStudioCartItem}
           onPlaceOrder={handlePlaceStudioOrder}
-          deliveryFor={(subtotalUsd) => deliveryCharges(subtotalUsd, profile.country, 'standard', settings)}
+          defaultCountry={profile.country}
+          deliveryFor={(subtotalUsd, country) => deliveryCharges(subtotalUsd, country, 'standard', settings)}
           onOpenCatalog={() => setCatalogOpen(true)}
           onOpen3DCatalog={() => setCatalog3DOpen(true)}
           onOpenLooksModal={(thumb) => {

@@ -32,7 +32,7 @@ import {
   saveActiveIccProfile,
   verifyIccProfileWithSharp,
 } from './iccProfiles.ts';
-import { runProductionJob, saveSourceArtwork } from './productionQueue.ts';
+import { runProductionJob, saveSourceArtwork, trimProductionJobs } from './productionQueue.ts';
 
 interface VerifiedUser {
   uid: string;
@@ -311,8 +311,10 @@ export function registerCustomizationRoutes({
         updatedAt: Date.now(),
       };
 
-      store.productionJobs = [record, ...store.productionJobs].slice(0, 250);
-      writeStore(store);
+      // Read again: orders may have been saved while the files were being generated.
+      const latest = readStore();
+      latest.productionJobs = trimProductionJobs([record, ...latest.productionJobs]);
+      writeStore(latest);
 
       const { accessTokenHash: _hiddenHash, ...publicRecord } = record;
       res.json({
@@ -516,9 +518,8 @@ export function registerCustomizationRoutes({
   app.delete('/api/tryon/jobs/:id/photo', writeLimiter, async (req: Request, res: Response) => {
     const jobId = String(req.params.id || '').replace(/[^a-zA-Z0-9_-]/g, '');
     const user = await verifyBearer(req);
-    const store = readStore();
-    const job = store.tryOnJobs.find((j) => j.id === jobId);
-    if (!job) {
+    const requested = readStore().tryOnJobs.find((j) => j.id === jobId);
+    if (!requested) {
       res.status(404).json({ error: 'Try-on job not found.' });
       return;
     }
@@ -526,8 +527,8 @@ export function registerCustomizationRoutes({
     const providedDeleteToken = String(
       req.header('X-Tryon-Delete-Token') || req.query.token || '',
     ).trim();
-    const tokenAuthorized = safeTokenMatch(providedDeleteToken, job.deleteTokenHash);
-    const ownerAuthorized = Boolean(user && user.uid === job.ownerUid);
+    const tokenAuthorized = safeTokenMatch(providedDeleteToken, requested.deleteTokenHash);
+    const ownerAuthorized = Boolean(user && user.uid === requested.ownerUid);
     if (!tokenAuthorized && !ownerAuthorized) {
       const admin = await requireAdmin(req, res);
       if (!admin) return;
@@ -540,6 +541,13 @@ export function registerCustomizationRoutes({
           fs.unlinkSync(p);
         }
       }
+    }
+    // Read again: orders may have been saved while the request was being authorized.
+    const store = readStore();
+    const job = store.tryOnJobs.find((j) => j.id === jobId);
+    if (!job) {
+      res.status(404).json({ error: 'Try-on job not found.' });
+      return;
     }
     job.hasPrivatePhoto = false;
     job.hasGarmentReference = false;
