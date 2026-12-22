@@ -2,7 +2,7 @@
 
 **Updated:** 2026-12-11  
 **Branch:** `develop`  
-**Reference:** [Ascent_Shop_Implementation_Execution_Plan.md](../../Ascent_Shop_Implementation_Execution_Plan.md)
+**Scope:** the separate rebuild in `apps/` and `packages/`. For the published shop, see [REMAINING_WORK.md](../REMAINING_WORK.md)
 
 ---
 
