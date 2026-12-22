@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, QrCode, Smartphone, X } from 'lucide-react';
 import { ClothProductThumbnail } from './ClothProductThumbnail';
 import type { GarmentColor, GarmentType } from '../types/studio';
@@ -9,13 +9,18 @@ interface StandardArModalProps {
   garmentLabel: string;
   color: GarmentColor;
   toneHex?: string;
+  /** Uploaded model, used if the garment on the stage can't be exported. */
   glbUrl?: string;
-  usdzUrl?: string;
-  onExportCustomizedGlb?: () => Promise<string | null>;
-  onExportCustomizedUsdz?: () => Promise<string | null>;
+  /** Object URL of a GLB of the garment as designed; this window revokes it. */
+  onExportCustomizedGlb: () => Promise<string>;
   onClose: () => void;
   onOpenLiveBeta?: () => void;
 }
+
+type ModelViewer = HTMLElement & { canActivateAR: boolean };
+
+// Google AI Studio's development preview, which only its signed-in developer can open
+const isPrivatePreview = () => window.location.hostname.startsWith('ais-dev-');
 
 export function StandardArModal({
   open,
@@ -24,102 +29,107 @@ export function StandardArModal({
   color,
   toneHex,
   glbUrl,
-  usdzUrl,
   onExportCustomizedGlb,
-  onExportCustomizedUsdz,
   onClose,
   onOpenLiveBeta,
 }: StandardArModalProps) {
-  const [viewerReady, setViewerReady] = useState(false);
-  const [liveGlbUrl, setLiveGlbUrl] = useState<string | null>(null);
-  const [liveUsdzUrl, setLiveUsdzUrl] = useState<string | null>(null);
-  const [exportingAr, setExportingAr] = useState(false);
+  const [model, setModel] = useState<{ url: string; live: boolean } | null>(null);
+  const [modelError, setModelError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [arSupported, setArSupported] = useState<boolean | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [qrError, setQrError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
+  const [isMobile] = useState(() => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
+  const viewerRef = useRef<ModelViewer | null>(null);
 
-  const shareUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}${window.location.pathname}?arGarment=${encodeURIComponent(garment)}&arColor=${encodeURIComponent(toneHex || color)}`
-      : '';
+  // The studio passes a new function on every render, which must not restart the export
+  const exportRef = useRef(onExportCustomizedGlb);
+  exportRef.current = onExportCustomizedGlb;
+
+  const shareUrl = `${window.location.origin}${window.location.pathname}?arGarment=${encodeURIComponent(garment)}&arColor=${encodeURIComponent(toneHex || color)}`;
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    let createdGlb: string | null = null;
-    let createdUsdz: string | null = null;
-    setIsMobile(/Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
-    setLiveGlbUrl(null);
-    setLiveUsdzUrl(null);
+    let liveUrl: string | null = null;
+    setModel(null);
+    setModelError(null);
+    setArSupported(null);
 
-    const prepareArAssets = async () => {
-      setExportingAr(true);
+    const prepare = async () => {
       try {
-        // Prefer real-time exported GLB/USDZ carrying the customer's exact artwork and fabric color
-        const [exportedGlb, exportedUsdz] = await Promise.all([
-          onExportCustomizedGlb ? onExportCustomizedGlb().catch(() => null) : Promise.resolve(null),
-          onExportCustomizedUsdz ? onExportCustomizedUsdz().catch(() => null) : Promise.resolve(null),
+        const [, exported] = await Promise.all([
+          import('@google/model-viewer'),
+          exportRef.current().catch((error: unknown) => {
+            if (!glbUrl) throw error;
+            console.warn('AR export failed, using the uploaded model.', error);
+            return null;
+          }),
         ]);
         if (cancelled) {
-          if (exportedGlb) URL.revokeObjectURL(exportedGlb);
-          if (exportedUsdz) URL.revokeObjectURL(exportedUsdz);
+          if (exported) URL.revokeObjectURL(exported);
           return;
         }
-        if (exportedGlb) {
-          createdGlb = exportedGlb;
-          setLiveGlbUrl(exportedGlb);
+        liveUrl = exported;
+        setModel(exported ? { url: exported, live: true } : { url: glbUrl!, live: false });
+      } catch (error) {
+        console.error('AR model could not be prepared.', error);
+        if (!cancelled) {
+          setModelError(error instanceof Error ? error.message : 'Something went wrong.');
         }
-        if (exportedUsdz) {
-          createdUsdz = exportedUsdz;
-          setLiveUsdzUrl(exportedUsdz);
-        }
-        const effectiveGlb = exportedGlb || glbUrl;
-        if (effectiveGlb) {
-          await import('@google/model-viewer');
-          if (!cancelled) setViewerReady(true);
-        } else {
-          if (!cancelled) setViewerReady(false);
-        }
-      } catch {
-        if (!cancelled) setViewerReady(false);
-      } finally {
-        if (!cancelled) setExportingAr(false);
       }
     };
-
-    void prepareArAssets();
-
-    if (shareUrl) {
-      setQrError(null);
-      fetch('/api/ar/qr', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: shareUrl }),
-      })
-        .then((r) => r.json())
-        .then((data) => {
-          if (!cancelled) {
-            if (data?.dataUrl) setQrDataUrl(data.dataUrl);
-            else setQrError(data?.error || 'Could not generate QR code.');
-          }
-        })
-        .catch(() => {
-          if (!cancelled) setQrError('Could not generate QR code.');
-        });
-    }
+    void prepare();
 
     return () => {
       cancelled = true;
-      if (createdGlb) URL.revokeObjectURL(createdGlb);
-      if (createdUsdz) URL.revokeObjectURL(createdUsdz);
+      if (liveUrl) URL.revokeObjectURL(liveUrl);
     };
-  }, [open, glbUrl, shareUrl, onExportCustomizedGlb, onExportCustomizedUsdz]);
+  }, [open, garment, color, toneHex, glbUrl, attempt]);
+
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewer || !model) return;
+    const onLoad = () => setArSupported(viewer.canActivateAR);
+    const onError = () => {
+      setModel(null);
+      setModelError('The 3D viewer could not open the model.');
+    };
+    viewer.addEventListener('load', onLoad);
+    viewer.addEventListener('error', onError);
+    return () => {
+      viewer.removeEventListener('load', onLoad);
+      viewer.removeEventListener('error', onError);
+    };
+  }, [model]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setQrDataUrl(null);
+    setQrError(null);
+    fetch('/api/ar/qr', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: shareUrl }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.dataUrl) setQrDataUrl(data.dataUrl);
+        else setQrError(data?.error || 'Could not generate QR code.');
+      })
+      .catch(() => {
+        if (!cancelled) setQrError('Could not generate QR code.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, shareUrl]);
 
   if (!open) return null;
 
-  const activeGlbSrc = liveGlbUrl || glbUrl;
-  const activeUsdzSrc = liveUsdzUrl || usdzUrl;
   const ModelViewerTag = 'model-viewer' as unknown as React.ElementType;
 
   return (
@@ -127,14 +137,14 @@ export function StandardArModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#040713]/80 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label="Standard WebAR Preview"
+      aria-label={`View ${garmentLabel} in AR`}
     >
-      <div className="relative w-full max-w-2xl overflow-hidden rounded-2xl border border-[#232E66] bg-[#0B1130] text-[#F3F1FF] shadow-2xl">
+      <div className="relative max-h-full w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#232E66] bg-[#0B1130] text-[#F3F1FF] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[#232E66] px-5 py-4">
           <div>
             <h2 className="font-display text-lg font-bold">View {garmentLabel} in AR</h2>
             <p className="text-xs text-[#A7B0D6]">
-              Level A Standard WebAR · WebXR, Android Scene Viewer &amp; iOS Quick Look
+              See it life-size in your room with your phone camera
             </p>
           </div>
           <button
@@ -149,22 +159,37 @@ export function StandardArModal({
 
         <div className="grid gap-5 p-5 md:grid-cols-2">
           <div className="flex flex-col items-center justify-center overflow-hidden rounded-xl border border-[#232E66] bg-[#060A1F] p-3">
-            {activeGlbSrc && viewerReady ? (
+            {model ? (
               <div className="w-full space-y-2">
                 <ModelViewerTag
-                  src={activeGlbSrc}
-                  ios-src={activeUsdzSrc || undefined}
-                  alt={`${garmentLabel} customized AR 3D Model`}
+                  ref={viewerRef}
+                  src={model.url}
+                  alt={`${garmentLabel} 3D model`}
                   ar
-                  ar-modes="webxr scene-viewer quick-look"
+                  // Android's Scene Viewer is a separate app and can't open a model made in this page
+                  ar-modes={model.live ? 'webxr quick-look' : 'webxr scene-viewer quick-look'}
+                  loading="eager"
                   camera-controls
+                  touch-action="pan-y"
                   shadow-intensity="0.8"
                   style={{ width: '100%', height: '260px', backgroundColor: 'transparent' }}
-                />
-                <p className="text-center text-[10.5px] text-emerald-300">
-                  {liveGlbUrl
-                    ? 'Customized garment exported live for AR placement.'
-                    : 'Using licensed production GLB/USDZ model.'}
+                >
+                  <button
+                    slot="ar-button"
+                    type="button"
+                    className="absolute inset-x-4 bottom-2 h-11 rounded-xl bg-[#2563EB] text-sm font-semibold text-white shadow-lg"
+                  >
+                    Place in your room
+                  </button>
+                </ModelViewerTag>
+                <p className="text-center text-[11px] text-[#A7B0D6]" aria-live="polite">
+                  {arSupported === null
+                    ? 'Opening the 3D model…'
+                    : arSupported
+                      ? 'Tap the button, then point your camera at the floor.'
+                      : isMobile
+                        ? 'You can turn the model here, but this browser cannot place it in your room. Try Safari on iPhone or Chrome on Android.'
+                        : 'Drag to turn it. Scan the code with your phone to place it in your room.'}
                 </p>
               </div>
             ) : (
@@ -179,11 +204,18 @@ export function StandardArModal({
                     className="h-full w-full object-contain"
                   />
                 </div>
-                <p className="max-w-xs text-[11.5px] leading-relaxed text-[#A7B0D6]">
-                  {exportingAr
-                    ? 'Exporting customized garment into GLB/USDZ for AR…'
-                    : 'No GLB/USDZ model is ready for this garment yet. Upload a licensed GLB/USDZ asset in Admin to enable native room-scale placement.'}
+                <p className="max-w-xs text-[11.5px] leading-relaxed text-[#A7B0D6]" role="status">
+                  {modelError ? `Could not prepare AR. ${modelError}` : 'Preparing your garment for AR…'}
                 </p>
+                {modelError && (
+                  <button
+                    type="button"
+                    onClick={() => setAttempt((n) => n + 1)}
+                    className="h-10 rounded-xl border border-[#232E66] bg-[#121A44] px-4 text-xs font-semibold text-[#E2E8F0] hover:border-[#3B82F6]"
+                  >
+                    Try again
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -192,9 +224,9 @@ export function StandardArModal({
             <div className="space-y-3">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-[#93C5FD]">
                 <QrCode className="h-4 w-4" />
-                <span>{isMobile ? 'Mobile AR Handoff Ready' : 'Scan to Open on Phone'}</span>
+                <span>{isMobile ? 'Share this garment' : 'Scan to open on phone'}</span>
               </div>
-              {qrDataUrl ? (
+              {isMobile ? null : qrDataUrl ? (
                 <div className="inline-flex rounded-xl bg-white p-2.5 shadow-sm">
                   <img
                     src={qrDataUrl}
@@ -206,6 +238,15 @@ export function StandardArModal({
                 <div className="flex h-36 w-36 items-center justify-center rounded-xl border border-[#232E66] bg-[#060A1F] text-xs text-[#A7B0D6]">
                   {qrError || 'Generating QR…'}
                 </div>
+              )}
+              <p className="text-[11px] leading-relaxed text-[#A7B0D6]">
+                The link opens this garment and color, without your artwork.
+              </p>
+              {isPrivatePreview() && (
+                <p className="text-[11px] leading-relaxed text-amber-300">
+                  This is a private preview address. Phones may not be able to open it; use your
+                  published shop to share AR.
+                </p>
               )}
               <div className="flex items-center gap-2">
                 <button

@@ -26,7 +26,7 @@ Sign in to the ASCENT SHOP Owner Admin Panel and open **3D Studio & Print Produc
 
 ## 4. Monitoring AR & AI Virtual Try-On Health
 
-- **Standard WebAR (Level A):** Enabled automatically in customer browsers via lazy-loaded `@google/model-viewer` with GLB/USDZ export and QR handoff.
+- **Standard WebAR (Level A):** Enabled automatically in customer browsers via lazy-loaded `@google/model-viewer`. The garment is exported to GLB in the browser (`src/three/arExport.ts`); `model-viewer` converts it to USDZ on iPhone. The QR code opens the same garment and colour, without the customer's artwork, on the address the shop is being viewed from, so share it from the published shop.
 - **MediaPipe Live AR Beta (Level B):** Works client-side using `/mediapipe-wasm`; no server GPU needed.
 - **AI Virtual Try-On Worker:** Configure `VTON_WORKER_URL` and `VTON_WEBHOOK_SECRET` in server environment variables to activate live inference against your isolated GPU container (`infrastructure/vton-worker/`). While unset, the UI honestly reports the worker as awaiting GPU deployment.
 

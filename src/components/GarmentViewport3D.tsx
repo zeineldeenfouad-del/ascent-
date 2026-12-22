@@ -62,6 +62,7 @@ import {
   type PrintSurfaceMode,
 } from '../three/fabricTextures';
 import { buildGarmentModel, type BuiltGarment } from '../three/garmentBuilder';
+import { exportGarmentGlb } from '../three/arExport';
 import { isModelReady, isModelled, loadModel, sleeveTone } from '../three/modelledGarments';
 
 export type GarmentCameraPreset = DesignSide | 'collar';
@@ -73,8 +74,8 @@ export interface GarmentViewportHandle {
   triggerShake: (strength?: number) => void;
   captureSnapshot: () => string | null;
   captureDualViews: () => { front: string | null; back: string | null };
-  exportCustomizedGlb: () => Promise<string | null>;
-  exportCustomizedUsdz: () => Promise<string | null>;
+  /** Object URL of a GLB of the garment as shown; the caller revokes it. Rejects on failure. */
+  exportCustomizedGlb: () => Promise<string>;
 }
 
 export type StageTheme = 'studio' | 'obsidian';
@@ -113,8 +114,7 @@ interface SceneApi {
   triggerShake: (strength?: number) => void;
   captureSnapshot: () => string | null;
   captureDualViews: () => { front: string | null; back: string | null };
-  exportCustomizedGlb: () => Promise<string | null>;
-  exportCustomizedUsdz: () => Promise<string | null>;
+  exportCustomizedGlb: () => Promise<string>;
 }
 
 interface ProjectedFrameState {
@@ -191,6 +191,14 @@ function detectSoftwareWebGL(): boolean {
     return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
   } catch {
     return true;
+  }
+}
+
+async function until(ready: () => boolean, timeoutMessage: string, timeoutMs = 15_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!ready()) {
+    if (Date.now() > deadline) throw new Error(timeoutMessage);
+    await new Promise((resolve) => setTimeout(resolve, 50));
   }
 }
 
@@ -660,6 +668,8 @@ function GarmentStageScene({
   const [builtGarment, setBuiltGarment] = useState<BuiltGarment | null>(null);
   const [customGltfRoot, setCustomGltfRoot] = useState<THREE.Group | null>(null);
   const builtRef = useRef<BuiltGarment | null>(null);
+  // which garment builtRef holds, once built from its loaded model rather than the stand-in shape
+  const builtModelRef = useRef<GarmentType | null>(null);
 
   // Rebuild once this garment's model has arrived
   const [, setLoadedModels] = useState(0);
@@ -1068,6 +1078,7 @@ function GarmentStageScene({
     );
 
     builtRef.current = built;
+    builtModelRef.current = modelReady ? garment : null;
     uvCacheRef.current = {
       front: built.frontPrintMeshes[0]
         ? { mesh: built.frontPrintMeshes[0], tris: buildUvTriangles(built.frontPrintMeshes[0]) }
@@ -1415,44 +1426,15 @@ function GarmentStageScene({
         }
       },
       exportCustomizedGlb: async () => {
+        const { garment: wanted } = propsRef.current;
+        // A phone opening an AR link gets here before the garment's model has arrived
+        if (!(await loadModel(wanted))) throw new Error('The 3D model could not be downloaded.');
+        setLoadedModels((n) => n + 1); // a retry can be the first time the model arrives
+        await until(() => builtModelRef.current === wanted, 'The garment took too long to load.');
         refreshTextures();
         const built = builtRef.current;
-        if (!built?.group) return null;
-        try {
-          const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js');
-          const exporter = new GLTFExporter();
-          const result = await new Promise<ArrayBuffer | Record<string, unknown>>((resolve, reject) => {
-            exporter.parse(
-              built.group,
-              (out) => resolve(out as ArrayBuffer | Record<string, unknown>),
-              (err) => reject(err),
-              { binary: true },
-            );
-          });
-          if (result instanceof ArrayBuffer) {
-            return URL.createObjectURL(new Blob([result], { type: 'model/gltf-binary' }));
-          }
-          return URL.createObjectURL(
-            new Blob([JSON.stringify(result)], { type: 'model/gltf+json' }),
-          );
-        } catch {
-          return null;
-        }
-      },
-      exportCustomizedUsdz: async () => {
-        refreshTextures();
-        const built = builtRef.current;
-        if (!built?.group) return null;
-        try {
-          const { USDZExporter } = await import('three/examples/jsm/exporters/USDZExporter.js');
-          const exporter = new USDZExporter();
-          const arrayBuf = await exporter.parseAsync(built.group);
-          return URL.createObjectURL(
-            new Blob([arrayBuf], { type: 'model/vnd.usdz+zip' }),
-          );
-        } catch {
-          return null;
-        }
+        if (!built) throw new Error('The garment is not ready yet.');
+        return URL.createObjectURL(await exportGarmentGlb(built.group, wanted));
       },
       captureDualViews: () => {
         refreshTextures();
@@ -2452,10 +2434,11 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
         captureSnapshot: () => sceneApiRef.current?.captureSnapshot() ?? null,
         captureDualViews: () =>
           sceneApiRef.current?.captureDualViews() ?? { front: null, back: null },
-        exportCustomizedGlb: () =>
-          sceneApiRef.current?.exportCustomizedGlb() ?? Promise.resolve(null),
-        exportCustomizedUsdz: () =>
-          sceneApiRef.current?.exportCustomizedUsdz() ?? Promise.resolve(null),
+        exportCustomizedGlb: async () => {
+          if (!isWebGLAvailable()) throw new Error('This browser cannot show 3D models.');
+          await until(() => sceneApiRef.current !== null, 'The 3D studio took too long to start.');
+          return sceneApiRef.current!.exportCustomizedGlb();
+        },
       }),
       [],
     );

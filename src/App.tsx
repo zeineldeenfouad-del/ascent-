@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { AnimatedIntro } from './components/AnimatedIntro';
 import { Catalog40Modal } from './components/Catalog40Modal';
@@ -341,12 +341,13 @@ function formatAuthError(err: unknown): { code: string; message: string } {
 
 export default function App() {
   const [showIntro, setShowIntro] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? !window.location.search.includes('autostart=1') : true,
+    typeof window !== 'undefined' ? !/autostart=1|arGarment=/.test(window.location.search) : true,
   );
 
   // Navigation state
   const [activeTab, setActiveTab] = useState<MarketplaceTab>('home');
   const [secondaryView, setSecondaryView] = useState<SecondaryView>('none');
+  const openArOnStart = useRef(false);
   const [selectedCategoryId, setSelectedCategoryId] = useState<MarketplaceCategoryId>('mens-clothing');
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -491,9 +492,15 @@ export default function App() {
         color: isWhite ? 'white' : 'black',
         ...(isHex ? { fabricToneHex: arColor! } : {}),
       }));
+      openArOnStart.current = true;
       setSecondaryView('studio');
     }
   }, []);
+
+  // The link opens AR once; coming back to the studio later doesn't
+  useEffect(() => {
+    if (secondaryView === 'studio') openArOnStart.current = false;
+  }, [secondaryView]);
 
   useEffect(() => {
     try {
@@ -1589,6 +1596,7 @@ export default function App() {
             products.find((p) => p.garmentType === studioConfig.garment && p.model3dUrl)
               ?.model3dUrl
           }
+          openArOnStart={openArOnStart.current}
           priceOverrides={garmentPriceOverrides}
           onChangeConfig={setStudioConfig}
           onAddToCart={handleAddStudioToCart}

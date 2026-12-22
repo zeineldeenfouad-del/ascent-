@@ -156,6 +156,8 @@ interface StudioViewProps {
   cart: CartItem[];
   savedLooksCount?: number;
   activeModel3dUrl?: string;
+  /** Opened from an AR link: show the AR window straight away. */
+  openArOnStart?: boolean;
   priceOverrides?: Partial<Record<StudioConfig['garment'], GarmentPriceOverrideEntry>>;
   onChangeConfig: (updater: (prev: StudioConfig) => StudioConfig) => void;
   onAddToCart: (thumbnailDataUrl: string) => void;
@@ -208,6 +210,7 @@ export function StudioView({
   cart,
   savedLooksCount = 0,
   activeModel3dUrl,
+  openArOnStart = false,
   priceOverrides,
   onChangeConfig,
   onAddToCart,
@@ -249,7 +252,7 @@ export function StudioView({
   const [clothPhysicsEnabled, setClothPhysicsEnabled] = useState(true);
   const [garmentMenuOpen, setGarmentMenuOpen] = useState(false);
   const [quickLookOpen, setQuickLookOpen] = useState(false);
-  const [arModalOpen, setArModalOpen] = useState(false);
+  const [arModalOpen, setArModalOpen] = useState(openArOnStart);
   const [liveArBetaOpen, setLiveArBetaOpen] = useState(false);
   const [tryOnOpen, setTryOnOpen] = useState(false);
   const [printProofOpen, setPrintProofOpen] = useState(false);
@@ -3155,8 +3158,10 @@ export function StudioView({
         color={config.color}
         toneHex={config.fabricToneHex}
         glbUrl={activeModel3dUrl}
-        onExportCustomizedGlb={() => viewportRef.current?.exportCustomizedGlb() ?? Promise.resolve(null)}
-        onExportCustomizedUsdz={() => viewportRef.current?.exportCustomizedUsdz() ?? Promise.resolve(null)}
+        onExportCustomizedGlb={async () => {
+          if (!viewportRef.current) throw new Error('The 3D studio is not open.');
+          return viewportRef.current.exportCustomizedGlb();
+        }}
         onClose={() => setArModalOpen(false)}
         onOpenLiveBeta={() => {
           setArModalOpen(false);
