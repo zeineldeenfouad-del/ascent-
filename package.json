@@ -11,6 +11,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "compress:3d": "node scripts/compress-models.mjs",
+    "compress:images": "node scripts/compress-images.mjs",
     "validate:3d": "tsx scripts/validate-3d-assets.ts",
     "test:e2e": "playwright test tests/e2e/customization.spec.ts"
   },

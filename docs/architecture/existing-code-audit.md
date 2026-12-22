@@ -107,7 +107,7 @@ Every Firebase coupling in the current repository lives in four files (plus `pac
    - `exportAscent40PngDataUrl` in `src/data/designs.ts`.
 3. **Unused or extensionless asset files:**
    - `PHOTO_SLEEVE_REF_URL` and `PHOTO_CHEST_REF_URL` in `src/data/photoClothAssets.ts` (point to extensionless files `public/assets/aistudio/Image_November_23__2026_-_6_17PM_84fc92f8` and `..._6_18PM_3eb602e9`, never imported in `src/`).
-   - `public/assets/aistudio/ASCENT_Streetwear_Design_Lookbook_6dadf1b3.png` (code uses `ASCENT_Streetwear_Design_Lookbook__1__6dadf1b3.png`).
+   - `public/assets/aistudio/ASCENT_Streetwear_Design_Lookbook_6dadf1b3.webp` (code uses `ASCENT_Streetwear_Design_Lookbook__1__6dadf1b3.webp`).
 4. **Duplicated / competing persistence & logic:**
    - **Cart persistence:** `localStorage` (`ascent_shop_cart_v1`) vs. write-only Firestore `users/{uid}/cart` (missing `layers` and never read back).
    - **Order ledger:** `users/{uid}/orders` + `all_orders` + `localStorage` (`ascent_shop_all_orders_v1`, `ascent_shop_local_orders_v1`).

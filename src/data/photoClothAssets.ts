@@ -1,7 +1,7 @@
 import type { GarmentColor, GarmentType } from '../types/studio';
 
 export const PHOTO_MOCKUP_GRID_URL =
-  '/assets/aistudio/Monochrome_Apparel_Mockup_Grid_1f716e9c.png';
+  '/assets/aistudio/Monochrome_Apparel_Mockup_Grid_1f716e9c.webp';
 export const PHOTO_SLEEVE_REF_URL =
   '/assets/aistudio/Image_November_23__2026_-_6_17PM_84fc92f8';
 export const PHOTO_CHEST_REF_URL =

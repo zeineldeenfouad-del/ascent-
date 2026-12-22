@@ -20,9 +20,9 @@ interface CropBox {
 }
 
 const LOOKBOOK_MASTER_SRC =
-  '/assets/aistudio/ASCENT_Streetwear_Design_Lookbook__1__6dadf1b3.png';
+  '/assets/aistudio/ASCENT_Streetwear_Design_Lookbook__1__6dadf1b3.webp';
 const MONOCHROME_MASTER_SRC =
-  '/assets/aistudio/Monochrome_Streetwear_Graphic_Collection_0a9ca3cb.png';
+  '/assets/aistudio/Monochrome_Streetwear_Graphic_Collection_0a9ca3cb.webp';
 
 /**
  * Exact 40 design catalog matching the 4 rows x 10 columns

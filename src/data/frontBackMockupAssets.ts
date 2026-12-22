@@ -1,7 +1,7 @@
 import type { GarmentType } from '../types/studio';
 
 export const FRONT_BACK_GRID_URL =
-  '/assets/aistudio/Complete_Apparel_Catalog_Grid_dd453885.png';
+  '/assets/aistudio/Complete_Apparel_Catalog_Grid_dd453885.webp';
 
 interface NormalizedBox {
   x0: number;

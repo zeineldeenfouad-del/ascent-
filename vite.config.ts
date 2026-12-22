@@ -28,7 +28,12 @@ export default defineConfig(() => {
           const mpWasmSrc = path.resolve(__dirname, 'node_modules/@mediapipe/tasks-vision/wasm');
           const mpWasmDist = path.resolve(distDir, 'mediapipe-wasm');
           if (fs.existsSync(distDir) && fs.existsSync(mpWasmSrc)) {
-            fs.cpSync(mpWasmSrc, mpWasmDist, {recursive: true, force: true});
+            // The ES-module build is a second 15 MB copy that forVisionTasks() doesn't load by default
+            fs.cpSync(mpWasmSrc, mpWasmDist, {
+              recursive: true,
+              force: true,
+              filter: (file) => !path.basename(file).includes('_module_'),
+            });
           }
         },
       },
