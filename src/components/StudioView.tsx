@@ -3173,9 +3173,10 @@ export function StudioView({
         open={liveArBetaOpen}
         garment={config.garment}
         garmentLabel={activeGarmentMeta.label}
-        color={config.color}
-        toneHex={config.fabricToneHex}
-        layers={config.layers}
+        getGarment={async () => {
+          if (!viewportRef.current) throw new Error('The 3D studio is not open.');
+          return viewportRef.current.copyCustomizedGarment();
+        }}
         onClose={() => setLiveArBetaOpen(false)}
       />
 

@@ -62,7 +62,7 @@ import {
   type PrintSurfaceMode,
 } from '../three/fabricTextures';
 import { buildGarmentModel, type BuiltGarment } from '../three/garmentBuilder';
-import { exportGarmentGlb } from '../three/arExport';
+import { copyGarment, exportGarmentGlb } from '../three/arExport';
 import { isModelReady, isModelled, loadModel, sleeveTone } from '../three/modelledGarments';
 
 export type GarmentCameraPreset = DesignSide | 'collar';
@@ -76,6 +76,8 @@ export interface GarmentViewportHandle {
   captureDualViews: () => { front: string | null; back: string | null };
   /** Object URL of a GLB of the garment as shown; the caller revokes it. Rejects on failure. */
   exportCustomizedGlb: () => Promise<string>;
+  /** Copy of the garment as shown, for drawing it on a camera picture. Rejects on failure. */
+  copyCustomizedGarment: () => Promise<THREE.Group>;
 }
 
 export type StageTheme = 'studio' | 'obsidian';
@@ -115,6 +117,7 @@ interface SceneApi {
   captureSnapshot: () => string | null;
   captureDualViews: () => { front: string | null; back: string | null };
   exportCustomizedGlb: () => Promise<string>;
+  copyCustomizedGarment: () => Promise<THREE.Group>;
 }
 
 interface ProjectedFrameState {
@@ -1397,6 +1400,18 @@ function GarmentStageScene({
       activePhysicsRef.current.triggerShake(0.85, preset === 'back' ? 1 : -1);
     };
 
+    const readyGarment = async (): Promise<THREE.Group> => {
+      const { garment: wanted } = propsRef.current;
+      // A phone opening an AR link gets here before the garment's model has arrived
+      if (!(await loadModel(wanted))) throw new Error('The 3D model could not be downloaded.');
+      setLoadedModels((n) => n + 1); // a retry can be the first time the model arrives
+      await until(() => builtModelRef.current === wanted, 'The garment took too long to load.');
+      refreshTextures();
+      const built = builtRef.current;
+      if (!built) throw new Error('The garment is not ready yet.');
+      return built.group;
+    };
+
     sceneApiRef.current = {
       focusSide: (side: DesignSide) => focusPresetImpl(side),
       focusPreset: focusPresetImpl,
@@ -1425,17 +1440,9 @@ function GarmentStageScene({
           return null;
         }
       },
-      exportCustomizedGlb: async () => {
-        const { garment: wanted } = propsRef.current;
-        // A phone opening an AR link gets here before the garment's model has arrived
-        if (!(await loadModel(wanted))) throw new Error('The 3D model could not be downloaded.');
-        setLoadedModels((n) => n + 1); // a retry can be the first time the model arrives
-        await until(() => builtModelRef.current === wanted, 'The garment took too long to load.');
-        refreshTextures();
-        const built = builtRef.current;
-        if (!built) throw new Error('The garment is not ready yet.');
-        return URL.createObjectURL(await exportGarmentGlb(built.group, wanted));
-      },
+      copyCustomizedGarment: async () => copyGarment(await readyGarment(), propsRef.current.garment),
+      exportCustomizedGlb: async () =>
+        URL.createObjectURL(await exportGarmentGlb(await readyGarment(), propsRef.current.garment)),
       captureDualViews: () => {
         refreshTextures();
         const prevPos = camera.position.clone();
@@ -2438,6 +2445,11 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
           if (!isWebGLAvailable()) throw new Error('This browser cannot show 3D models.');
           await until(() => sceneApiRef.current !== null, 'The 3D studio took too long to start.');
           return sceneApiRef.current!.exportCustomizedGlb();
+        },
+        copyCustomizedGarment: async () => {
+          if (!isWebGLAvailable()) throw new Error('This browser cannot show 3D models.');
+          await until(() => sceneApiRef.current !== null, 'The 3D studio took too long to start.');
+          return sceneApiRef.current!.copyCustomizedGarment();
         },
       }),
       [],

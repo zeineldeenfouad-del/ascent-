@@ -98,8 +98,8 @@ function placedGeometry(source: THREE.BufferGeometry, matrix: THREE.Matrix4): TH
   return geometry;
 }
 
-/** The garment as a stand-alone model: upright, life-size, resting on the floor. */
-export function buildArModel(group: THREE.Group, garment: GarmentType): THREE.Group {
+/** Plain copy of the garment, in the coordinates it was modelled in and with ordinary materials. */
+export function copyGarment(group: THREE.Group, garment: GarmentType): THREE.Group {
   const textures = new Map<THREE.Texture, THREE.Texture>();
   const materials = new Map<THREE.Material, THREE.MeshStandardMaterial>();
   const texture = (source: THREE.Texture | null | undefined): THREE.Texture | null => {
@@ -142,9 +142,16 @@ export function buildArModel(group: THREE.Group, garment: GarmentType): THREE.Gr
   group.traverseVisible((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     const source = Array.isArray(object.material) ? object.material[0] : object.material;
-    model.add(new THREE.Mesh(placedGeometry(object.geometry, matrixInGarment(object)), material(source)));
+    const mesh = new THREE.Mesh(placedGeometry(object.geometry, matrixInGarment(object)), material(source));
+    mesh.userData.part = object.userData.part;
+    model.add(mesh);
   });
+  return model;
+}
 
+/** The garment as a stand-alone model: upright, life-size, resting on the floor. */
+export function buildArModel(group: THREE.Group, garment: GarmentType): THREE.Group {
+  const model = copyGarment(group, garment);
   const box = new THREE.Box3().setFromObject(model);
   if (box.isEmpty()) throw new Error('The garment has no shape to export.');
   const size = box.getSize(new THREE.Vector3());

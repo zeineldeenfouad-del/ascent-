@@ -268,6 +268,7 @@ export function buildModelledGarment(options: {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.customDepthMaterial = depth;
+    mesh.userData.part = part;
     if (side) mesh.userData.printableSide = side;
     torsoRigPivot.add(mesh);
     return [mesh];

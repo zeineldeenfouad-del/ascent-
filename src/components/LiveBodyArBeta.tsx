@@ -1,279 +1,173 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, CameraOff, X } from 'lucide-react';
-import { getFrontBackPhotoSliceUrl, hasFrontBackPhotoMockup } from '../data/frontBackMockupAssets';
-import { GRAPHIC_DESIGNS, getDesignPreviewUrl } from '../data/designs';
-import type { GarmentColor, GarmentType, PlacedDesign } from '../types/studio';
+import type { Group } from 'three';
+import { BodyArRenderer, canWearInAr, framingHint, trackingConfidence, type Landmark } from '../three/bodyAr';
+import type { GarmentType } from '../types/studio';
 
 interface LiveBodyArBetaProps {
   open: boolean;
   garment: GarmentType;
   garmentLabel: string;
-  color: GarmentColor;
-  toneHex?: string;
-  layers?: PlacedDesign[];
+  /** Copy of the garment as designed in the studio. */
+  getGarment: () => Promise<Group>;
   onClose: () => void;
 }
 
-interface SmoothPose {
-  cx: number;
-  cy: number;
-  width: number;
-  angle: number;
-  confidence: number;
-}
-
 interface PoseLandmarkerLike {
-  detectForVideo: (
-    video: HTMLVideoElement,
-    timestampMs: number,
-  ) => { landmarks?: Array<Array<{ x: number; y: number; visibility?: number }>> };
-  close?: () => void;
+  detectForVideo: (video: HTMLVideoElement, timestampMs: number) => { landmarks?: Landmark[][] };
+  close: () => void;
 }
 
-export function LiveBodyArBeta({
-  open,
-  garment,
-  garmentLabel,
-  color,
-  toneHex,
-  layers = [],
-  onClose,
-}: LiveBodyArBetaProps) {
+const POSE_MODEL_URL =
+  'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+
+async function loadPoseLandmarker(): Promise<PoseLandmarkerLike> {
+  const vision = await import('@mediapipe/tasks-vision');
+  const fileset = await vision.FilesetResolver.forVisionTasks('/mediapipe-wasm');
+  return vision.PoseLandmarker.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath: POSE_MODEL_URL },
+    runningMode: 'VIDEO',
+    numPoses: 1,
+  });
+}
+
+export function LiveBodyArBeta({ open, garment, garmentLabel, getGarment, onClose }: LiveBodyArBetaProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const rafRef = useRef<number | null>(null);
-  const poseRef = useRef<PoseLandmarkerLike | null>(null);
-  const smoothRef = useRef<SmoothPose | null>(null);
-  const artworkMapRef = useRef<Map<string, HTMLImageElement>>(new Map());
-  const [status, setStatus] = useState<'idle' | 'starting' | 'active' | 'denied' | 'error'>('idle');
-  const [statusNote, setStatusNote] = useState('Click Start Camera to enable MediaPipe torso tracking.');
-  const [trackingConfidence, setTrackingConfidence] = useState(0);
+  const pictureRef = useRef<HTMLCanvasElement | null>(null);
+  const overlayHostRef = useRef<HTMLDivElement | null>(null);
+  /** Undoes everything the running session started. */
+  const endSessionRef = useRef<(() => void) | null>(null);
+  const fitRef = useRef(1);
+  const [fit, setFit] = useState(1);
+  const [aspect, setAspect] = useState(4 / 3);
+  const [status, setStatus] = useState<'idle' | 'starting' | 'active' | 'error'>('idle');
+  const [statusNote, setStatusNote] = useState('');
+  const [confidence, setConfidence] = useState(0);
+  const [following, setFollowing] = useState(false);
+
+  const supported = canWearInAr(garment);
 
   const stopCamera = () => {
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    if (poseRef.current) {
-      try {
-        poseRef.current.close?.();
-      } catch {
-        // ignore close error
-      }
-      poseRef.current = null;
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    }
-    smoothRef.current = null;
-    setTrackingConfidence(0);
+    endSessionRef.current?.();
+    endSessionRef.current = null;
     setStatus('idle');
+    setStatusNote('');
   };
 
-  useEffect(() => {
-    if (!open) {
-      stopCamera();
-      return;
-    }
-    const frontLayers = layers.filter((l) => l.side === 'front');
-    const nextMap = new Map<string, HTMLImageElement>();
-    for (const l of frontLayers) {
-      const designMeta = GRAPHIC_DESIGNS.find((d) => d.id === l.designId);
-      const resolvedUrl = designMeta ? getDesignPreviewUrl(designMeta, color, 512) : '';
-      if (!resolvedUrl) continue;
-      const img = new Image();
-      img.src = resolvedUrl;
-      nextMap.set(l.id, img);
-    }
-    artworkMapRef.current = nextMap;
-    return () => {
-      stopCamera();
-    };
-  }, [open, layers, color]);
+  // closing the window, or picking another garment, ends the session
+  useEffect(() => stopCamera, [open, garment]);
 
   const startTracking = async () => {
     stopCamera();
+    let ended = false;
+    let frame = 0;
+    const cleanups: (() => void)[] = [];
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      cancelAnimationFrame(frame);
+      cleanups.reverse().forEach((cleanup) => cleanup());
+    };
+    endSessionRef.current = end;
+    const fail = (note: string) => {
+      if (ended) return;
+      end();
+      setStatus('error');
+      setStatusNote(note);
+    };
+
     setStatus('starting');
-    setStatusNote('Requesting camera permission and loading MediaPipe WASM…');
+    setFollowing(false);
+    setConfidence(0);
+    setStatusNote('Allow the camera when your browser asks.');
+
+    if (!navigator.mediaDevices?.getUserMedia) return fail('This browser cannot use the camera here.');
+    let stream: MediaStream;
     try {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setStatus('error');
-        setStatusNote('Camera API is unavailable in this browser.');
-        return;
-      }
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 720 } },
         audio: false,
       });
-      streamRef.current = stream;
-      const video = videoRef.current;
-      if (video) {
-        video.srcObject = stream;
-        await video.play();
-      }
-
-      const garmentImg = new Image();
-      const sliceUrl = hasFrontBackPhotoMockup(garment)
-        ? getFrontBackPhotoSliceUrl(garment, 'front', toneHex, 360)
-        : null;
-      if (sliceUrl) garmentImg.src = sliceUrl;
-
-      let poseLandmarker: PoseLandmarkerLike | null = null;
-
-      try {
-        const vision = await import('@mediapipe/tasks-vision');
-        const fileset = await vision.FilesetResolver.forVisionTasks('/mediapipe-wasm');
-        poseLandmarker = await vision.PoseLandmarker.createFromOptions(fileset, {
-          baseOptions: {
-            modelAssetPath:
-              'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
-          },
-          runningMode: 'VIDEO',
-          numPoses: 1,
-        });
-        poseRef.current = poseLandmarker;
-      } catch {
-        setStatusNote('Camera active. MediaPipe pose model could not load offline — showing guide frame.');
-      }
-
-      setStatus('active');
-      if (poseLandmarker) {
-        setStatusNote('Live tracking active. Stand shoulders visible to camera.');
-      }
-
-      let lastTs = 0;
-      const renderLoop = (now: number) => {
-        const c = canvasRef.current;
-        const v = videoRef.current;
-        if (!c || !v || v.readyState < 2) {
-          rafRef.current = requestAnimationFrame(renderLoop);
-          return;
-        }
-        // Throttle to ~30 FPS for mobile thermal hygiene
-        if (now - lastTs < 32) {
-          rafRef.current = requestAnimationFrame(renderLoop);
-          return;
-        }
-        lastTs = now;
-
-        const w = (c.width = v.videoWidth || 640);
-        const h = (c.height = v.videoHeight || 480);
-        const ctx = c.getContext('2d');
-        if (!ctx) return;
-
-        ctx.save();
-        ctx.scale(-1, 1);
-        ctx.drawImage(v, -w, 0, w, h);
-        ctx.restore();
-
-        if (poseLandmarker) {
-          try {
-            const res = poseLandmarker.detectForVideo(v, now);
-            const lm = res.landmarks?.[0];
-            if (lm && lm[11] && lm[12] && lm[23] && lm[24]) {
-              const ls = lm[11];
-              const rs = lm[12];
-              const lh = lm[23];
-              const rh = lm[24];
-              const conf = Math.min(
-                ls.visibility ?? 0.7,
-                rs.visibility ?? 0.7,
-                lh.visibility ?? 0.7,
-                rh.visibility ?? 0.7,
-              );
-              setTrackingConfidence(Math.round(conf * 100));
-
-              if (conf >= 0.55) {
-                const lx = (1 - ls.x) * w;
-                const ly = ls.y * h;
-                const rx = (1 - rs.x) * w;
-                const ry = rs.y * h;
-                const hx = ((1 - lh.x) * w + (1 - rh.x) * w) / 2;
-                const hy = (lh.y * h + rh.y * h) / 2;
-                const shoulderDist = Math.hypot(rx - lx, ry - ly);
-                const target: SmoothPose = {
-                  cx: ((lx + rx) / 2 + hx) / 2,
-                  cy: ((ly + ry) / 2 + hy) / 2,
-                  width: shoulderDist * 1.48,
-                  angle: Math.atan2(ry - ly, rx - lx),
-                  confidence: conf,
-                };
-                const prev = smoothRef.current;
-                const a = 0.25;
-                smoothRef.current = prev
-                  ? {
-                      cx: prev.cx + (target.cx - prev.cx) * a,
-                      cy: prev.cy + (target.cy - prev.cy) * a,
-                      width: prev.width + (target.width - prev.width) * a,
-                      angle: prev.angle + (target.angle - prev.angle) * a,
-                      confidence: target.confidence,
-                    }
-                  : target;
-
-                const sp = smoothRef.current;
-                const drawH = sp.width * 1.18;
-                ctx.save();
-                ctx.translate(sp.cx, sp.cy);
-                ctx.rotate(sp.angle);
-                ctx.globalAlpha = 0.88;
-                if (sliceUrl && garmentImg.complete && garmentImg.naturalWidth > 0) {
-                  ctx.drawImage(garmentImg, -sp.width / 2, -drawH / 2, sp.width, drawH);
-                } else {
-                  ctx.fillStyle = toneHex || (color === 'white' ? '#F3F2EC' : '#15161A');
-                  ctx.fillRect(-sp.width * 0.42, -drawH * 0.42, sp.width * 0.84, drawH * 0.84);
-                }
-                // Composite placed front artwork layers onto the tracked garment torso
-                const frontArtwork = layers.filter((l) => l.side === 'front');
-                for (const l of frontArtwork) {
-                  const artW = sp.width * 0.34 * Math.max(0.3, Math.min(1.6, l.scale || 0.85));
-                  const artH = artW;
-                  const ax = (l.x || 0) * sp.width * 0.28;
-                  const ay = -(l.y || 0) * drawH * 0.24 - drawH * 0.04;
-                  const artImg = artworkMapRef.current.get(l.id);
-                  ctx.save();
-                  ctx.translate(ax, ay);
-                  ctx.rotate(((l.rotation || 0) * Math.PI) / 180);
-                  ctx.globalAlpha = 0.92 * (typeof l.opacity === 'number' ? l.opacity : 1);
-                  if (artImg && artImg.complete && artImg.naturalWidth > 0) {
-                    const ratio = artImg.naturalHeight > 0 ? artImg.naturalWidth / artImg.naturalHeight : 1;
-                    const dw = ratio >= 1 ? artW : artH * ratio;
-                    const dh = ratio >= 1 ? artW / ratio : artH;
-                    ctx.drawImage(artImg, -dw / 2, -dh / 2, dw, dh);
-                  } else if (l.customText) {
-                    ctx.fillStyle = color === 'white' ? '#0F172A' : '#FFFFFF';
-                    ctx.font = `700 ${Math.max(12, Math.round(sp.width * 0.07))}px sans-serif`;
-                    ctx.textAlign = 'center';
-                    ctx.textBaseline = 'middle';
-                    ctx.fillText(l.customText.slice(0, 18), 0, 0);
-                  }
-                  ctx.restore();
-                }
-                ctx.restore();
-              }
-            }
-          } catch {
-            // keep frame alive
-          }
-        }
-
-        rafRef.current = requestAnimationFrame(renderLoop);
-      };
-      rafRef.current = requestAnimationFrame(renderLoop);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (/denied|permission/i.test(msg)) {
-        setStatus('denied');
-        setStatusNote('Camera permission denied. Allow camera access in browser settings.');
-      } else {
-        setStatus('error');
-        setStatusNote('Could not start live AR camera.');
-      }
+    } catch (error) {
+      const denied = error instanceof DOMException && error.name === 'NotAllowedError';
+      return fail(
+        denied
+          ? 'The camera is blocked. Allow it for this site in your browser settings, then try again.'
+          : 'The camera could not be started. Check that no other app is using it.',
+      );
     }
+    const stopStream = () => stream.getTracks().forEach((track) => track.stop());
+    if (ended) return stopStream();
+    cleanups.push(stopStream);
+
+    const video = videoRef.current!;
+    const picture = pictureRef.current!;
+    let pose: PoseLandmarkerLike;
+    let overlay: BodyArRenderer;
+    try {
+      video.srcObject = stream;
+      cleanups.push(() => (video.srcObject = null));
+      await video.play();
+      setStatusNote('Preparing your garment and body tracking…');
+      const [model, landmarker] = await Promise.all([
+        getGarment(),
+        loadPoseLandmarker().then((loaded) => {
+          if (ended) loaded.close();
+          else cleanups.push(() => loaded.close());
+          return loaded;
+        }),
+      ]);
+      if (ended) return;
+      pose = landmarker;
+      // a canvas can't be reused once its renderer is gone, so each session brings its own
+      const canvas = document.createElement('canvas');
+      canvas.className = 'absolute inset-0 h-full w-full object-cover';
+      overlayHostRef.current!.append(canvas);
+      cleanups.push(() => canvas.remove());
+      overlay = new BodyArRenderer(canvas, model, garment);
+      cleanups.push(() => overlay.dispose());
+    } catch (error) {
+      console.warn('Live AR could not start.', error);
+      return fail('Body tracking could not be loaded. Check your connection and try again.');
+    }
+    setStatus('active');
+
+    let lastFrame = 0;
+    let lastReport = 0;
+    const draw = (now: number) => {
+      frame = requestAnimationFrame(draw);
+      if (video.readyState < 2 || now - lastFrame < 30) return; // about 30 pictures a second
+      lastFrame = now;
+      const { videoWidth: width, videoHeight: height } = video;
+      if (picture.width !== width || picture.height !== height) {
+        picture.width = width;
+        picture.height = height;
+        setAspect(width / height);
+      }
+      let landmarks: Landmark[] | undefined;
+      try {
+        landmarks = pose.detectForVideo(video, now).landmarks?.[0];
+      } catch {
+        // one unreadable picture; the next will do
+      }
+      const ctx = picture.getContext('2d')!;
+      ctx.setTransform(-1, 0, 0, 1, width, 0);
+      ctx.drawImage(video, 0, 0, width, height);
+      const found = overlay.update(landmarks, width, height, now, fitRef.current);
+      if (now - lastReport > 250) {
+        lastReport = now;
+        setFollowing(found);
+        setConfidence(landmarks ? Math.round(trackingConfidence(landmarks, garment) * 100) : 0);
+      }
+    };
+    frame = requestAnimationFrame(draw);
   };
 
   if (!open) return null;
+
+  const startNote = supported
+    ? `See it on yourself. ${framingHint(garment)}`
+    : 'Live try-on works with clothes and hats. This item can still be placed in your room with AR.';
 
   return (
     <div
@@ -306,23 +200,51 @@ export function LiveBodyArBeta({
         </div>
 
         <div className="space-y-4 p-5">
-          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-[#232E66] bg-[#060A1F]">
-            <video ref={videoRef} playsInline muted className="hidden" />
-            <canvas ref={canvasRef} className="h-full w-full object-cover" />
+          <div
+            className="relative mx-auto max-h-[62vh] max-w-full overflow-hidden rounded-xl border border-[#232E66] bg-[#060A1F]"
+            style={{ aspectRatio: aspect, width: `min(100%, calc(62vh * ${aspect}))` }}
+          >
+            {/* kept in the page, unseen: phones pause a video that isn't displayed */}
+            <video ref={videoRef} playsInline muted className="pointer-events-none absolute h-px w-px opacity-0" />
+            <canvas ref={pictureRef} className="h-full w-full object-cover" />
+            <div ref={overlayHostRef} className="pointer-events-none absolute inset-0" />
+            {status === 'active' && !following && (
+              <p className="absolute inset-x-4 bottom-4 rounded-lg bg-[#040713]/80 px-3 py-2 text-center text-sm">
+                {framingHint(garment)}
+              </p>
+            )}
             {status !== 'active' && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#060A1F] p-6 text-center">
                 <Camera className="h-10 w-10 text-[#60A5FA]" />
-                <p className="max-w-sm text-sm text-[#CBD5E1]">{statusNote}</p>
+                <p className="max-w-sm text-sm text-[#CBD5E1]">{statusNote || startNote}</p>
               </div>
             )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-[#A7B0D6]">
-              {status === 'active'
-                ? `Tracking confidence: ${trackingConfidence}% · Target ~30 FPS`
-                : statusNote}
-            </div>
+            {status === 'active' ? (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#A7B0D6]">
+                <span>Tracking confidence: {confidence}%</span>
+                <label className="flex items-center gap-2">
+                  <span>Fit</span>
+                  <input
+                    type="range"
+                    min={0.85}
+                    max={1.35}
+                    step={0.01}
+                    value={fit}
+                    onChange={(event) => {
+                      fitRef.current = Number(event.target.value);
+                      setFit(fitRef.current);
+                    }}
+                    aria-label="Garment fit"
+                    className="w-28 accent-[#2563EB]"
+                  />
+                </label>
+              </div>
+            ) : (
+              <span />
+            )}
             <div className="flex gap-2">
               {status === 'active' ? (
                 <button
@@ -337,7 +259,7 @@ export function LiveBodyArBeta({
                 <button
                   type="button"
                   onClick={startTracking}
-                  disabled={status === 'starting'}
+                  disabled={status === 'starting' || !supported}
                   className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#2563EB] px-4 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-60"
                 >
                   <Camera className="h-4 w-4" />
