@@ -1,6 +1,5 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
@@ -9,35 +8,12 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
-      {
-        name: 'copy-unbundled-src-assets',
-        apply: 'build',
-        closeBundle(error?: Error): void {
-          if (error) {
-            return;
-          }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
-          }
-          const mpWasmSrc = path.resolve(__dirname, 'node_modules/@mediapipe/tasks-vision/wasm');
-          const mpWasmDist = path.resolve(distDir, 'mediapipe-wasm');
-          if (fs.existsSync(distDir) && fs.existsSync(mpWasmSrc)) {
-            // The ES-module build is a second 15 MB copy that forVisionTasks() doesn't load by default
-            fs.cpSync(mpWasmSrc, mpWasmDist, {
-              recursive: true,
-              force: true,
-              filter: (file) => !path.basename(file).includes('_module_'),
-            });
-          }
-        },
-      },
     ],
+    build: {
+      // The server serves public/, src/assets/ and the MediaPipe files from where they are.
+      // Copying them into dist/ stored 85 MB twice and pushed the app over AI Studio's 250 MB limit.
+      copyPublicDir: false,
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

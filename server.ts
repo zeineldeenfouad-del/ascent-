@@ -1258,6 +1258,9 @@ ${designCatalogText}`,
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
+    // Not copied into dist/, see vite.config.ts.
+    app.use(express.static(path.resolve(process.cwd(), 'public')));
+    app.use('/src/assets', express.static(path.resolve(process.cwd(), 'src', 'assets')));
     app.get('*', (_req: Request, res: Response) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
