@@ -35,6 +35,7 @@ import {
   hydrateStore,
   type AscentStoreData,
 } from './server/marketplaceStore.ts';
+import { createAiLimiter } from './server/aiLimits.ts';
 import { createRateLimiter, registerMarketplaceRoutes } from './server/marketplaceRoutes.ts';
 import { computeFxSnapshot, fetchLiveUsdToIqdRate } from './server/fxService.ts';
 import { enqueueOrderProductionJobs, startProductionJobs, type TransientLayerArtwork } from './server/productionQueue.ts';
@@ -1014,6 +1015,9 @@ async function startServer() {
     res.status(201).json({ ok: true, message: msg });
   });
 
+  // Covers every AI route, here and in marketplaceRoutes.ts.
+  app.use('/api/ai', createAiLimiter({ readStore, writeStore }));
+
   // 1. AI Custom Streetwear Print Forge
   app.post('/api/ai/generate-print', async (req: Request, res: Response) => {
     try {
@@ -1024,7 +1028,7 @@ async function startServer() {
         finish?: 'metallic' | 'embossed' | 'satin';
       };
 
-      const cleanPrompt = (prompt ?? '').trim();
+      const cleanPrompt = String(prompt ?? '').trim().slice(0, 500);
       if (!cleanPrompt) {
         res.status(400).json({ error: 'Please describe the graphic print you want to create.' });
         return;
@@ -1122,7 +1126,7 @@ Rules for svgMarkup:
         }>;
       };
 
-      const cleanPrompt = (prompt ?? '').trim();
+      const cleanPrompt = String(prompt ?? '').trim().slice(0, 500);
       if (!cleanPrompt) {
         res.status(400).json({ error: 'Please ask the AI Stylist for a look or styling direction.' });
         return;
@@ -1134,12 +1138,15 @@ Rules for svgMarkup:
 
       const ai = createGeminiClient();
 
+      // The browser sends this list, so its size is capped: long input costs more.
+      const listDesigns = (designs: typeof designsList) =>
+        designs.slice(0, 80).map((d) => `- ${d.id} (${d.name}, ${d.category})`.slice(0, 160)).join('\n');
       const designCatalogText = [
         'DARK FABRIC INK SET (only use when color="black"):',
-        blackDesigns.slice(0, 80).map((d) => `- ${d.id} (${d.name}, ${d.category})`).join('\n'),
+        listDesigns(blackDesigns),
         '',
         'LIGHT FABRIC INK SET (only use when color="white"):',
-        whiteDesigns.slice(0, 80).map((d) => `- ${d.id} (${d.name}, ${d.category})`).join('\n'),
+        listDesigns(whiteDesigns),
       ].join('\n');
 
       const interaction = await withRetry(() =>
@@ -1158,7 +1165,7 @@ Catalog rules (STRICT):
 - Jersey kit rule: "football_jersey", "basketball_jersey", and "soccer_jersey" use Player Name, Number, and Club/Country only (set frontDesignId and backDesignId to "").
 - Color lock rule: If color is "black", frontDesignId and backDesignId MUST come from DARK FABRIC INK SET. If color is "white", they MUST come from LIGHT FABRIC INK SET.
 - Keep reply warm, editorial, and concise (2-3 sentences).`,
-          input: `Current studio selection: ${JSON.stringify(currentConfig ?? {})}.
+          input: `Current studio selection: ${JSON.stringify(currentConfig ?? {}).slice(0, 300)}.
 User styling request: "${cleanPrompt}"
 
 Choose the ideal product, color edition, size, and matching design IDs strictly from the catalog below:

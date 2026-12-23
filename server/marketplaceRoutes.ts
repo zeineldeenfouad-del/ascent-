@@ -168,7 +168,6 @@ export function registerMarketplaceRoutes({
   createGeminiClient,
   extractErrorDetails,
 }: RegisterMarketplaceDeps): void {
-  const aiLimiter = createRateLimiter(20, 60_000);
   const writeLimiter = createRateLimiter(60, 60_000);
   const passcodeLimiter = createRateLimiter(12, 15 * 60_000);
 
@@ -543,7 +542,7 @@ export function registerMarketplaceRoutes({
   });
 
   // AI Trend Discovery (Interactions API with gemini-4-hydrogen)
-  app.post('/api/ai/trends', aiLimiter, async (_req: Request, res: Response) => {
+  app.post('/api/ai/trends', async (_req: Request, res: Response) => {
     try {
       const store = readStore();
       const topProducts = [...store.products]
@@ -611,7 +610,7 @@ export function registerMarketplaceRoutes({
   });
 
   // AI Shopping Assistant (grounded strictly in real catalog)
-  app.post('/api/ai/assistant', aiLimiter, async (req: Request, res: Response) => {
+  app.post('/api/ai/assistant', async (req: Request, res: Response) => {
     try {
       const body = (req.body ?? {}) as {
         prompt?: string;
@@ -674,7 +673,7 @@ export function registerMarketplaceRoutes({
   });
 
   // AI Customer Support Assistant
-  app.post('/api/ai/support', aiLimiter, async (req: Request, res: Response) => {
+  app.post('/api/ai/support', async (req: Request, res: Response) => {
     try {
       const prompt = String((req.body as { prompt?: string } | undefined)?.prompt ?? '').trim().slice(0, 500);
       if (!prompt) {
@@ -705,7 +704,7 @@ export function registerMarketplaceRoutes({
   });
 
   // AI Smart Product Search (grounded strictly in active store catalog)
-  app.post('/api/ai/search', aiLimiter, async (req: Request, res: Response) => {
+  app.post('/api/ai/search', async (req: Request, res: Response) => {
     try {
       const query = String((req.body as { query?: string } | undefined)?.query ?? '')
         .trim()

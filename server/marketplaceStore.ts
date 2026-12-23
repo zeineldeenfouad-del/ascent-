@@ -124,6 +124,8 @@ export interface AscentStoreData {
   garmentManifests: GarmentAssetManifest[];
   productionJobs: ProductionJobRecord[];
   tryOnJobs: TryOnJobRecord[];
+  /** AI requests on the given Baghdad day, for the daily limit in aiLimits.ts. */
+  aiUsage: { day: string; count: number };
 }
 
 export const DEFAULT_LANGUAGES: LanguageConfig[] = [
@@ -173,6 +175,7 @@ export function createDefaultStore(): AscentStoreData {
     garmentManifests: buildDefaultGarmentManifests(),
     productionJobs: [],
     tryOnJobs: [],
+    aiUsage: { day: '', count: 0 },
   };
 }
 
@@ -259,6 +262,7 @@ export function hydrateStore(parsed: Partial<AscentStoreData>): AscentStoreData 
         : base.garmentManifests,
     productionJobs: Array.isArray(parsed.productionJobs) ? parsed.productionJobs : [],
     tryOnJobs: Array.isArray(parsed.tryOnJobs) ? parsed.tryOnJobs : [],
+    aiUsage: { ...base.aiUsage, ...(parsed.aiUsage ?? {}) },
   };
 }
 
