@@ -75,11 +75,7 @@ export function CartDrawer({
   const subtotal = items.reduce((s, it) => s + it.price * it.quantity, 0);
   const countryCfg = getCountryConfig(country);
   const shipping =
-    items.length === 0
-      ? 0
-      : subtotal >= settings.freeShippingThresholdUsd
-        ? 0
-        : countryCfg.baseShippingUsd;
+    items.length === 0 ? 0 : deliveryCharges(subtotal, country, 'standard', settings).shippingUsd;
   const discount = promoResult?.valid ? promoResult.discountAmount : 0;
   const total = Math.max(0, subtotal - discount + shipping);
 

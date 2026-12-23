@@ -402,6 +402,8 @@ export interface OrderRecord {
   rateSource?: 'live_api' | 'market_override' | 'manual_fallback';
   /** Immutable customization snapshot IDs & auto-queued print production jobs */
   productionJobIds?: string[];
+  /** Product quantities deducted when the order was placed, used to restore stock on cancel */
+  stockAllocations?: Array<{ productId: string; quantity: number }>;
   customizationSnapshot?: {
     manifestIds: string[];
     printTechniques: string[];

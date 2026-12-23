@@ -57,7 +57,13 @@ import {
   resolveActiveStoreEvent,
 } from './src/lib/events.ts';
 import { isProductPurchasable } from './src/lib/productAssets.ts';
-import { quoteOrder, type OrderLineInput, type ShippingMethod } from './src/lib/orderPricing.ts';
+import {
+  adjustProductStock,
+  assertStockAvailable,
+  quoteOrder,
+  type OrderLineInput,
+  type ShippingMethod,
+} from './src/lib/orderPricing.ts';
 import {
   isVerifiedStoreOwner,
   type CountryCode,
@@ -481,6 +487,7 @@ async function startServer() {
       const store = readStore();
       const activeEvent = resolveActiveStoreEvent(store.events, new Date());
       // Block checkout for any unavailable, hidden, archived, or out-of-stock item
+      const requestedByProductId = new Map<string, number>();
       for (const item of rawItems) {
         const garmentId = item.config?.garment ?? item.garment;
         const matched = store.products.find(
@@ -492,8 +499,14 @@ async function startServer() {
             res.status(400).json({ error: check.reason || `"${matched.title}" is currently unavailable.` });
             return;
           }
+          const qty = Math.min(50, Math.max(1, Math.round(Number(item.quantity) || 1)));
+          requestedByProductId.set(matched.id, (requestedByProductId.get(matched.id) ?? 0) + qty);
         }
       }
+      assertStockAvailable(
+        store.products,
+        Array.from(requestedByProductId, ([productId, quantity]) => ({ productId, quantity })),
+      );
       const discountedProducts = store.products.map((p) => applyEventDiscountToProduct(p, activeEvent));
       const priceOverrides = buildGarmentPriceOverrides(discountedProducts);
       const validated = validateAndRecomputeCartOrder(rawItems, body.promoCode, {
@@ -646,6 +659,7 @@ async function startServer() {
         shippingUsd: quote.shippingUsd,
         taxUsd: quote.taxUsd,
         totalAmount,
+        ...(quote.stockAllocations.length > 0 ? { stockAllocations: quote.stockAllocations } : {}),
         status: 'confirmed',
         createdAt: Date.now(),
       };
@@ -729,8 +743,30 @@ async function startServer() {
         }
       }
 
-      store.orders = [order, ...store.orders];
-      store.orderMeta[order.id] = {
+      // Re-read after awaiting artwork saves so concurrent orders can't oversell the last units.
+      const freshStore = readStore();
+      try {
+        freshStore.products = adjustProductStock(
+          freshStore.products,
+          order.stockAllocations,
+          'deduct',
+        );
+      } catch (err) {
+        res.status(409).json({
+          error: err instanceof Error ? err.message : 'Not enough stock left to complete this order.',
+        });
+        return;
+      }
+      if (order.productionJobIds && order.productionJobIds.length > 0) {
+        const newJobIdSet = new Set(order.productionJobIds);
+        const existingIds = new Set(freshStore.productionJobs.map((j) => j.id));
+        const addedJobs = store.productionJobs.filter(
+          (j) => newJobIdSet.has(j.id) && !existingIds.has(j.id),
+        );
+        freshStore.productionJobs = [...addedJobs, ...freshStore.productionJobs];
+      }
+      freshStore.orders = [order, ...freshStore.orders];
+      freshStore.orderMeta[order.id] = {
         orderId: order.id,
         marketplaceStatus: 'order_placed',
         timeline: [
@@ -743,20 +779,21 @@ async function startServer() {
         ],
         paymentState: 'pending_cod',
         estimatedDelivery: '3–7 business days after confirmation',
+        stockRestored: false,
       };
       if (order.promoCode) {
-        store.coupons = store.coupons.map((c) =>
+        freshStore.coupons = freshStore.coupons.map((c) =>
           c.code.toUpperCase() === order.promoCode!.toUpperCase()
             ? { ...c, usedCount: (c.usedCount ?? 0) + 1 }
             : c,
         );
       }
-      writeStore(store);
+      writeStore(freshStore);
       startProductionJobs(order.productionJobIds ?? [], readStore, writeStore);
       res.status(201).json({
         ok: true,
         order,
-        orderMeta: store.orderMeta[order.id],
+        orderMeta: freshStore.orderMeta[order.id],
         productionJobIds: order.productionJobIds ?? [],
       });
     } catch (err) {
@@ -826,6 +863,26 @@ async function startServer() {
           ? ('pending_cod' as const)
           : ('pending_provider_verification' as const),
     };
+    const prevStatus = meta.marketplaceStatus;
+    if (mpStatus === 'cancelled' && !meta.stockRestored && store.orders[idx].stockAllocations?.length) {
+      store.products = adjustProductStock(store.products, store.orders[idx].stockAllocations, 'restore');
+      meta.stockRestored = true;
+    } else if (
+      prevStatus === 'cancelled' &&
+      mpStatus !== 'cancelled' &&
+      meta.stockRestored &&
+      store.orders[idx].stockAllocations?.length
+    ) {
+      try {
+        store.products = adjustProductStock(store.products, store.orders[idx].stockAllocations, 'deduct');
+        meta.stockRestored = false;
+      } catch (err) {
+        res.status(409).json({
+          error: err instanceof Error ? err.message : 'Not enough stock left to reopen this order.',
+        });
+        return;
+      }
+    }
     meta.marketplaceStatus = mpStatus;
     if (mpStatus === 'payment_confirmed') meta.paymentState = 'confirmed';
     if (body.carrier) meta.carrier = String(body.carrier).slice(0, 60);

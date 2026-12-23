@@ -25,6 +25,7 @@ import {
   applyDirectClothDiscount,
   validateCouponPayload,
 } from '../src/lib/adminPricing.ts';
+import { adjustProductStock } from '../src/lib/orderPricing.ts';
 import {
   isAuthorizedAdminEmail,
   type AdminBroadcastLog,
@@ -1346,6 +1347,15 @@ export function registerMarketplaceRoutes({
         order.paymentMethod === 'cash_whatsapp' ? 'pending_cod' : 'pending_provider_verification',
     };
     const nextStatus: MarketplaceOrderStatus = reqType === 'cancel' ? 'cancelled' : 'return_requested';
+    if (
+      nextStatus === 'cancelled' &&
+      existingMeta.marketplaceStatus !== 'cancelled' &&
+      !existingMeta.stockRestored &&
+      order.stockAllocations?.length
+    ) {
+      store.products = adjustProductStock(store.products, order.stockAllocations, 'restore');
+      existingMeta.stockRestored = true;
+    }
     existingMeta.marketplaceStatus = nextStatus;
     existingMeta.returnRequest = {
       type: reqType,
@@ -1875,13 +1885,20 @@ export function registerMarketplaceRoutes({
     const body = (req.body ?? {}) as Partial<typeof store.settings>;
     store.settings = {
       ...store.settings,
-      ...(typeof body.globalShippingUsd === 'number' && body.globalShippingUsd >= 0
+      ...(typeof body.globalShippingUsd === 'number' &&
+      Number.isFinite(body.globalShippingUsd) &&
+      body.globalShippingUsd >= 0
         ? { globalShippingUsd: Math.round(body.globalShippingUsd * 100) / 100 }
         : {}),
-      ...(typeof body.freeShippingThresholdUsd === 'number' && body.freeShippingThresholdUsd >= 0
+      ...(typeof body.freeShippingThresholdUsd === 'number' &&
+      Number.isFinite(body.freeShippingThresholdUsd) &&
+      body.freeShippingThresholdUsd >= 0
         ? { freeShippingThresholdUsd: Math.round(body.freeShippingThresholdUsd * 100) / 100 }
         : {}),
-      ...(typeof body.taxRatePercent === 'number' && body.taxRatePercent >= 0 && body.taxRatePercent <= 35
+      ...(typeof body.taxRatePercent === 'number' &&
+      Number.isFinite(body.taxRatePercent) &&
+      body.taxRatePercent >= 0 &&
+      body.taxRatePercent <= 35
         ? { taxRatePercent: body.taxRatePercent }
         : {}),
       ...(typeof body.maintenanceBanner === 'string'
@@ -1994,7 +2011,32 @@ export function registerMarketplaceRoutes({
       timeline: [],
       paymentState: order.paymentMethod === 'cash_whatsapp' ? 'pending_cod' : 'confirmed',
     };
-    if (body.status && ORDER_STATUS_SEQUENCE.includes(body.status)) {
+    const validStatus =
+      body.status &&
+      (ORDER_STATUS_SEQUENCE.includes(body.status) ||
+        body.status === 'cancelled' ||
+        body.status === 'return_requested');
+    if (validStatus && body.status) {
+      const prevStatus = meta.marketplaceStatus;
+      if (body.status === 'cancelled' && !meta.stockRestored && order.stockAllocations?.length) {
+        store.products = adjustProductStock(store.products, order.stockAllocations, 'restore');
+        meta.stockRestored = true;
+      } else if (
+        prevStatus === 'cancelled' &&
+        body.status !== 'cancelled' &&
+        meta.stockRestored &&
+        order.stockAllocations?.length
+      ) {
+        try {
+          store.products = adjustProductStock(store.products, order.stockAllocations, 'deduct');
+          meta.stockRestored = false;
+        } catch (err) {
+          res.status(409).json({
+            error: err instanceof Error ? err.message : 'Not enough stock left to reopen this order.',
+          });
+          return;
+        }
+      }
       meta.marketplaceStatus = body.status;
       meta.timeline.push({
         status: body.status,

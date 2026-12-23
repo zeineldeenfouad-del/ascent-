@@ -96,6 +96,7 @@ export interface MarketplaceOrderMeta {
   estimatedDelivery?: string;
   returnRequest?: ReturnOrCancelRequest;
   paymentState: 'pending_cod' | 'pending_provider_verification' | 'confirmed';
+  stockRestored?: boolean;
 }
 
 export interface AscentStoreData {

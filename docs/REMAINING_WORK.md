@@ -8,12 +8,11 @@ Tick an item only when its "Done when" is true and has been checked in the runni
 
 ## 1. Fix first: can lose orders or money
 
-- [ ] **Order storage.** Built, not switched on yet: the server can keep orders, products, settings and uploads in Firestore. AI Studio's disk is wiped on every restart, so until then orders can be lost.
-  - To switch on: publish `firestore.rules`, add the secret `STORE_DB_KEY` in AI Studio, publish the shop, and check that `/api/health` says `database-live`.
+- [ ] **Order storage.** Switched on: `/api/health` on the published shop reported `storage: "database-live"` on 23 December 2026. Keep open until a real order is confirmed still present after a restart and republish.
   - Done when: orders are still there after the live shop is restarted and republished.
-- [ ] **Stock.** Orders don't reduce `stockQty`, so items can be oversold.
+- [x] **Stock.** Orders now deduct `stockQty`, reject carts exceeding available stock (including combined lines for the same product), re-check stock before saving after artwork uploads, and restore `stockQty` once on cancellation (re-deducting if an admin reopens a cancelled order).
   - Done when: ordering lowers the stock, cancelling restores it, and nobody can order more than is left.
-- [ ] **Delivery fees.** Fees are fixed per country in `src/lib/i18n.ts`. The admin "Shipping ($)" setting is saved but never used.
+- [x] **Delivery fees.** `deliveryCharges()` (used by the cart drawer, checkout, studio, and server `quoteOrder()`) now charges the admin `globalShippingUsd` ("Shipping ($)") setting when configured, keeping the free-shipping threshold and express surcharge.
   - Done when: a fee changed in admin is the fee charged at checkout.
 - [x] **AI spending.** Checked on the published shop on 23 December 2026: all six AI features share the limits in `server/aiLimits.ts`.
   - Done when: both have a limit per visitor and a daily limit for the whole shop.

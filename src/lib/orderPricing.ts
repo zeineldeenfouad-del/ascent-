@@ -26,10 +26,83 @@ export interface OrderLineInput {
   config?: Partial<StudioConfig>;
 }
 
-type DeliverySettings = Pick<PlatformSettings, 'freeShippingThresholdUsd' | 'taxRatePercent'>;
+export interface StockAllocation {
+  productId: string;
+  quantity: number;
+}
+
+type DeliverySettings = Pick<
+  PlatformSettings,
+  'globalShippingUsd' | 'freeShippingThresholdUsd' | 'taxRatePercent'
+>;
 type Coupons = NonNullable<Parameters<typeof applyPromoDiscount>[2]>;
 
 const money = (n: number) => Math.round(n * 100) / 100;
+
+export function availabilityForStock(stockQty: number): MarketplaceProduct['availability'] {
+  if (stockQty <= 0) return 'out_of_stock';
+  if (stockQty <= 5) return 'low_stock';
+  return 'in_stock';
+}
+
+export function assertStockAvailable(
+  products: MarketplaceProduct[],
+  allocations: StockAllocation[],
+): void {
+  for (const { productId, quantity } of allocations) {
+    if (!(quantity > 0)) continue;
+    const product = products.find((p) => p.id === productId);
+    if (!product) {
+      throw new Error('A product in your cart is no longer available. Remove it and try again.');
+    }
+    if (typeof product.stockQty !== 'number' || !Number.isFinite(product.stockQty)) continue;
+    const available = Math.max(0, Math.floor(product.stockQty));
+    if (quantity > available) {
+      throw new Error(
+        available === 0
+          ? `"${product.title}" is currently out of stock.`
+          : `Only ${available} left of "${product.title}". Reduce the quantity and try again.`,
+      );
+    }
+  }
+}
+
+export function adjustProductStock(
+  products: MarketplaceProduct[],
+  allocations: StockAllocation[] | undefined,
+  direction: 'deduct' | 'restore',
+  now = Date.now(),
+): MarketplaceProduct[] {
+  if (!allocations || allocations.length === 0) return products;
+  const byId = new Map<string, number>();
+  for (const entry of allocations) {
+    const qty = Math.max(0, Math.floor(Number(entry.quantity) || 0));
+    if (!entry.productId || qty === 0) continue;
+    byId.set(entry.productId, (byId.get(entry.productId) ?? 0) + qty);
+  }
+  if (byId.size === 0) return products;
+
+  if (direction === 'deduct') {
+    assertStockAvailable(
+      products,
+      Array.from(byId, ([productId, quantity]) => ({ productId, quantity })),
+    );
+  }
+
+  return products.map((product) => {
+    const delta = byId.get(product.id);
+    if (!delta) return product;
+    const current = Math.max(0, Math.floor(Number(product.stockQty) || 0));
+    const nextStock =
+      direction === 'deduct' ? Math.max(0, current - delta) : Math.min(10000, current + delta);
+    return {
+      ...product,
+      stockQty: nextStock,
+      availability: availabilityForStock(nextStock),
+      updatedAt: now,
+    };
+  });
+}
 
 export function deliveryCharges(
   subtotalUsd: number,
@@ -37,7 +110,13 @@ export function deliveryCharges(
   shippingMethod: ShippingMethod,
   settings: DeliverySettings,
 ): { shippingUsd: number; taxUsd: number } {
-  const base = subtotalUsd >= settings.freeShippingThresholdUsd ? 0 : getCountryConfig(country).baseShippingUsd;
+  const configuredBase =
+    typeof settings.globalShippingUsd === 'number' &&
+    Number.isFinite(settings.globalShippingUsd) &&
+    settings.globalShippingUsd >= 0
+      ? money(settings.globalShippingUsd)
+      : getCountryConfig(country).baseShippingUsd;
+  const base = subtotalUsd >= settings.freeShippingThresholdUsd ? 0 : configuredBase;
   return {
     shippingUsd: shippingMethod === 'express' ? base + EXPRESS_SURCHARGE_USD : base,
     taxUsd: money(subtotalUsd * (settings.taxRatePercent / 100)),
@@ -68,6 +147,7 @@ export function quoteOrder(
   const products = store.products.map((p) => applyEventDiscountToProduct(p, event));
   const custom: OrderLineInput[] = [];
   const summary: string[] = [];
+  const requestedByProductId = new Map<string, number>();
   let plainSubtotal = 0;
   let plainCount = 0;
 
@@ -89,6 +169,7 @@ export function quoteOrder(
     if (product) {
       const check = isProductPurchasable(product);
       if (!check.purchasable) throw new Error(check.reason || `"${product.title}" is currently unavailable.`);
+      requestedByProductId.set(product.id, (requestedByProductId.get(product.id) ?? 0) + quantity);
     }
 
     if (garment) {
@@ -99,6 +180,12 @@ export function quoteOrder(
       summary.push(`${quantity}x ${product!.title}${variant ? ` (${variant})` : ''}`);
     }
   }
+
+  const stockAllocations: StockAllocation[] = Array.from(
+    requestedByProductId,
+    ([productId, quantity]) => ({ productId, quantity }),
+  );
+  assertStockAvailable(store.products, stockAllocations);
 
   const studio = validateAndRecomputeCartOrder(
     custom.map(({ id, quantity, config }) => ({ id, quantity, config })),
@@ -133,6 +220,7 @@ export function quoteOrder(
     shippingUsd,
     taxUsd,
     totalAmount,
+    stockAllocations,
     itemsSummary: summary.join(' | ').slice(0, 1000),
     pricingBreakdownText: [
       ...studio.pricingBreakdownText.split('\n').slice(0, -1),

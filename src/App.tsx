@@ -1530,7 +1530,12 @@ export default function App() {
       }),
     );
 
-    // Refresh order tracking meta & rewards
+    // Refresh products, order tracking meta & rewards so live stock reflects the order
+    void fetchMarketplaceProducts()
+      .then((remote) => {
+        if (remote && remote.length > 0) setProducts(attachMarketplaceMedia(remote));
+      })
+      .catch(() => {});
     if (account) {
       void fetchOrderMetaMapApi().then(setOrderMetaMap).catch(() => {});
       void fetchRewardsApi().then(setRewards).catch(() => {});
