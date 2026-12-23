@@ -6,9 +6,15 @@
 import type { CountryCode, MarketplaceProduct, PlatformSettings } from '../types/marketplace.ts';
 import { VALID_GARMENT_TYPES, type StudioConfig } from '../types/studio.ts';
 import { buildGarmentPriceOverrides } from './adminPricing.ts';
+import { resolveIraqDeliveryZone } from './deliveryZones.ts';
 import { applyEventDiscountToProduct, resolveActiveStoreEvent, type StoreEventConfig } from './events.ts';
 import { getCountryConfig } from './i18n.ts';
-import { applyPromoDiscount, validateAndRecomputeCartOrder } from './pricing.ts';
+import {
+  applyPromoDiscount,
+  calculateBulkLinePricing,
+  MAX_ITEM_QUANTITY,
+  validateAndRecomputeCartOrder,
+} from './pricing.ts';
 import { isProductPurchasable } from './productAssets.ts';
 
 export const EXPRESS_SURCHARGE_USD = 12;
@@ -33,7 +39,12 @@ export interface StockAllocation {
 
 type DeliverySettings = Pick<
   PlatformSettings,
-  'globalShippingUsd' | 'freeShippingThresholdUsd' | 'taxRatePercent'
+  | 'globalShippingUsd'
+  | 'freeShippingThresholdUsd'
+  | 'taxRatePercent'
+  | 'customizationPricing'
+  | 'bulkPricingTiers'
+  | 'iraqDeliveryZones'
 >;
 type Coupons = NonNullable<Parameters<typeof applyPromoDiscount>[2]>;
 
@@ -94,7 +105,7 @@ export function adjustProductStock(
     if (!delta) return product;
     const current = Math.max(0, Math.floor(Number(product.stockQty) || 0));
     const nextStock =
-      direction === 'deduct' ? Math.max(0, current - delta) : Math.min(10000, current + delta);
+      direction === 'deduct' ? Math.max(0, current - delta) : Math.min(100000, current + delta);
     return {
       ...product,
       stockQty: nextStock,
@@ -109,17 +120,22 @@ export function deliveryCharges(
   country: CountryCode,
   shippingMethod: ShippingMethod,
   settings: DeliverySettings,
-): { shippingUsd: number; taxUsd: number } {
-  const configuredBase =
+  governorateOrCity?: string,
+): { shippingUsd: number; taxUsd: number; estimatedDelivery?: string; zoneId?: string } {
+  const zone = resolveIraqDeliveryZone(country, governorateOrCity, settings.iraqDeliveryZones);
+  const defaultGlobalBase =
     typeof settings.globalShippingUsd === 'number' &&
     Number.isFinite(settings.globalShippingUsd) &&
     settings.globalShippingUsd >= 0
       ? money(settings.globalShippingUsd)
       : getCountryConfig(country).baseShippingUsd;
+  const configuredBase = zone.feeOverrideUsd !== null ? zone.feeOverrideUsd : defaultGlobalBase;
   const base = subtotalUsd >= settings.freeShippingThresholdUsd ? 0 : configuredBase;
   return {
     shippingUsd: shippingMethod === 'express' ? base + EXPRESS_SURCHARGE_USD : base,
     taxUsd: money(subtotalUsd * (settings.taxRatePercent / 100)),
+    ...(zone.estimatedDelivery ? { estimatedDelivery: zone.estimatedDelivery } : {}),
+    ...(zone.governorate ? { zoneId: zone.governorate.id } : {}),
   };
 }
 
@@ -130,6 +146,8 @@ export function quoteOrder(
     promoCode?: string;
     country: CountryCode;
     shippingMethod: ShippingMethod;
+    governorate?: string;
+    city?: string;
   },
   store: {
     products: MarketplaceProduct[];
@@ -149,11 +167,13 @@ export function quoteOrder(
   const summary: string[] = [];
   const requestedByProductId = new Map<string, number>();
   let plainSubtotal = 0;
+  let plainRawSubtotal = 0;
+  let plainBulkSavings = 0;
   let plainCount = 0;
 
   for (const line of lines) {
     if (!line || typeof line !== 'object') throw new Error('Invalid cart line.');
-    const quantity = Math.min(50, Math.max(1, Math.round(Number(line.quantity) || 1)));
+    const quantity = Math.min(MAX_ITEM_QUANTITY, Math.max(1, Math.round(Number(line.quantity) || 1)));
     const variant = [line.color, line.size].filter(Boolean).join(', ').slice(0, 60);
     const garment = line.config?.garment;
 
@@ -175,9 +195,14 @@ export function quoteOrder(
     if (garment) {
       custom.push({ id: line.id, quantity, config: line.config });
     } else {
-      plainSubtotal = money(plainSubtotal + product!.price * quantity);
+      const bulk = calculateBulkLinePricing(product!.price, quantity, store.settings.bulkPricingTiers);
+      plainRawSubtotal = money(plainRawSubtotal + bulk.rawSubtotal);
+      plainBulkSavings = money(plainBulkSavings + bulk.bulkSavingsUsd);
+      plainSubtotal = money(plainSubtotal + bulk.lineSubtotal);
       plainCount += quantity;
-      summary.push(`${quantity}x ${product!.title}${variant ? ` (${variant})` : ''}`);
+      summary.push(
+        `${quantity}x ${product!.title}${variant ? ` (${variant})` : ''}${bulk.discountPercent > 0 ? ` [-${bulk.discountPercent}% bulk]` : ''}`,
+      );
     }
   }
 
@@ -192,6 +217,8 @@ export function quoteOrder(
     undefined,
     {
       priceOverrides: buildGarmentPriceOverrides(products),
+      customizationPricing: store.settings.customizationPricing,
+      bulkPricingTiers: store.settings.bulkPricingTiers,
     },
   );
   for (const [index, item] of studio.items.entries()) {
@@ -203,28 +230,38 @@ export function quoteOrder(
     );
   }
 
+  const bulkDiscountTotal = money(plainBulkSavings + studio.bulkDiscountTotal);
   const subtotal = money(plainSubtotal + studio.subtotalAmount);
   const promo = applyPromoDiscount(subtotal, request.promoCode, store.coupons);
   const discountAmount = promo.valid ? promo.discountAmount : 0;
-  const { shippingUsd, taxUsd } = deliveryCharges(subtotal, request.country, request.shippingMethod, store.settings);
+  const { shippingUsd, taxUsd, estimatedDelivery, zoneId } = deliveryCharges(
+    subtotal,
+    request.country,
+    request.shippingMethod,
+    store.settings,
+    request.governorate || request.city,
+  );
   const totalAmount = money(Math.max(0, subtotal - discountAmount) + shippingUsd + taxUsd);
   if (!(totalAmount > 0)) throw new Error('Order total must be greater than zero.');
 
   return {
     ...studio,
     itemsCount: studio.itemsCount + plainCount,
-    basePriceTotal: money(studio.basePriceTotal + plainSubtotal),
+    basePriceTotal: money(studio.basePriceTotal + plainRawSubtotal),
+    bulkDiscountTotal,
     subtotalAmount: subtotal,
     ...(promo.valid ? { promoCode: promo.code, promoLabel: promo.label } : {}),
     discountAmount,
     shippingUsd,
     taxUsd,
+    ...(estimatedDelivery ? { estimatedDelivery } : {}),
+    ...(zoneId ? { deliveryZoneId: zoneId } : {}),
     totalAmount,
     stockAllocations,
     itemsSummary: summary.join(' | ').slice(0, 1000),
     pricingBreakdownText: [
       ...studio.pricingBreakdownText.split('\n').slice(0, -1),
-      `Subtotal: $${subtotal.toFixed(2)} | Discount: -$${discountAmount.toFixed(2)} | Shipping: $${shippingUsd.toFixed(2)} | Tax: $${taxUsd.toFixed(2)} | Total: $${totalAmount.toFixed(2)}`,
+      `${bulkDiscountTotal > 0 ? `Bulk Savings: -$${bulkDiscountTotal.toFixed(2)} | ` : ''}Subtotal: $${subtotal.toFixed(2)} | Discount: -$${discountAmount.toFixed(2)} | Shipping: $${shippingUsd.toFixed(2)} | Tax: $${taxUsd.toFixed(2)} | Total: $${totalAmount.toFixed(2)}`,
     ]
       .join('\n')
       .slice(0, 1400),

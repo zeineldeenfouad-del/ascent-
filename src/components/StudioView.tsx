@@ -76,6 +76,7 @@ import {
 } from '../lib/checkoutPayment';
 import {
   applyPromoDiscount,
+  calculateBulkLinePricing,
   calculateGarmentCustomizationPrice,
   DESIGN_TIER_LABELS,
   DESIGN_TIER_PRICES,
@@ -83,8 +84,9 @@ import {
   getPresetScaleForTier,
   inferLayerKind,
   isKitTextKind,
+  MAX_ITEM_QUANTITY,
   NAME_TIER_LABELS,
-  NAME_TIER_PRICES,
+  resolveCustomizationPricing,
   resolveEffectiveLayerTier,
   scaleToSizeTier,
   validateAndRecomputeCartOrder,
@@ -95,8 +97,19 @@ import {
   renderJerseyNumberDataUrl,
 } from '../lib/jerseyKit';
 import { validatePhoneNumber } from '../lib/firebase';
-import { COD_COUNTRIES, orderableCountry } from '../lib/i18n';
-import type { CountryCode } from '../types/marketplace';
+import { COD_COUNTRIES, getLocaleDir, getTranslations, orderableCountry } from '../lib/i18n';
+import {
+  localizeGarmentCategoryLabel,
+  localizeGarmentLabel,
+  localizeSideLabel,
+} from '../lib/catalogLocalization';
+import { getIraqGovernorateLabel, IRAQ_GOVERNORATES } from '../lib/deliveryZones';
+import type {
+  BulkPricingTier,
+  CountryCode,
+  CustomizationPricingConfig,
+  LocaleCode,
+} from '../types/marketplace';
 import {
   APP_OWNER_EMAIL,
   formatSideLabel,
@@ -159,12 +172,19 @@ interface StudioViewProps {
   /** Opened from an AR link: show the AR window straight away. */
   openArOnStart?: boolean;
   priceOverrides?: Partial<Record<StudioConfig['garment'], GarmentPriceOverrideEntry>>;
+  customizationPricing?: CustomizationPricingConfig;
+  bulkPricingTiers?: BulkPricingTier[];
+  locale?: LocaleCode;
   onChangeConfig: (updater: (prev: StudioConfig) => StudioConfig) => void;
   onAddToCart: (thumbnailDataUrl: string) => void;
   onUpdateCartQuantity: (id: string, delta: number) => void;
   onRemoveCartItem: (id: string) => void;
   /** Shipping and tax the server will add to the studio cart's subtotal. */
-  deliveryFor: (subtotalUsd: number, country: CountryCode) => { shippingUsd: number; taxUsd: number };
+  deliveryFor: (
+    subtotalUsd: number,
+    country: CountryCode,
+    governorateOrCity?: string,
+  ) => { shippingUsd: number; taxUsd: number; estimatedDelivery?: string };
   /** The visitor's country, used as the starting delivery country when we deliver there. */
   defaultCountry: CountryCode;
   onPlaceOrder: (shipping: {
@@ -212,6 +232,9 @@ export function StudioView({
   activeModel3dUrl,
   openArOnStart = false,
   priceOverrides,
+  customizationPricing,
+  bulkPricingTiers,
+  locale = 'en',
   onChangeConfig,
   onAddToCart,
   onUpdateCartQuantity,
@@ -226,6 +249,8 @@ export function StudioView({
   onOpenAccountModal,
   onBackToWelcome,
 }: StudioViewProps) {
+  const t = getTranslations(locale);
+  const studioDir = getLocaleDir(locale);
   const studioRootRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<GarmentViewportHandle | null>(null);
   const [stripHidden, setStripHidden] = useState(false);
@@ -412,12 +437,18 @@ export function StudioView({
 
   const activeLivePrice = getLiveGarmentPrice(activeGarmentMeta.id, activeGarmentMeta.price);
 
+  const resolvedCustomPricing = useMemo(
+    () => resolveCustomizationPricing(customizationPricing),
+    [customizationPricing],
+  );
+
   const pricingBreakdown = useMemo(() => {
     const raw = calculateGarmentCustomizationPrice({
       garment: config.garment,
       color: config.color,
       size: config.size,
       layers: config.layers,
+      customizationPricing: resolvedCustomPricing,
     });
     const ov = priceOverrides?.[config.garment];
     if (ov && Number.isFinite(ov.price) && ov.price > 0 && ov.price !== raw.basePrice) {
@@ -429,23 +460,30 @@ export function StudioView({
       };
     }
     return raw;
-  }, [config.garment, config.color, config.size, config.layers, priceOverrides]);
+  }, [config.garment, config.color, config.size, config.layers, priceOverrides, resolvedCustomPricing]);
 
   const baseOrderSummary = useMemo(
-    () => validateAndRecomputeCartOrder(cart, undefined, { priceOverrides }),
-    [cart, priceOverrides],
+    () =>
+      validateAndRecomputeCartOrder(cart, undefined, {
+        priceOverrides,
+        customizationPricing: resolvedCustomPricing,
+        bulkPricingTiers,
+      }),
+    [cart, priceOverrides, resolvedCustomPricing, bulkPricingTiers],
   );
 
   const cartOrderSummary = useMemo(
     () =>
       validateAndRecomputeCartOrder(cart, appliedPromoCode || undefined, {
         priceOverrides,
+        customizationPricing: resolvedCustomPricing,
+        bulkPricingTiers,
       }),
-    [cart, appliedPromoCode, priceOverrides],
+    [cart, appliedPromoCode, priceOverrides, resolvedCustomPricing, bulkPricingTiers],
   );
 
   const cartCount = cartOrderSummary.itemsCount;
-  const delivery = deliveryFor(cartOrderSummary.subtotalAmount, country);
+  const delivery = deliveryFor(cartOrderSummary.subtotalAmount, country, city);
   const deliveryUsd = cartOrderSummary.itemsCount > 0 ? delivery.shippingUsd + delivery.taxUsd : 0;
   // What the customer pays: items after promo, plus shipping and tax.
   const cartSubtotal = Math.round((cartOrderSummary.totalAmount + deliveryUsd) * 100) / 100;
@@ -1365,6 +1403,7 @@ export function StudioView({
   return (
     <div
       ref={studioRootRef}
+      dir={studioDir}
       className={`h-[100dvh] w-screen overflow-hidden flex flex-col text-[#F3F1FF] transition-colors duration-200 ${stageSurfaceClass}`}
     >
       {/* Top Studio Header */}
@@ -1384,7 +1423,7 @@ export function StudioView({
               onClick={onOpenCatalog}
               className="hover:text-[#C084FC] transition-colors whitespace-nowrap shrink-0 cursor-pointer text-[#F3F1FF]"
             >
-              Clothing Collection
+              {t.studioOpenCatalog}
             </button>
           )}
 
@@ -1394,10 +1433,10 @@ export function StudioView({
               onClick={() => setGarmentMenuOpen((v) => !v)}
               className="hover:text-[#F3F1FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {activeGarmentMeta.label} (${activeLivePrice})
+              {localizeGarmentLabel(config.garment, locale, activeGarmentMeta.label)} (${activeLivePrice})
             </button>
             {garmentMenuOpen && (
-              <div className="absolute left-0 top-full mt-2 w-64 max-h-[65vh] overflow-y-auto bg-[#0B1130] border border-[#232E66] rounded-xl shadow-2xl p-1.5 z-50">
+              <div className="absolute start-0 top-full mt-2 w-64 max-h-[65vh] overflow-y-auto bg-[#0B1130] border border-[#232E66] rounded-xl shadow-2xl p-1.5 z-50">
                 {GARMENT_CATALOG.map((item) => (
                   <button
                     key={item.id}
@@ -1419,7 +1458,7 @@ export function StudioView({
                         className="w-5 h-5 rounded object-cover shrink-0"
                         iconClassName="w-4 h-4 shrink-0"
                       />
-                      {item.label}
+                      {localizeGarmentLabel(item.id, locale, item.label)}
                     </span>
                     <span
                       className={`text-xs font-mono-tabular ${
@@ -1439,7 +1478,7 @@ export function StudioView({
             onClick={() => onOpenLooksModal(viewportRef.current?.captureSnapshot() || '')}
             className="hover:text-[#C084FC] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Saved Looks ({savedLooksCount})
+            {t.studioSavedLooks} ({savedLooksCount})
           </button>
 
           <button
@@ -1451,7 +1490,7 @@ export function StudioView({
               ? isAppOwner
                 ? 'Owner Orders'
                 : account.displayName
-              : 'Account'}
+              : t.navAccountShort}
           </button>
 
           <button
@@ -1462,7 +1501,7 @@ export function StudioView({
             }}
             className="hover:text-[#F3F1FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer font-mono-tabular"
           >
-            Cart ({cartCount})
+            {t.cartLabel} ({cartCount})
           </button>
         </nav>
 
@@ -1648,10 +1687,10 @@ export function StudioView({
               setConfirmedOrder(null);
               setCartDrawerOpen(true);
             }}
-            aria-label={`Cart (${cartCount})`}
+            aria-label={`${t.cartLabel} (${cartCount})`}
             className="md:hidden px-2 min-h-[36px] text-xs font-mono-tabular font-semibold text-[#F3F1FF] bg-[#0B1130] border border-[#232E66] rounded-lg inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
           >
-            <span>Cart</span>
+            <span>{t.cartLabel}</span>
             <span className="text-[#C084FC]">({cartCount})</span>
           </button>
 
@@ -1662,12 +1701,12 @@ export function StudioView({
           >
             <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
             <span className="sm:hidden">
-              {addFeedback ? 'Added ✓' : `Add · $${Math.round(pricingBreakdown.unitPrice)}`}
+              {addFeedback ? '✓' : `$${Math.round(pricingBreakdown.unitPrice)}`}
             </span>
             <span className="hidden sm:inline">
               {addFeedback
-                ? 'Added to Cart'
-                : `Add to Cart · $${pricingBreakdown.unitPrice.toFixed(2)}`}
+                ? t.studioAddedToCart
+                : `${t.addToCart} · $${pricingBreakdown.unitPrice.toFixed(2)}`}
             </span>
           </button>
         </div>
@@ -1874,7 +1913,7 @@ export function StudioView({
               className="px-2.5 min-h-[34px] text-[11px] font-semibold bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] hover:border-[#A855F7] rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-md whitespace-nowrap"
             >
               <Eye className="w-3 h-3 text-[#C084FC]" />
-              <span>Quick Look</span>
+              <span>{t.studioQuickLook}</span>
             </button>
 
             <button
@@ -2115,12 +2154,14 @@ export function StudioView({
                     onApplyJerseyNumber={handleApplyJerseyNumber}
                     onApplyClubCountry={handleApplyJerseyClub}
                     onApplyCompleteKit={handleApplyCompleteJerseyKit}
+                    customizationPricing={resolvedCustomPricing}
                   />
                 ) : (
                   <StudioDesignPicker
                     garment={config.garment}
                     color={config.color}
                     activeSide={config.activeSide}
+                    customizationPricing={resolvedCustomPricing}
                     sideLayers={sideLayers}
                     selectedLayer={selectedLayer}
                     stackMode={stackMode}
@@ -2186,7 +2227,7 @@ export function StudioView({
                               : 'bg-[#060A1F] text-[#A7B0D6] border-[#232E66] hover:text-[#F3F1FF]'
                           }`}
                         >
-                          {tab.label}
+                          {locale === 'en' ? tab.label : localizeGarmentCategoryLabel(tab.id, locale)}
                         </button>
                       ))}
                     </div>
@@ -2209,7 +2250,7 @@ export function StudioView({
                         className="px-2.5 min-h-[34px] text-[11px] font-semibold rounded-lg border border-[#232E66] bg-[#060A1F] hover:border-[#A855F7] text-[#C084FC] inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <Ruler className="w-3.5 h-3.5" />
-                        <span>Size Guide</span>
+                        <span>{t.studioSizeGuide}</span>
                       </button>
                     </div>
                   </div>
@@ -2299,7 +2340,7 @@ export function StudioView({
                           )}
                           <div className="w-full leading-tight">
                             <span className="block text-[10px] font-semibold truncate">
-                              {item.label}
+                              {localizeGarmentLabel(item.id, locale, item.label)}
                             </span>
                             <span
                               className={`block text-[10px] font-mono-tabular font-bold ${
@@ -2671,8 +2712,8 @@ export function StudioView({
                                   ? NAME_TIER_LABELS[tier as NameSizeTier]
                                   : DESIGN_TIER_LABELS[tier as DesignSizeTier];
                                 const tierPrice = isKit
-                                  ? NAME_TIER_PRICES[tier as NameSizeTier]
-                                  : DESIGN_TIER_PRICES[tier as DesignSizeTier];
+                                  ? resolvedCustomPricing.nameTierPrices[tier as NameSizeTier]
+                                  : resolvedCustomPricing.designTierPrices[tier as DesignSizeTier];
                                 return (
                                   <button
                                     key={tier}
@@ -2776,6 +2817,7 @@ export function StudioView({
                           {getLayerPrice(
                             inferLayerKind(selectedLayer),
                             resolveEffectiveLayerTier(selectedLayer),
+                            resolvedCustomPricing,
                           )}
                           )
                         </span>
@@ -3055,7 +3097,7 @@ export function StudioView({
                     activeSheet === 'designs' ? 'text-white' : 'text-[#60A5FA]'
                   }`}
                 />
-                <span>{isJerseyKitOnly ? 'Kit Setup' : 'Designs'}</span>
+                <span>{isJerseyKitOnly ? t.studioTabJersey : t.studioTabDesigns}</span>
               </button>
 
               <button
@@ -3076,19 +3118,21 @@ export function StudioView({
                   className="w-3.5 h-3.5 shrink-0"
                 />
                 <span className="truncate max-w-[74px] sm:max-w-none">
-                  {activeGarmentMeta.label}
+                  {localizeGarmentLabel(config.garment, locale, activeGarmentMeta.label)}
                 </span>
               </button>
 
               <button
                 type="button"
                 onClick={handleCycleSide}
-                title="Cycle printable zone"
+                title={t.studioPrintSide}
                 className="flex-1 md:flex-initial px-2 sm:px-3.5 min-h-[44px] md:min-h-[38px] text-[11px] sm:text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer text-[#F3F1FF] hover:bg-[#121A44] transition-colors"
               >
                 <FlipHorizontal2 className="w-3.5 h-3.5 text-[#C084FC] shrink-0" />
                 <span className="truncate max-w-[68px] sm:max-w-none">
-                  {formatSideLabel(config.activeSide, config.garment)}
+                  {locale === 'en'
+                    ? formatSideLabel(config.activeSide, config.garment)
+                    : localizeSideLabel(config.activeSide, locale)}
                 </span>
               </button>
 
@@ -3109,7 +3153,7 @@ export function StudioView({
                     activeSheet === 'adjust' ? 'text-white' : 'text-[#60A5FA]'
                   }`}
                 />
-                <span>Adjust</span>
+                <span>{t.studioTabAdjust}</span>
               </button>
 
               <button
@@ -3148,6 +3192,7 @@ export function StudioView({
         config={config}
         initialLightingMood={lightingMood}
         windMode={windMode}
+        customizationPricing={resolvedCustomPricing}
         onClose={() => setQuickLookOpen(false)}
       />
 
@@ -3477,30 +3522,51 @@ export function StudioView({
 
                   <div>
                     <label className="block text-xs font-semibold text-[#E2DDFF] mb-1">
-                      Street Address
+                      {t.shippingAddress}
                     </label>
                     <input
                       type="text"
                       required
                       value={shippingAddress}
                       onChange={(e) => setShippingAddress(e.target.value)}
-                      placeholder="420 Atelier Blvd, Apt 4B"
+                      placeholder={t.shippingAddress}
                       className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-[#060A1F] text-[#F3F1FF] border border-[#232E66] rounded-lg focus:outline-none focus:border-[#A855F7]"
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-[#E2DDFF] mb-1">
-                      City
+                      {country === 'IQ' ? t.governorateLabel : t.cityLabel}
                     </label>
-                    <input
-                      type="text"
-                      required
-                      value={city}
-                      onChange={(e) => setCity(e.target.value)}
-                      placeholder="Erbil / Baghdad / Dubai"
-                      className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-[#060A1F] text-[#F3F1FF] border border-[#232E66] rounded-lg focus:outline-none focus:border-[#A855F7]"
-                    />
+                    {country === 'IQ' ? (
+                      <select
+                        required
+                        value={city}
+                        onChange={(e) => setCity(e.target.value)}
+                        className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-[#060A1F] text-[#F3F1FF] border border-[#232E66] rounded-lg focus:outline-none focus:border-[#A855F7]"
+                      >
+                        <option value="">{t.selectGovernorate}</option>
+                        {IRAQ_GOVERNORATES.map((gov) => (
+                          <option key={gov.id} value={gov.nameEn}>
+                            {getIraqGovernorateLabel(gov, locale)}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        required
+                        value={city}
+                        onChange={(e) => setCity(e.target.value)}
+                        placeholder={t.cityLabel}
+                        className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-[#060A1F] text-[#F3F1FF] border border-[#232E66] rounded-lg focus:outline-none focus:border-[#A855F7]"
+                      />
+                    )}
+                    {delivery.estimatedDelivery && (
+                      <p className="mt-1 text-[11px] text-[#A7B0D6]">
+                        {t.estimatedDelivery}: {delivery.estimatedDelivery}
+                      </p>
+                    )}
                   </div>
 
                   <div>
@@ -3508,7 +3574,7 @@ export function StudioView({
                       htmlFor="studio-delivery-country"
                       className="block text-xs font-semibold text-[#E2DDFF] mb-1"
                     >
-                      Country
+                      {t.countryLabel}
                     </label>
                     <select
                       id="studio-delivery-country"
@@ -3628,6 +3694,7 @@ export function StudioView({
                         color: item.config.color,
                         size: item.config.size,
                         layers: item.config.layers,
+                        customizationPricing: resolvedCustomPricing,
                       });
                     return (
                       <div
@@ -3652,14 +3719,30 @@ export function StudioView({
                         </div>
 
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-start justify-between gap-2">
-                            <h3 className="font-display text-sm font-bold truncate">
-                              {gMeta?.label || 'Custom Garment'}
-                            </h3>
-                            <span className="font-mono-tabular text-sm font-bold text-[#C084FC]">
-                              ${(itemBreakdown.unitPrice * item.quantity).toFixed(2)}
-                            </span>
-                          </div>
+                          {(() => {
+                            const bulk = calculateBulkLinePricing(
+                              itemBreakdown.unitPrice,
+                              item.quantity,
+                              bulkPricingTiers,
+                            );
+                            return (
+                              <div className="flex items-start justify-between gap-2">
+                                <h3 className="font-display text-sm font-bold truncate">
+                                  {gMeta?.label || 'Custom Garment'}
+                                </h3>
+                                <div className="text-right shrink-0">
+                                  <span className="font-mono-tabular text-sm font-bold text-[#C084FC]">
+                                    ${bulk.lineSubtotal.toFixed(2)}
+                                  </span>
+                                  {bulk.discountPercent > 0 && (
+                                    <div className="text-[10px] font-mono-tabular font-semibold text-emerald-400">
+                                      −{bulk.discountPercent}% bulk
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })()}
                           <p className="text-xs text-[#A7B0D6] capitalize mt-0.5">
                             {item.config.color} · {SIZE_SPECS[item.config.size]?.label || item.config.size}
                           </p>
@@ -3699,13 +3782,27 @@ export function StudioView({
                               >
                                 <Minus className="w-3 h-3" />
                               </button>
-                              <span className="px-2.5 text-xs font-mono-tabular font-semibold">
-                                {item.quantity}
-                              </span>
+                              <input
+                                type="number"
+                                min={1}
+                                max={MAX_ITEM_QUANTITY}
+                                value={item.quantity}
+                                onChange={(e) => {
+                                  const next = Math.min(
+                                    MAX_ITEM_QUANTITY,
+                                    Math.max(1, Math.round(Number(e.target.value) || 1)),
+                                  );
+                                  const delta = next - item.quantity;
+                                  if (delta !== 0) onUpdateCartQuantity(item.id, delta);
+                                }}
+                                aria-label="Studio item quantity"
+                                className="w-12 bg-transparent text-center text-xs font-mono-tabular font-semibold text-[#F3F1FF] focus:outline-none"
+                              />
                               <button
                                 type="button"
                                 onClick={() => onUpdateCartQuantity(item.id, 1)}
-                                className="p-2 text-[#E2DDFF] hover:text-[#F3F1FF] cursor-pointer"
+                                disabled={item.quantity >= MAX_ITEM_QUANTITY}
+                                className="p-2 text-[#E2DDFF] hover:text-[#F3F1FF] disabled:opacity-40 cursor-pointer"
                               >
                                 <Plus className="w-3 h-3" />
                               </button>
@@ -3771,18 +3868,18 @@ export function StudioView({
                     </div>
                   )}
                   <div className="flex items-center justify-between text-xs text-[#A7B0D6]">
-                    <span>Shipping &amp; tax</span>
+                    <span>{t.shipping}</span>
                     <span className="font-mono-tabular">+${deliveryUsd.toFixed(2)}</span>
                   </div>
                   <div className="flex items-center justify-between text-sm">
-                    <span className="text-[#A7B0D6]">Total ({cartCount} items)</span>
+                    <span className="text-[#A7B0D6]">{t.total} ({cartCount})</span>
                     <span className="font-mono-tabular text-lg font-bold text-[#C084FC]">
                       ${cartSubtotal.toFixed(2)}
                     </span>
                   </div>
                 </div>
                 <p className="text-[11px] text-[#A7B0D6]">
-                  Pay by Cash via WhatsApp ({OWNER_WHATSAPP_DISPLAY})
+                  {t.cashOnDelivery} ({OWNER_WHATSAPP_DISPLAY})
                 </p>
                 <button
                   type="button"
@@ -3792,7 +3889,7 @@ export function StudioView({
                   }}
                   className="w-full py-3 text-sm font-semibold bg-[#9333EA] text-white rounded-lg hover:bg-[#A855F7] cursor-pointer"
                 >
-                  Proceed to Checkout
+                  {t.proceedToCheckout}
                 </button>
               </div>
             )}

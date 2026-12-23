@@ -728,6 +728,42 @@ export async function createAdminProductApi(payload: {
   return data.product;
 }
 
+export interface ProductImportApiResponse {
+  ok: boolean;
+  dryRun: boolean;
+  createdCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  errors: Array<{ row: number; identifier: string; message: string }>;
+  preview: Array<{
+    row: number;
+    action: 'create' | 'update';
+    id: string;
+    sku: string;
+    title: string;
+    price: number;
+    stockQty: number;
+  }>;
+  products?: MarketplaceProduct[];
+}
+
+export async function importAdminProductsApi(payload: {
+  content: string;
+  format?: 'csv' | 'json';
+  dryRun?: boolean;
+}): Promise<ProductImportApiResponse> {
+  const res = await fetch('/api/admin/products/import', {
+    method: 'POST',
+    headers: await getHeaders(true),
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as ProductImportApiResponse & {
+    error?: string;
+  };
+  if (!res.ok) throw new Error(data.error || 'Could not import products.');
+  return data;
+}
+
 export async function deleteAdminProductApi(productId: string): Promise<void> {
   const res = await fetch(`/api/admin/products/${encodeURIComponent(productId)}`, {
     method: 'DELETE',
@@ -872,6 +908,78 @@ export async function updateAdminOrderFulfillmentApi(
     error?: string;
   };
   if (!res.ok || !data.orderMeta) throw new Error(data.error || 'Could not update order.');
+  return data.orderMeta;
+}
+
+export async function decideAdminOrderReturnApi(
+  orderId: string,
+  payload: {
+    decision: 'approve' | 'decline' | 'refund';
+    adminNote?: string;
+    refundAmountUsd?: number;
+  },
+): Promise<{ orderMeta: MarketplaceOrderMeta; stockRestoredNow?: boolean }> {
+  const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/return-decision`, {
+    method: 'PATCH',
+    headers: await getHeaders(true),
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    orderMeta?: MarketplaceOrderMeta;
+    stockRestoredNow?: boolean;
+    error?: string;
+  };
+  if (!res.ok || !data.orderMeta) {
+    throw new Error(data.error || 'Could not record decision.');
+  }
+  return { orderMeta: data.orderMeta, stockRestoredNow: data.stockRestoredNow };
+}
+
+export async function updateAdminOrderProductionApi(
+  orderId: string,
+  payload: {
+    artworkStatus?: 'approved' | 'rejected';
+    artworkNote?: string;
+    qcStatus?: 'passed' | 'failed';
+    qcNote?: string;
+  },
+): Promise<MarketplaceOrderMeta> {
+  const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/production`, {
+    method: 'PATCH',
+    headers: await getHeaders(true),
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    orderMeta?: MarketplaceOrderMeta;
+    error?: string;
+  };
+  if (!res.ok || !data.orderMeta) {
+    throw new Error(data.error || 'Could not save production step.');
+  }
+  return data.orderMeta;
+}
+
+export async function updateAdminOrderCodCollectionApi(
+  orderId: string,
+  payload: {
+    courierName?: string;
+    collectedUsd?: number;
+    settledUsd?: number;
+    note?: string;
+  },
+): Promise<MarketplaceOrderMeta> {
+  const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/cod-collection`, {
+    method: 'PATCH',
+    headers: await getHeaders(true),
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    orderMeta?: MarketplaceOrderMeta;
+    error?: string;
+  };
+  if (!res.ok || !data.orderMeta) {
+    throw new Error(data.error || 'Could not save courier cash collection.');
+  }
   return data.orderMeta;
 }
 

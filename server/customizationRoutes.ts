@@ -19,9 +19,16 @@ import {
 } from '../src/lib/printTechniques.ts';
 import { validate3dModelBuffer } from '../src/lib/productAssets.ts';
 import type { DesignSide, GarmentSize, GarmentType } from '../src/types/studio.ts';
+import { ORDER_STATUS_LABELS } from '../src/lib/marketplace.ts';
+import {
+  recordOrderQualityCheck,
+  reviewOrderArtwork,
+  reviewProductionJob,
+} from '../src/lib/orderWorkflow.ts';
 import {
   appendAuditLog,
   type AscentStoreData,
+  type MarketplaceOrderMeta,
   type ProductionJobRecord,
   type TryOnJobRecord,
 } from './marketplaceStore.ts';
@@ -744,6 +751,94 @@ export function registerCustomizationRoutes({
 
     const updated = await runProductionJob(jobId, readStore, writeStore);
     res.json({ ok: true, job: updated ?? job });
+  });
+
+  app.patch('/api/admin/production/jobs/:id/review', writeLimiter, async (req: Request, res: Response) => {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    const jobId = String(req.params.id || '');
+    const store = readStore();
+    const idx = store.productionJobs.findIndex((j) => j.id === jobId);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Production job not found.' });
+      return;
+    }
+    const body = (req.body ?? {}) as {
+      artworkStatus?: 'approved' | 'rejected';
+      artworkNote?: string;
+      qcStatus?: 'passed' | 'failed';
+      qcNote?: string;
+    };
+    if (!body.artworkStatus && !body.qcStatus) {
+      res.status(400).json({ error: 'Provide an artwork review decision or a quality check result.' });
+      return;
+    }
+    let updatedJob: ProductionJobRecord;
+    try {
+      updatedJob = reviewProductionJob({
+        job: store.productionJobs[idx],
+        artworkStatus: body.artworkStatus,
+        artworkNote: body.artworkNote,
+        qcStatus: body.qcStatus,
+        qcNote: body.qcNote,
+        actorEmail: admin.email,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Unable to save production review.',
+      });
+      return;
+    }
+    store.productionJobs[idx] = updatedJob;
+
+    // Sync to linked order metadata when present
+    if (updatedJob.orderId) {
+      const linkedOrder = store.orders.find((o) => o.id === updatedJob.orderId);
+      let meta: MarketplaceOrderMeta = store.orderMeta[updatedJob.orderId] ?? {
+        orderId: updatedJob.orderId,
+        marketplaceStatus: 'order_placed',
+        timeline: [
+          {
+            status: 'order_placed',
+            label: ORDER_STATUS_LABELS.order_placed,
+            timestamp: linkedOrder?.createdAt ?? Date.now(),
+          },
+        ],
+        paymentState: linkedOrder?.paymentMethod === 'cash_whatsapp' ? 'pending_cod' : 'confirmed',
+      };
+      if (body.artworkStatus) {
+        meta = reviewOrderArtwork({
+          meta,
+          status: body.artworkStatus,
+          note: body.artworkNote,
+          actorEmail: admin.email,
+        });
+      }
+      if (body.qcStatus) {
+        meta = recordOrderQualityCheck({
+          meta,
+          status: body.qcStatus,
+          note: body.qcNote,
+          actorEmail: admin.email,
+        });
+      }
+      store.orderMeta[updatedJob.orderId] = meta;
+    }
+
+    const parts: string[] = [];
+    if (body.artworkStatus) parts.push(`Artwork ${body.artworkStatus}`);
+    if (body.qcStatus) parts.push(`QC ${body.qcStatus}`);
+    appendAuditLog(
+      store,
+      admin.uid,
+      admin.email,
+      'production.review',
+      'production_job',
+      jobId,
+      `${updatedJob.garmentLabel}: ${parts.join(' · ')}`,
+    );
+    writeStore(store);
+    res.json({ ok: true, job: updatedJob });
   });
 
   // Admin: Upload custom shop CMYK ICC / ICM color profile

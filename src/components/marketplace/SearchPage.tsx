@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowLeft, Loader2, Search, Sparkles, X } from 'lucide-react';
 import { getTranslations } from '../../lib/i18n';
+import { localizeCategory, localizeColorName } from '../../lib/catalogLocalization';
 import { filterAndSortProducts, MARKETPLACE_CATEGORIES } from '../../lib/marketplace';
 import { runAiSearchApi } from '../../lib/marketplaceApi';
 import type {
@@ -108,8 +109,8 @@ export function SearchPage({
             <span>{t.navHome}</span>
           </button>
           <h1 className="mt-1 text-[22px] font-extrabold sm:text-[26px]">
-            {query ? `Results for “${query}”` : 'Search Store'}
-            <span className="ml-2 font-mono-tabular text-[14px] font-medium text-[#64748B] dark:text-[#94A3B8]">
+            {query ? `${t.searchResultsFor} “${query}”` : t.navHome}
+            <span className="ms-2 font-mono-tabular text-[14px] font-medium text-[#64748B] dark:text-[#94A3B8]">
               ({results.length})
             </span>
           </h1>
@@ -129,14 +130,14 @@ export function SearchPage({
           <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-            aria-label="Sort search results"
+            aria-label={t.sortBy}
             className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] font-semibold dark:border-[#232E66] dark:bg-[#0B1130]"
           >
-            <option value="relevance">Relevance</option>
-            <option value="popularity">Popularity</option>
-            <option value="newest">Newest</option>
-            <option value="price_asc">Price: Low → High</option>
-            <option value="price_desc">Price: High → Low</option>
+            <option value="relevance">{t.sortFeatured}</option>
+            <option value="popularity">{t.sortPopular}</option>
+            <option value="newest">{t.sortNewest}</option>
+            <option value="price_asc">{t.sortPriceLow}</option>
+            <option value="price_desc">{t.sortPriceHigh}</option>
           </select>
         </div>
       </div>
@@ -172,21 +173,21 @@ export function SearchPage({
         <select
           value={category}
           onChange={(e) => setCategory(e.target.value as MarketplaceCategoryId | 'all')}
-          aria-label="Filter category"
+          aria-label={t.filters}
           className="h-9 rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]"
         >
-          <option value="all">All Categories</option>
+          <option value="all">{t.allCategories}</option>
           {MARKETPLACE_CATEGORIES.map((c) => (
-            <option key={c.id} value={c.id}>{c.label}</option>
+            <option key={c.id} value={c.id}>{localizeCategory(c, locale).label}</option>
           ))}
         </select>
         <select
           value={size}
           onChange={(e) => setSize(e.target.value)}
-          aria-label="Filter size"
+          aria-label={t.selectSize}
           className="h-9 rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]"
         >
-          <option value="all">Any Size</option>
+          <option value="all">{t.selectSize}</option>
           {['XS', 'S', 'M', 'L', 'XL', 'XXL'].map((s) => (
             <option key={s} value={s}>{s}</option>
           ))}
@@ -194,25 +195,25 @@ export function SearchPage({
         <select
           value={color}
           onChange={(e) => setColor(e.target.value)}
-          aria-label="Filter color"
+          aria-label={t.selectColor}
           className="h-9 rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]"
         >
-          <option value="all">Any Color</option>
-          <option value="black">Black</option>
-          <option value="white">White</option>
-          <option value="navy">Navy</option>
-          <option value="plum">Plum</option>
-          <option value="grey">Grey</option>
+          <option value="all">{t.selectColor}</option>
+          <option value="black">{localizeColorName('Black', locale)}</option>
+          <option value="white">{localizeColorName('White', locale)}</option>
+          <option value="navy">{localizeColorName('Navy', locale)}</option>
+          <option value="plum">{localizeColorName('Plum', locale)}</option>
+          <option value="grey">{localizeColorName('Grey', locale)}</option>
         </select>
         <select
           value={minRating}
           onChange={(e) => setMinRating(Number(e.target.value))}
-          aria-label="Filter rating"
+          aria-label={t.reviews}
           className="h-9 rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]"
         >
-          <option value={0}>Any Rating</option>
-          <option value={3}>3+ Stars</option>
-          <option value={4}>4+ Stars</option>
+          <option value={0}>★ {t.reviews}</option>
+          <option value={3}>3+ ★</option>
+          <option value={4}>4+ ★</option>
         </select>
         <div className="flex flex-col justify-center">
           <span className="text-[10.5px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
@@ -235,16 +236,16 @@ export function SearchPage({
             onChange={(e) => setInStockOnly(e.target.checked)}
             className="h-4 w-4 rounded accent-[#2563EB]"
           />
-          In stock only
+          {t.inStock}
         </label>
       </div>
 
       {results.length === 0 ? (
         <div className="rounded-2xl border border-[#E2E8F0] bg-white p-10 text-center dark:border-[#232E66] dark:bg-[#0B1130]">
           <Search className="mx-auto h-8 w-8 text-[#94A3B8]" />
-          <h3 className="mt-3 text-[16px] font-bold">No matching products found</h3>
+          <h3 className="mt-3 text-[16px] font-bold">{t.noProductsFound}</h3>
           <p className="mt-1 text-[13px] text-[#64748B] dark:text-[#94A3B8]">
-            Try a broader search term or explore popular queries below.
+            {t.recentSearches}
           </p>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             {(recentSearches.length > 0
@@ -269,6 +270,7 @@ export function SearchPage({
               key={p.id}
               product={p}
               currency={currency}
+              locale={locale}
               fx={fx}
               isWishlisted={wishlistIds.has(p.id)}
               onView={onViewProduct}

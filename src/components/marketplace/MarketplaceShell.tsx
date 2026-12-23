@@ -26,6 +26,7 @@ import {
   getTranslations,
   LOCALE_OPTIONS,
 } from '../../lib/i18n';
+import { localizeCategory, localizeProductTitle } from '../../lib/catalogLocalization';
 import {
   getEventDiscountPercent,
   type EvaluatedActiveEvent,
@@ -372,7 +373,7 @@ export function MarketplaceShell({
                 {recentSearches.length > 0 && !searchQuery.trim() && (
                   <div className="border-b border-[#E2E8F0] p-3 dark:border-[#232E66]">
                     <p className="mb-1.5 text-[10.5px] font-bold tracking-[0.12em] text-[#64748B] uppercase dark:text-[#94A3B8]">
-                      Recently Searched
+                      {t.recentSearches}
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {recentSearches.slice(0, 6).map((q) => (
@@ -392,14 +393,14 @@ export function MarketplaceShell({
                 <div className="grid gap-1 p-2 sm:grid-cols-2">
                   <div>
                     <p className="px-2 py-1 text-[10.5px] font-bold tracking-[0.12em] text-[#64748B] uppercase dark:text-[#94A3B8]">
-                      {searchQuery.trim() ? 'Suggestions' : 'Popular Searches'}
+                      {t.popularCategories}
                     </p>
                     {suggestions.queries.map((q) => (
                       <button
                         key={q}
                         type="button"
                         onMouseDown={() => onSubmitSearch(q)}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] hover:bg-[#F1F5F9] dark:hover:bg-[#121A44]"
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-start text-[13px] hover:bg-[#F1F5F9] dark:hover:bg-[#121A44]"
                       >
                         <Search className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" />
                         <span className="truncate">{q}</span>
@@ -412,10 +413,10 @@ export function MarketplaceShell({
                             key={cat.id}
                             type="button"
                             onMouseDown={() => onOpenCategory(cat.id)}
-                            className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[12.5px] text-[#2563EB] hover:bg-[#EFF6FF] dark:text-[#60A5FA] dark:hover:bg-[#121A44]"
+                            className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-start text-[12.5px] text-[#2563EB] hover:bg-[#EFF6FF] dark:text-[#60A5FA] dark:hover:bg-[#121A44]"
                           >
-                            <span>{cat.label}</span>
-                            <span className="text-[11px] opacity-75">Category</span>
+                            <span>{localizeCategory(cat, locale).label}</span>
+                            <span className="text-[11px] opacity-75">{t.navCategoriesShort}</span>
                           </button>
                         ))}
                       </div>
@@ -423,17 +424,17 @@ export function MarketplaceShell({
                   </div>
                   <div>
                     <p className="px-2 py-1 text-[10.5px] font-bold tracking-[0.12em] text-[#64748B] uppercase dark:text-[#94A3B8]">
-                      Suggested Products
+                      {t.recommendedForYou}
                     </p>
                     {suggestions.products.slice(0, 4).map((p) => (
                       <button
                         key={p.id}
                         type="button"
                         onMouseDown={() => onViewProduct(p)}
-                        className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-[#F1F5F9] dark:hover:bg-[#121A44]"
+                        className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-start hover:bg-[#F1F5F9] dark:hover:bg-[#121A44]"
                       >
                         <div className="min-w-0">
-                          <div className="truncate text-[13px] font-medium">{p.title}</div>
+                          <div className="truncate text-[13px] font-medium">{localizeProductTitle(p, locale)}</div>
                           <div className="truncate text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                             {p.brand}
                           </div>
@@ -574,7 +575,7 @@ export function MarketplaceShell({
               className="flex h-9 w-9 sm:h-10 sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-[#7C3AED]/50 bg-[#7C3AED]/20 sm:px-3 text-[12px] font-semibold text-[#E9D5FF] transition-colors hover:bg-[#7C3AED]/35 whitespace-nowrap shrink-0"
             >
               <Sparkles className="h-4 w-4 text-[#C084FC]" />
-              <span className="hidden lg:inline">AI Assistant</span>
+              <span className="hidden lg:inline">{t.aiAssistant}</span>
             </button>
 
             {/* Notifications */}
@@ -745,37 +746,37 @@ export function MarketplaceShell({
           <div>
             <AscentLogo slogan={t.brandSlogan} />
             <p className="mt-3 text-[12.5px] leading-relaxed text-[#94A3B8]">
-              International shopping store with integrated 3D garment customization, custom football and basketball kits, official kids gear, and tracked global delivery.
+              {t.brandSlogan}
             </p>
           </div>
           <div>
-            <h4 className="text-[12px] font-bold tracking-[0.12em] text-white uppercase">Shop</h4>
+            <h4 className="text-[12px] font-bold tracking-[0.12em] text-white uppercase">{t.navHome}</h4>
             <ul className="mt-3 space-y-2 text-[12.5px]">
-              <li><button type="button" onClick={() => onSelectTab('rising')} className="hover:text-white">Rising Products</button></li>
-              <li><button type="button" onClick={() => onSelectTab('trending')} className="hover:text-white">Trending Now</button></li>
-              <li><button type="button" onClick={() => onSelectTab('favorites')} className="hover:text-white">Customer Favorites</button></li>
-              <li><button type="button" onClick={() => onSelectTab('categories')} className="hover:text-white">All 16 Categories</button></li>
+              <li><button type="button" onClick={() => onSelectTab('rising')} className="hover:text-white">{t.navRising}</button></li>
+              <li><button type="button" onClick={() => onSelectTab('trending')} className="hover:text-white">{t.navTrending}</button></li>
+              <li><button type="button" onClick={() => onSelectTab('favorites')} className="hover:text-white">{t.navFavorites}</button></li>
+              <li><button type="button" onClick={() => onSelectTab('categories')} className="hover:text-white">{t.allCategories}</button></li>
             </ul>
           </div>
           <div>
-            <h4 className="text-[12px] font-bold tracking-[0.12em] text-white uppercase">Services</h4>
+            <h4 className="text-[12px] font-bold tracking-[0.12em] text-white uppercase">{t.navStudio}</h4>
             <ul className="mt-3 space-y-2 text-[12.5px]">
-              <li><button type="button" onClick={() => onOpenSecondary('studio')} className="hover:text-white">3D Customization Studio</button></li>
-              <li><button type="button" onClick={onOpenAiAssistant} className="hover:text-white">AI Shopping Assistant</button></li>
-              <li><button type="button" onClick={() => onOpenSecondary('help')} className="hover:text-white">Help Center &amp; Support</button></li>
+              <li><button type="button" onClick={() => onOpenSecondary('studio')} className="hover:text-white">{t.studioTitle}</button></li>
+              <li><button type="button" onClick={onOpenAiAssistant} className="hover:text-white">{t.aiAssistant}</button></li>
+              <li><button type="button" onClick={() => onOpenSecondary('help')} className="hover:text-white">{t.helpCenterTitle}</button></li>
             </ul>
           </div>
           <div>
-            <h4 className="text-[12px] font-bold tracking-[0.12em] text-white uppercase">Account &amp; Global</h4>
+            <h4 className="text-[12px] font-bold tracking-[0.12em] text-white uppercase">{t.navAccount}</h4>
             <ul className="mt-3 space-y-2 text-[12.5px]">
-              <li><button type="button" onClick={() => onSelectTab('account')} className="hover:text-white">My Orders &amp; Tracking</button></li>
-              <li><button type="button" onClick={() => onSelectTab('account')} className="hover:text-white">Ascent Rewards</button></li>
-              <li className="text-[#94A3B8]">Region: {country} · Currency: {currency}</li>
+              <li><button type="button" onClick={() => onSelectTab('account')} className="hover:text-white">{t.myOrders}</button></li>
+              <li><button type="button" onClick={() => onSelectTab('account')} className="hover:text-white">{t.rewards}</button></li>
+              <li className="text-[#94A3B8]">{country} · {currency}</li>
             </ul>
           </div>
         </div>
         <div className="border-t border-white/10 px-5 py-3 text-center text-[11.5px] text-[#64748B]">
-          © {new Date().getFullYear()} Ascent Shop — Wear Your Style. All rights reserved.
+          © {new Date().getFullYear()} Ascent Shop — {t.brandSlogan}
         </div>
       </footer>
 

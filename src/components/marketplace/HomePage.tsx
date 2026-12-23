@@ -1,6 +1,7 @@
 import { ArrowRight, Box, ChevronRight, Clock, ShieldCheck, Sparkles, Truck, Wand2 } from 'lucide-react';
 import { ClothProductThumbnail } from '../ClothProductThumbnail';
 import { getTranslations } from '../../lib/i18n';
+import { localizeCategory } from '../../lib/catalogLocalization';
 import { computeTrendScore, MARKETPLACE_CATEGORIES } from '../../lib/marketplace';
 import {
   getEventBannerUrl,
@@ -159,13 +160,25 @@ export function HomePage({
             {t.brandSlogan}
           </div>
           <h1 className="mt-2.5 text-[28px] font-extrabold leading-[1.08] tracking-tight sm:text-[40px] md:text-[48px]">
-            Official Store.
+            {locale === 'ar'
+              ? 'المتجر الرسمي.'
+              : locale === 'ckb'
+                ? 'فرۆشگای فەرمی.'
+                : 'Official Store.'}
             <span className="block bg-gradient-to-r from-[#60A5FA] to-[#C084FC] bg-clip-text text-transparent">
-              Built For Your Style.
+              {locale === 'ar'
+                ? 'مصمّم لأسلوبك.'
+                : locale === 'ckb'
+                  ? 'دروستکراو بۆ ستایلی تۆ.'
+                  : 'Built For Your Style.'}
             </span>
           </h1>
           <p className="mt-3 max-w-lg text-[13.5px] leading-relaxed text-[#CBD5E1] sm:text-[15px]">
-            Shop directly from Ascent Shop — zero third-party sellers. Customize 65 blank 3D garments plus kids apparel with separate Front &amp; Back views live in our Studio.
+            {locale === 'ar'
+              ? 'تسوّق مباشرة من Ascent Shop. خصّص 65 قطعة ملابس ثلاثية الأبعاد وملابس أطفال مع معاينة منفصلة للأمام والخلف مباشرة في الاستوديو.'
+              : locale === 'ckb'
+                ? 'ڕاستەوخۆ لە Ascent Shop بکڕە. ٦٥ جۆر جلوبەرگی 3D و جلی منداڵان بە پێشەوە و پشتەوەی جیاواز لە ستۆدیۆکەماندا دیزاین بکە.'
+                : 'Shop directly from Ascent Shop — zero third-party sellers. Customize 65 blank 3D garments plus kids apparel with separate Front & Back views live in our Studio.'}
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <button
@@ -173,8 +186,8 @@ export function HomePage({
               onClick={() => onSelectTab('categories')}
               className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#2563EB] px-5 text-[13.5px] font-semibold text-white shadow-lg shadow-[#2563EB]/30 transition-colors hover:bg-[#1D4ED8]"
             >
-              <span>Shop Marketplace</span>
-              <ArrowRight className="h-4 w-4" />
+              <span>{t.browseCategories}</span>
+              <ArrowRight className="h-4 w-4 rtl:rotate-180" />
             </button>
             <button
               type="button"
@@ -192,7 +205,7 @@ export function HomePage({
                 className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#60A5FA]/40 bg-[#0B1130]/70 px-4 text-[13.5px] font-semibold text-[#E2E8F0] backdrop-blur-md transition-colors hover:bg-[#2563EB]/25"
               >
                 <Box className="h-4 w-4 text-[#60A5FA]" />
-                <span>3D Catalog (65)</span>
+                <span>{t.studioOpen3DCatalog} (65)</span>
               </button>
             )}
           </div>
@@ -202,9 +215,51 @@ export function HomePage({
       {/* Concise Value Strip */}
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {[
-          { icon: Truck, title: 'Tracked Global Shipping', desc: 'Delivered to 10+ countries with live order milestones' },
-          { icon: ShieldCheck, title: 'Official Store & Verified Pricing', desc: 'Server-verified totals with transparent return rules' },
-          { icon: Sparkles, title: 'Live 3D Apparel Studio', desc: '173 cutout graphics plus custom football & basketball kits' },
+          {
+            icon: Truck,
+            title:
+              locale === 'ar'
+                ? 'توصيل موثوق ومتابع'
+                : locale === 'ckb'
+                  ? 'گەیاندنی خێرا و متمانەپێکراو'
+                  : 'Tracked Global Shipping',
+            desc:
+              locale === 'ar'
+                ? 'توصيل لجميع محافظات العراق وخارجها مع تتبع مباشر'
+                : locale === 'ckb'
+                  ? 'گەیاندن بۆ هەموو پارێزگاکانی عێراق و دەرەوە بە شوێنپێهەڵگرتن'
+                  : 'Delivered to 10+ countries with live order milestones',
+          },
+          {
+            icon: ShieldCheck,
+            title:
+              locale === 'ar'
+                ? 'متجر رسمي وأسعار معتمدة'
+                : locale === 'ckb'
+                  ? 'فرۆشگای فەرمی و نرخی دڵنیا'
+                  : 'Official Store & Verified Pricing',
+            desc:
+              locale === 'ar'
+                ? 'احتساب دقيق من الخادم وسياسة إرجاع واضحة'
+                : locale === 'ckb'
+                  ? 'هەژمارکردنی دروست لە سێرڤەر و سیاسەتی ڕوونی گەڕاندنەوە'
+                  : 'Server-verified totals with transparent return rules',
+          },
+          {
+            icon: Sparkles,
+            title:
+              locale === 'ar'
+                ? 'استوديو ملابس 3D مباشر'
+                : locale === 'ckb'
+                  ? 'ستۆدیۆی جلوبەرگی 3D ڕاستەوخۆ'
+                  : 'Live 3D Apparel Studio',
+            desc:
+              locale === 'ar'
+                ? '173 تصميماً جاهزاً بالإضافة إلى أطقم كرة القدم والسلة'
+                : locale === 'ckb'
+                  ? '١٧٣ دیزاینی ئامادە لەگەڵ سێتی تۆپی پێ و باسکە'
+                  : '173 cutout graphics plus custom football & basketball kits',
+          },
         ].map((item) => {
           const Icon = item.icon;
           return (
@@ -237,24 +292,26 @@ export function HomePage({
             onClick={() => onSelectTab('categories')}
             className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#2563EB] hover:underline dark:text-[#60A5FA]"
           >
-            <span>View all 16</span>
-            <ChevronRight className="h-4 w-4" />
+            <span>{t.viewAll} (16)</span>
+            <ChevronRight className="h-4 w-4 rtl:rotate-180" />
           </button>
         </div>
 
         <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar">
-          {MARKETPLACE_CATEGORIES.slice(0, 10).map((cat) => (
+          {MARKETPLACE_CATEGORIES.slice(0, 10).map((cat) => {
+            const locCat = localizeCategory(cat, locale);
+            return (
             <button
               key={cat.id}
               type="button"
               onClick={() => onOpenCategory(cat.id)}
-              className="group flex w-[132px] shrink-0 flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white text-left transition-all hover:border-[#2563EB] hover:shadow-md dark:border-[#232E66] dark:bg-[#0B1130] sm:w-[152px]"
+              className="group flex w-[132px] shrink-0 flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white text-start transition-all hover:border-[#2563EB] hover:shadow-md dark:border-[#232E66] dark:bg-[#0B1130] sm:w-[152px]"
             >
               <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#0B122E]">
                 {cat.imageKey ? (
                   <img
                     src={MARKETPLACE_MEDIA[cat.imageKey]}
-                    alt={cat.label}
+                    alt={locCat.label}
                     loading="lazy"
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
@@ -262,7 +319,7 @@ export function HomePage({
                   <ClothProductThumbnail
                     garment={cat.previewGarment}
                     color="black"
-                    alt={cat.label}
+                    alt={locCat.label}
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
                 ) : (
@@ -272,17 +329,18 @@ export function HomePage({
                       background: `linear-gradient(135deg, #0B122E 0%, ${cat.accentHex} 100%)`,
                     }}
                   >
-                    {cat.shortLabel}
+                    {locCat.shortLabel}
                   </div>
                 )}
               </div>
               <div className="px-3 py-2.5">
                 <div className="truncate text-[12.5px] font-semibold text-[#0F172A] group-hover:text-[#2563EB] dark:text-white dark:group-hover:text-[#60A5FA]">
-                  {cat.label}
+                  {locCat.label}
                 </div>
               </div>
             </button>
-          ))}
+          );
+          })}
         </div>
       </section>
 
@@ -296,7 +354,11 @@ export function HomePage({
               </h2>
               <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#2563EB] dark:text-[#60A5FA]">
                 <Clock className="h-3.5 w-3.5" />
-                Limited-Time Offers
+                {locale === 'ar'
+                  ? 'عروض لفترة محدودة'
+                  : locale === 'ckb'
+                    ? 'ئۆفەری کاتی سنووردار'
+                    : 'Limited-Time Offers'}
               </span>
             </div>
             <button
@@ -304,8 +366,8 @@ export function HomePage({
               onClick={() => onSelectTab('rising')}
               className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#2563EB] hover:underline dark:text-[#60A5FA]"
             >
-              <span>See rising items</span>
-              <ChevronRight className="h-4 w-4" />
+              <span>{t.navRising}</span>
+              <ChevronRight className="h-4 w-4 rtl:rotate-180" />
             </button>
           </div>
           <div
@@ -320,6 +382,7 @@ export function HomePage({
                 key={p.id}
                 product={p}
                 currency={currency}
+                locale={locale}
                 fx={fx}
                 isWishlisted={wishlistIds.has(p.id)}
                 onView={onViewProduct}
@@ -336,7 +399,7 @@ export function HomePage({
       <section className="relative overflow-hidden rounded-3xl bg-[#070C24] text-white">
         <img
           src={MARKETPLACE_MEDIA.studio}
-          alt="Ascent Shop 3D Clothing Customization Studio"
+          alt={t.studioTitle}
           className="absolute inset-0 h-full w-full object-cover object-right"
         />
         <div className="absolute inset-0 bg-gradient-to-r from-[#060A1F] via-[#0B122E]/88 to-transparent" />
@@ -345,10 +408,18 @@ export function HomePage({
             Ascent Shop Atelier
           </div>
           <h2 className="mt-2 text-[24px] font-extrabold leading-tight sm:text-[32px]">
-            Design Custom Apparel &amp; Matchday Jerseys in 3D
+            {locale === 'ar'
+              ? 'صمّم ملابسك وقمصان المباريات ثلاثية الأبعاد'
+              : locale === 'ckb'
+                ? 'جلوبەرگ و تی‌شێرتی وەرزشیت بە 3D دیزاین بکە'
+                : 'Design Custom Apparel & Matchday Jerseys in 3D'}
           </h2>
           <p className="mt-2 text-[13.5px] leading-relaxed text-[#CBD5E1]">
-            Spin realistic garments, apply 173 transparent-cutout designs or your own artwork, and personalize football &amp; basketball kits with player name, number, and club or country.
+            {locale === 'ar'
+              ? 'لفّ القطعة ثلاثية الأبعاد، أضف من 173 تصميماً أو ارفع تصميمك الخاص، وخصّص قمصان كرة القدم والسلة بالاسم والرقم والنادي.'
+              : locale === 'ckb'
+                ? 'پارچەکە بە 3D بسووڕێنە، لە ١٧٣ دیزاین هەڵبژێرە یان دیزاینی خۆت بار بکە و تی‌شێرتی تۆپی پێ و باسکە بە ناو و ژمارە دیزاین بکە.'
+                : 'Spin realistic garments, apply 173 transparent-cutout designs or your own artwork, and personalize football & basketball kits with player name, number, and club or country.'}
           </p>
           <div className="mt-5 flex flex-wrap gap-2.5">
             <button
@@ -357,14 +428,14 @@ export function HomePage({
               className="inline-flex h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#7C3AED] px-4 text-[13px] font-semibold text-white transition-opacity hover:opacity-95"
             >
               <Wand2 className="h-4 w-4" />
-              <span>Launch 3D Studio</span>
+              <span>{t.navStudio}</span>
             </button>
             <button
               type="button"
               onClick={() => onOpenCategory('football')}
               className="inline-flex h-10 items-center rounded-xl border border-white/25 bg-white/10 px-4 text-[13px] font-semibold text-white hover:bg-white/20"
             >
-              Football &amp; Basketball Kits
+              {t.customizeJersey}
             </button>
           </div>
         </div>
@@ -381,8 +452,8 @@ export function HomePage({
             onClick={() => onOpenCategory('new-arrivals')}
             className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#2563EB] hover:underline dark:text-[#60A5FA]"
           >
-            <span>Explore all</span>
-            <ChevronRight className="h-4 w-4" />
+            <span>{t.viewAll}</span>
+            <ChevronRight className="h-4 w-4 rtl:rotate-180" />
           </button>
         </div>
 
@@ -394,6 +465,7 @@ export function HomePage({
                   key={p.id}
                   product={p}
                   currency={currency}
+                  locale={locale}
                   fx={fx}
                   isWishlisted={wishlistIds.has(p.id)}
                   onView={onViewProduct}
@@ -414,7 +486,7 @@ export function HomePage({
             </h2>
             {!hasRealPurchases && (
               <p className="text-[12px] text-[#64748B] dark:text-[#94A3B8]">
-                Rankings update automatically from real completed orders — featured catalog items shown first.
+                {t.emptyStateNoActivity}
               </p>
             )}
           </div>
@@ -423,8 +495,8 @@ export function HomePage({
             onClick={() => onSelectTab('favorites')}
             className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#2563EB] hover:underline dark:text-[#60A5FA]"
           >
-            <span>Customer favorites</span>
-            <ChevronRight className="h-4 w-4" />
+            <span>{t.navFavorites}</span>
+            <ChevronRight className="h-4 w-4 rtl:rotate-180" />
           </button>
         </div>
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
@@ -433,6 +505,7 @@ export function HomePage({
               key={p.id}
               product={p}
               currency={currency}
+              locale={locale}
               fx={fx}
               isWishlisted={wishlistIds.has(p.id)}
               onView={onViewProduct}
@@ -451,7 +524,7 @@ export function HomePage({
           {recentSearches.length > 0 && (
             <div>
               <h3 className="text-[13px] font-bold tracking-[0.08em] text-[#475569] uppercase dark:text-[#A7B0D6]">
-                Recently Searched
+                {t.recentSearches}
               </h3>
               <div className="mt-2.5 flex flex-wrap gap-2">
                 {recentSearches.slice(0, 8).map((q) => (
@@ -479,6 +552,7 @@ export function HomePage({
                     key={p.id}
                     product={p}
                     currency={currency}
+                    locale={locale}
                     fx={fx}
                     isWishlisted={wishlistIds.has(p.id)}
                     onView={onViewProduct}

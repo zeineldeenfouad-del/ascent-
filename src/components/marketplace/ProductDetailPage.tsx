@@ -19,9 +19,21 @@ import {
 import { ClothProductThumbnail } from '../ClothProductThumbnail';
 import { GarmentViewport3D } from '../GarmentViewport3D';
 import { formatMoney, getTranslations } from '../../lib/i18n';
+import {
+  localizeColorName,
+  localizeProductSubtitle,
+  localizeProductTitle,
+  localizeSideLabel,
+} from '../../lib/catalogLocalization';
 import { getAverageRating } from '../../lib/marketplace';
 import { moderateOrReportReviewApi, submitReviewApi } from '../../lib/marketplaceApi';
+import {
+  calculateBulkLinePricing,
+  MAX_ITEM_QUANTITY,
+  resolveBulkPricingTiers,
+} from '../../lib/pricing';
 import type {
+  BulkPricingTier,
   CurrencyCode,
   FxRateSnapshot,
   LocaleCode,
@@ -47,9 +59,10 @@ interface ProductDetailPageProps {
   account: UserAccount | null;
   wishlistIds: Set<string>;
   wishlistCollections: WishlistCollection[];
+  bulkPricingTiers?: BulkPricingTier[];
   onBack: () => void;
-  onAddToCart: (p: MarketplaceProduct, options?: { size?: string; color?: string }) => void;
-  onBuyNow: (p: MarketplaceProduct, options?: { size?: string; color?: string }) => void;
+  onAddToCart: (p: MarketplaceProduct, options?: { size?: string; color?: string; quantity?: number }) => void;
+  onBuyNow: (p: MarketplaceProduct, options?: { size?: string; color?: string; quantity?: number }) => void;
   onToggleWishlist: (p: MarketplaceProduct, collectionId?: string) => void;
   onCustomize: (p: MarketplaceProduct) => void;
   onViewProduct: (p: MarketplaceProduct) => void;
@@ -67,6 +80,7 @@ export function ProductDetailPage({
   account,
   wishlistIds,
   wishlistCollections,
+  bulkPricingTiers,
   onBack,
   onAddToCart,
   onBuyNow,
@@ -80,9 +94,17 @@ export function ProductDetailPage({
   const fxOpts = fx ? { usdToIqdRate: fx.effectiveRate, iqdRoundingStep: fx.iqdRoundingStep } : undefined;
   const [selectedSize, setSelectedSize] = useState<string>(product.sizes[2] ?? product.sizes[0] ?? '');
   const [selectedColor, setSelectedColor] = useState<string>(product.colors[0] ?? '');
+  const [quantity, setQuantity] = useState<number>(1);
   const [activeView, setActiveView] = useState<'front' | 'back' | '3d'>('front');
   const [zoomActive, setZoomActive] = useState(false);
   const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
+
+  const maxAllowedQty =
+    typeof product.stockQty === 'number' && Number.isFinite(product.stockQty) && product.stockQty > 0
+      ? Math.min(MAX_ITEM_QUANTITY, Math.floor(product.stockQty))
+      : MAX_ITEM_QUANTITY;
+  const resolvedBulkTiers = resolveBulkPricingTiers(bulkPricingTiers);
+  const bulkQuote = calculateBulkLinePricing(product.price, quantity, resolvedBulkTiers);
   const [collectionMenu, setCollectionMenu] = useState(false);
 
   const matchedTonePreset = (() => {
@@ -309,10 +331,10 @@ export function ProductDetailPage({
                   {view === '3d' && <Box className="h-3.5 w-3.5" />}
                   <span>
                     {view === 'front'
-                      ? 'Front View'
+                      ? localizeSideLabel('front', locale)
                       : view === 'back'
-                        ? 'Back View'
-                        : '3D View'}
+                        ? localizeSideLabel('back', locale)
+                        : '3D'}
                   </span>
                 </button>
               ))}
@@ -335,20 +357,20 @@ export function ProductDetailPage({
               <span className="text-[#64748B] dark:text-[#94A3B8]">{product.sku}</span>
             </div>
             <h1 className="mt-1.5 text-[28px] font-extrabold leading-tight tracking-tight text-[#0F172A] sm:text-[34px] dark:text-white">
-              {product.title}
+              {localizeProductTitle(product, locale)}
             </h1>
             <p className="mt-1 text-[14.5px] text-[#475569] dark:text-[#CBD5E1]">
-              {product.subtitle}
+              {localizeProductSubtitle(product, locale)}
             </p>
 
             <div className="mt-3 flex flex-wrap items-center gap-3 text-[13px]">
               {product.stats.reviewCount > 0 ? (
                 <span className="inline-flex items-center gap-1 font-semibold">
                   <Star className="h-4 w-4 fill-[#2563EB] text-[#2563EB]" />
-                  {avgRating.toFixed(1)} ({product.stats.reviewCount} reviews)
+                  {avgRating.toFixed(1)} ({product.stats.reviewCount} {t.reviews})
                 </span>
               ) : (
-                <span className="text-[#64748B] dark:text-[#94A3B8]">No customer reviews yet</span>
+                <span className="text-[#64748B] dark:text-[#94A3B8]">{t.noReviewsYet}</span>
               )}
               <span className="text-[#CBD5E1] dark:text-[#334155]">·</span>
               <span className={product.availability === 'in_stock' ? 'font-semibold text-emerald-600 dark:text-emerald-400' : 'font-semibold text-amber-600'}>
@@ -382,7 +404,7 @@ export function ProductDetailPage({
             {product.colors.length > 0 && (
               <div className="mt-4">
                 <div className="text-[12px] font-semibold text-[#475569] dark:text-[#A7B0D6]">
-                  Color: <span className="text-[#0F172A] dark:text-white">{selectedColor}</span>
+                  {t.selectColor}: <span className="text-[#0F172A] dark:text-white">{localizeColorName(selectedColor, locale)}</span>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {product.colors.map((c) => (
@@ -396,7 +418,7 @@ export function ProductDetailPage({
                           : 'border-[#E2E8F0] bg-[#F8FAFC] dark:border-[#232E66] dark:bg-[#060A1F]'
                       }`}
                     >
-                      {c}
+                      {localizeColorName(c, locale)}
                     </button>
                   ))}
                 </div>
@@ -407,7 +429,7 @@ export function ProductDetailPage({
             {product.sizes.length > 0 && (
               <div className="mt-4">
                 <div className="text-[12px] font-semibold text-[#475569] dark:text-[#A7B0D6]">
-                  Size: <span className="text-[#0F172A] dark:text-white">{selectedSize}</span>
+                  {t.selectSize}: <span className="text-[#0F172A] dark:text-white">{selectedSize}</span>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {product.sizes.map((sz) => (
@@ -427,6 +449,90 @@ export function ProductDetailPage({
                 </div>
               </div>
             )}
+
+            {/* Quantity & Bulk Order Pricing (up to 500 per item) */}
+            <div className="mt-4 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 space-y-2.5 dark:border-[#232E66] dark:bg-[#060A1F]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[12px] font-bold text-[#0F172A] dark:text-white">
+                  {t.quantity} (≤ {maxAllowedQty})
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                    aria-label="Decrease quantity"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#CBD5E1] bg-white text-[14px] font-bold dark:border-[#232E66] dark:bg-[#0B1130]"
+                  >
+                    −
+                  </button>
+                  <input
+                    type="number"
+                    min={1}
+                    max={maxAllowedQty}
+                    value={quantity}
+                    onChange={(e) => {
+                      const next = Math.round(Number(e.target.value) || 1);
+                      setQuantity(Math.min(maxAllowedQty, Math.max(1, next)));
+                    }}
+                    aria-label="Order quantity"
+                    className="h-8 w-20 rounded-lg border border-[#CBD5E1] bg-white px-2 text-center font-mono-tabular text-[13px] font-bold dark:border-[#232E66] dark:bg-[#0B1130]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setQuantity((q) => Math.min(maxAllowedQty, q + 1))}
+                    aria-label="Increase quantity"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#CBD5E1] bg-white text-[14px] font-bold dark:border-[#232E66] dark:bg-[#0B1130]"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="font-semibold text-[#64748B] dark:text-[#94A3B8]">Bulk tiers:</span>
+                {resolvedBulkTiers.map((tier) => {
+                  const disabled = tier.minQty > maxAllowedQty;
+                  const active = quantity >= tier.minQty;
+                  return (
+                    <button
+                      key={tier.minQty}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => setQuantity(Math.min(maxAllowedQty, tier.minQty))}
+                      className={`rounded-md border px-2 py-0.5 font-mono-tabular font-semibold transition ${
+                        active
+                          ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                          : 'border-[#CBD5E1] bg-white text-[#475569] hover:border-[#2563EB] disabled:opacity-40 dark:border-[#232E66] dark:bg-[#0B1130] dark:text-[#CBD5E1]'
+                      }`}
+                    >
+                      {tier.minQty}+ (−{tier.discountPercent}%)
+                    </button>
+                  );
+                })}
+                {maxAllowedQty >= 500 && (
+                  <button
+                    type="button"
+                    onClick={() => setQuantity(500)}
+                    className={`rounded-md border px-2 py-0.5 font-mono-tabular font-semibold transition ${
+                      quantity === 500
+                        ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                        : 'border-[#CBD5E1] bg-white text-[#475569] hover:border-[#2563EB] dark:border-[#232E66] dark:bg-[#0B1130] dark:text-[#CBD5E1]'
+                    }`}
+                  >
+                    500
+                  </button>
+                )}
+              </div>
+              {bulkQuote.discountPercent > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-400">
+                  <span>
+                    Bulk price: {formatMoney(bulkQuote.effectiveUnitPrice, currency, fxOpts)} each (−{bulkQuote.discountPercent}%)
+                  </span>
+                  <span className="font-mono-tabular">
+                    Line total: {formatMoney(bulkQuote.lineSubtotal, currency, fxOpts)} (save {formatMoney(bulkQuote.bulkSavingsUsd, currency, fxOpts)})
+                  </span>
+                </div>
+              )}
+            </div>
 
             {/* CTAs — LARGE electric-blue CUSTOMIZE button near top, compact secondary Add to Cart */}
             <div className="mt-5 space-y-2.5">
@@ -455,7 +561,7 @@ export function ProductDetailPage({
                         type="button"
                         disabled={isOutOfStock}
                         onClick={() =>
-                          onAddToCart(product, { size: selectedSize, color: selectedColor })
+                          onAddToCart(product, { size: selectedSize, color: selectedColor, quantity })
                         }
                         className={`flex items-center justify-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white px-3.5 text-[12.5px] font-semibold text-[#0F172A] transition-colors hover:border-[#2563EB] hover:text-[#2563EB] disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#232E66] dark:bg-[#060A1F] dark:text-[#E2E8F0] dark:hover:border-[#60A5FA] ${
                           product.isCustomizable
@@ -464,19 +570,19 @@ export function ProductDetailPage({
                         }`}
                       >
                         <ShoppingBag className={product.isCustomizable ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
-                        <span>{isOutOfStock ? 'Out of Stock' : t.addToCart}</span>
+                        <span>{isOutOfStock ? t.outOfStock : t.addToCart}</span>
                       </button>
                       <button
                         type="button"
                         disabled={isOutOfStock}
                         onClick={() =>
-                          onBuyNow(product, { size: selectedSize, color: selectedColor })
+                          onBuyNow(product, { size: selectedSize, color: selectedColor, quantity })
                         }
                         className={`flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#0B122E] px-4 font-bold text-white transition-colors hover:bg-[#1E2952] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-[#0B122E] dark:hover:bg-[#E2E8F0] ${
                           product.isCustomizable ? 'h-9 text-[12.5px]' : 'h-12 text-[14px]'
                         }`}
                       >
-                        <span>{isOutOfStock ? 'Out of Stock' : t.buyNow}</span>
+                        <span>{isOutOfStock ? t.outOfStock : t.buyNow}</span>
                       </button>
                     </>
                   );
@@ -543,12 +649,12 @@ export function ProductDetailPage({
           <div className="grid gap-2.5 sm:grid-cols-3 text-[12px]">
             <div className="rounded-xl border border-[#E2E8F0] bg-white p-3 dark:border-[#232E66] dark:bg-[#0B1130]">
               <Truck className="h-4 w-4 text-[#2563EB]" />
-              <div className="mt-1 font-semibold">Estimated Delivery</div>
+              <div className="mt-1 font-semibold">{t.estimatedDelivery}</div>
               <div className="text-[#64748B] dark:text-[#94A3B8]">{product.deliveryEstimateDays}</div>
             </div>
             <div className="rounded-xl border border-[#E2E8F0] bg-white p-3 dark:border-[#232E66] dark:bg-[#0B1130]">
               <RotateCcw className="h-4 w-4 text-[#7C3AED]" />
-              <div className="mt-1 font-semibold">Returns</div>
+              <div className="mt-1 font-semibold">{t.shippingReturns}</div>
               <div className="line-clamp-2 text-[#64748B] dark:text-[#94A3B8]">{product.returnPolicy}</div>
             </div>
             <div className="rounded-xl border border-[#E2E8F0] bg-white p-3 dark:border-[#232E66] dark:bg-[#0B1130]">
@@ -563,7 +669,7 @@ export function ProductDetailPage({
 
           {/* Description & Specs */}
           <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
-            <h2 className="text-[16px] font-bold">Description &amp; Specifications</h2>
+            <h2 className="text-[16px] font-bold">{t.description} &amp; {t.specifications}</h2>
             <p className="mt-2 text-[13.5px] leading-relaxed text-[#475569] dark:text-[#CBD5E1]">
               {product.description}
             </p>
@@ -586,7 +692,7 @@ export function ProductDetailPage({
       {/* Reviews Section */}
       <section className="grid gap-6 lg:grid-cols-12">
         <div className="lg:col-span-5 rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
-          <h2 className="text-[17px] font-bold">Write a Review</h2>
+          <h2 className="text-[17px] font-bold">{t.writeReview}</h2>
           <p className="mt-1 text-[12px] text-[#64748B] dark:text-[#94A3B8]">
             Verified purchases automatically receive a badge and +15 Ascent Rewards points.
           </p>
@@ -639,18 +745,18 @@ export function ProductDetailPage({
               disabled={submittingRev}
               className="h-10 w-full rounded-xl bg-[#2563EB] text-[13px] font-bold text-white hover:bg-[#1D4ED8] disabled:opacity-60"
             >
-              {submittingRev ? 'Publishing...' : 'Publish Review'}
+              {submittingRev ? '...' : t.submitReview}
             </button>
           </form>
         </div>
 
         <div className="lg:col-span-7 space-y-3">
           <h2 className="text-[17px] font-bold">
-            Customer Reviews ({productReviews.length})
+            {t.reviews} ({productReviews.length})
           </h2>
           {productReviews.length === 0 ? (
             <div className="rounded-2xl border border-[#E2E8F0] bg-white p-8 text-center text-[13px] text-[#64748B] dark:border-[#232E66] dark:bg-[#0B1130] dark:text-[#94A3B8]">
-              No reviews yet. Be the first shopper to review {product.title}.
+              {t.noReviewsYet}
             </div>
           ) : (
             productReviews.map((rev) => (
@@ -707,13 +813,14 @@ export function ProductDetailPage({
       {/* Frequently Bought Together */}
       {frequentlyBought.length > 0 && (
         <section>
-          <h2 className="mb-3 text-[18px] font-bold">Frequently Paired With</h2>
+          <h2 className="mb-3 text-[18px] font-bold">{t.recommendedForYou}</h2>
           <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
             {frequentlyBought.map((p) => (
               <ProductCard
                 key={p.id}
                 product={p}
                 currency={currency}
+                locale={locale}
                 fx={fx}
                 isWishlisted={wishlistIds.has(p.id)}
                 onView={onViewProduct}
@@ -729,13 +836,14 @@ export function ProductDetailPage({
       {/* Related Products */}
       {related.length > 0 && (
         <section>
-          <h2 className="mb-3 text-[18px] font-bold">Related Products</h2>
+          <h2 className="mb-3 text-[18px] font-bold">{t.relatedProducts}</h2>
           <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             {related.map((p) => (
               <ProductCard
                 key={p.id}
                 product={p}
                 currency={currency}
+                locale={locale}
                 fx={fx}
                 isWishlisted={wishlistIds.has(p.id)}
                 onView={onViewProduct}

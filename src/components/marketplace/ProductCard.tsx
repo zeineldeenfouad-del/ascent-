@@ -1,13 +1,15 @@
 import { Heart, ShoppingBag, Sparkles, Star, TrendingUp } from 'lucide-react';
 import { ClothProductThumbnail } from '../ClothProductThumbnail';
-import { formatMoney } from '../../lib/i18n';
+import { formatMoney, getTranslations } from '../../lib/i18n';
+import { localizeProductSubtitle, localizeProductTitle } from '../../lib/catalogLocalization';
 import { computeTrendScore, getAverageRating } from '../../lib/marketplace';
-import type { CurrencyCode, FxRateSnapshot, MarketplaceProduct } from '../../types/marketplace';
+import type { CurrencyCode, FxRateSnapshot, LocaleCode, MarketplaceProduct } from '../../types/marketplace';
 import { MARKETPLACE_MEDIA } from './marketplaceMedia';
 
 interface ProductCardProps {
   product: MarketplaceProduct;
   currency: CurrencyCode;
+  locale?: LocaleCode;
   fx?: FxRateSnapshot | null;
   isWishlisted: boolean;
   onView: (product: MarketplaceProduct) => void;
@@ -21,6 +23,7 @@ interface ProductCardProps {
 export function ProductCard({
   product,
   currency,
+  locale = 'en',
   fx,
   isWishlisted,
   onView,
@@ -28,8 +31,11 @@ export function ProductCard({
   onToggleWishlist,
   onCustomize,
   showTrendSignal = false,
-  sponsoredText = 'Sponsored',
+  sponsoredText,
 }: ProductCardProps) {
+  const t = getTranslations(locale);
+  const localizedTitle = localizeProductTitle(product, locale);
+  const localizedSubtitle = localizeProductSubtitle(product, locale);
   const fxOpts = fx ? { usdToIqdRate: fx.effectiveRate, iqdRoundingStep: fx.iqdRoundingStep } : undefined;
   const avgRating = getAverageRating(product.stats);
   const trendScore = computeTrendScore(product.stats);
@@ -45,13 +51,13 @@ export function ProductCard({
         <button
           type="button"
           onClick={() => onView(product)}
-          className="block h-full w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
-          aria-label={`View ${product.title}`}
+          className="block h-full w-full text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+          aria-label={`${t.viewProduct}: ${localizedTitle}`}
         >
           {product.images[0] ? (
             <img
               src={product.images[0]}
-              alt={product.title}
+              alt={localizedTitle}
               loading="lazy"
               className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
             />
@@ -59,13 +65,13 @@ export function ProductCard({
             <ClothProductThumbnail
               garment={product.garmentType}
               color={product.garmentColor ?? 'black'}
-              alt={product.title}
+              alt={localizedTitle}
               className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
             />
           ) : (
             <img
               src={MARKETPLACE_MEDIA.studio}
-              alt={product.title}
+              alt={localizedTitle}
               loading="lazy"
               className="h-full w-full object-cover"
             />
@@ -78,7 +84,7 @@ export function ProductCard({
             e.stopPropagation();
             onToggleWishlist(product);
           }}
-          aria-label={isWishlisted ? `Remove ${product.title} from wishlist` : `Save ${product.title} to wishlist`}
+          aria-label={isWishlisted ? `${t.wishlistSaved}: ${localizedTitle}` : `${t.wishlistAdd}: ${localizedTitle}`}
           className={`absolute top-2.5 right-2.5 flex h-9 w-9 items-center justify-center rounded-full border backdrop-blur-md transition-colors ${
             isWishlisted
               ? 'border-[#7C3AED] bg-[#7C3AED] text-white'
@@ -90,7 +96,7 @@ export function ProductCard({
 
         {product.isSponsored && (
           <span className="absolute top-2.5 left-2.5 rounded-md bg-[#0B122E]/90 px-2 py-0.5 text-[10px] font-semibold tracking-wider text-[#93C5FD] uppercase">
-            {sponsoredText}
+            {sponsoredText ?? t.sponsored}
           </span>
         )}
         {!product.isSponsored && (hasDiscount || product.dealLabel) && (
@@ -113,21 +119,21 @@ export function ProductCard({
         <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-[#64748B] dark:text-[#A7B0D6]">
           <span className="truncate uppercase tracking-[0.06em]">{product.brand}</span>
           {product.isCustomizable && (
-            <span className="shrink-0 text-[#7C3AED] dark:text-[#C084FC]">3D Custom</span>
+            <span className="shrink-0 text-[#7C3AED] dark:text-[#C084FC]">{t.customizableBadge}</span>
           )}
         </div>
 
         <button
           type="button"
           onClick={() => onView(product)}
-          className="mt-1 text-left focus:outline-none"
+          className="mt-1 text-start focus:outline-none"
         >
           <h3 className="line-clamp-1 text-[14px] font-semibold text-[#0F172A] transition-colors group-hover:text-[#2563EB] dark:text-white dark:group-hover:text-[#60A5FA]">
-            {product.title}
+            {localizedTitle}
           </h3>
         </button>
         <p className="mt-0.5 line-clamp-1 text-[12px] text-[#64748B] dark:text-[#A7B0D6]">
-          {product.subtitle}
+          {localizedSubtitle}
         </p>
 
         {/* Honest activity & rating line (zero fabricated metrics) */}
@@ -138,14 +144,22 @@ export function ProductCard({
               {avgRating.toFixed(1)} · {product.stats.reviewCount}
             </span>
           ) : (
-            <span className="text-[#64748B] dark:text-[#94A3B8]">No reviews yet</span>
+            <span className="text-[#64748B] dark:text-[#94A3B8]">
+              {locale === 'ar' ? 'لا توجد تقييمات بعد' : locale === 'ckb' ? 'هێشتا هەڵسەنگاندن نییە' : 'No reviews yet'}
+            </span>
           )}
           {showTrendSignal && (
             <>
               <span className="text-[#CBD5E1] dark:text-[#334155]">·</span>
               <span className="inline-flex items-center gap-1 text-[#2563EB] dark:text-[#60A5FA]">
                 <TrendingUp className="h-3 w-3" />
-                {trendScore > 0 ? `${trendScore} activity` : 'Awaiting activity'}
+                {trendScore > 0
+                  ? `${trendScore} ${locale === 'ar' ? 'تفاعل' : locale === 'ckb' ? 'چالاکی' : 'activity'}`
+                  : locale === 'ar'
+                    ? 'بانتظار التفاعل'
+                    : locale === 'ckb'
+                      ? 'چاوەڕوانی چالاکی'
+                      : 'Awaiting activity'}
               </span>
             </>
           )}
@@ -168,11 +182,11 @@ export function ProductCard({
               <button
                 type="button"
                 onClick={() => onCustomize(product)}
-                aria-label={`Customize ${product.title} in 3D Studio`}
+                aria-label={`${t.customize3D}: ${localizedTitle}`}
                 className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#7C3AED] px-3 text-[12.5px] font-extrabold tracking-wide text-white shadow-md shadow-[#2563EB]/25 transition hover:from-[#1D4ED8] hover:to-[#6D28D9] active:scale-[0.99]"
               >
                 <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                <span className="whitespace-nowrap">CUSTOMIZE</span>
+                <span className="whitespace-nowrap">{t.customizeShort}</span>
               </button>
             )}
             <button
@@ -188,8 +202,8 @@ export function ProductCard({
               <ShoppingBag className="h-3.5 w-3.5 shrink-0" />
               <span className="whitespace-nowrap">
                 {product.availability === 'out_of_stock' || product.stockQty === 0
-                  ? 'Out of Stock'
-                  : 'Add to Cart'}
+                  ? t.outOfStock
+                  : t.addToCart}
               </span>
             </button>
           </div>

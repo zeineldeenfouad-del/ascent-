@@ -5,43 +5,86 @@ import {
   createTicketApi,
   replyTicketApi,
 } from '../../lib/marketplaceApi';
-import type { SupportTicket } from '../../types/marketplace';
+import { getTranslations } from '../../lib/i18n';
+import type { LocaleCode, SupportTicket } from '../../types/marketplace';
 import type { UserAccount } from '../../types/studio';
 
 interface HelpCenterPageProps {
   account: UserAccount | null;
   tickets: SupportTicket[];
+  locale?: LocaleCode;
   onTicketCreated: (t: SupportTicket) => void;
   onTicketUpdated: (t: SupportTicket) => void;
   onToast: (msg: string) => void;
 }
 
-const FAQS = [
-  {
-    q: 'How long does international shipping take?',
-    a: 'Delivery takes 2–7 business days depending on your selected country. Every shipped order displays live tracking milestones in Account → My Orders.',
-  },
-  {
-    q: 'Which countries support Cash on Delivery?',
-    a: 'Cash on Delivery is currently supported in Iraq, UAE, Saudi Arabia, and Turkey. Availability updates automatically based on your checkout country.',
-  },
-  {
-    q: 'Can I return customized 3D garments or jerseys?',
-    a: 'Standard blank garments are eligible for 30-day unworn returns. Custom printed items and personalized jerseys qualify for free replacement if a print or sizing defect occurs.',
-  },
-  {
-    q: 'How do Ascent Rewards points work?',
-    a: 'Earn 1 point per $1 spent on eligible orders (up to 2× at Apex Violet tier) plus 15 points per verified-purchase product review.',
-  },
-];
+const FAQS_BY_LOCALE: Record<LocaleCode, Array<{ q: string; a: string }>> = {
+  en: [
+    {
+      q: 'How long does delivery take?',
+      a: 'Delivery time depends on your governorate or country. Every shipped order displays live tracking milestones in Account → My Orders.',
+    },
+    {
+      q: 'Which countries support Cash on Delivery?',
+      a: 'Cash on Delivery is currently supported in Iraq, UAE, Saudi Arabia, and Turkey. Availability updates automatically based on your checkout country.',
+    },
+    {
+      q: 'Can I return customized 3D garments or jerseys?',
+      a: 'Standard blank garments are eligible for 30-day unworn returns. Custom printed items and personalized jerseys qualify for free replacement if a print or sizing defect occurs.',
+    },
+    {
+      q: 'How do Ascent Rewards points work?',
+      a: 'Earn 1 point per $1 spent on eligible orders (up to 2× at Apex Violet tier) plus 15 points per verified-purchase product review.',
+    },
+  ],
+  ar: [
+    {
+      q: 'كم يستغرق التوصيل؟',
+      a: 'تعتمد مدة التوصيل على محافظتك أو بلدك. يعرض كل طلب مشحون مراحل التتبع المباشرة داخل الحساب ← طلباتي.',
+    },
+    {
+      q: 'ما هي الدول التي تدعم الدفع عند الاستلام؟',
+      a: 'الدفع عند الاستلام متاح حالياً في العراق والإمارات والسعودية وتركيا، ويتم تحديثه تلقائياً حسب بلد التوصيل.',
+    },
+    {
+      q: 'هل يمكنني إرجاع الملابس أو القمصان المخصصة ثلاثية الأبعاد؟',
+      a: 'الملابس القياسية غير الملبوسة مؤهلة للإرجاع خلال 30 يوماً. القطع المطبوعة حسب الطلب مؤهلة للاستبدال المجاني في حال وجود عيب في الطباعة أو المقاس.',
+    },
+    {
+      q: 'كيف تعمل نقاط مكافآت Ascent؟',
+      a: 'تكسب نقطة واحدة مقابل كل دولار على الطلبات المؤهلة بالإضافة إلى 15 نقطة لكل تقييم منتج من عملية شراء موثقة.',
+    },
+  ],
+  ckb: [
+    {
+      q: 'گەیاندن چەند کات دەخایەنێت؟',
+      a: 'کاتی گەیاندن بەگوێرەی پارێزگا یان وڵاتەکەت دەگۆڕێت. هەموو داواکارییە نێردراوەکان قۆناغەکانی بەدواداچوونیان لە هەژمار ← داواکارییەکانم نیشان دەدرێت.',
+    },
+    {
+      q: 'کام وڵاتانە پارەدان لە کاتی گەیاندن پشتگیری دەکەن؟',
+      a: 'پارەدان لە کاتی گەیاندن ئێستا لە عێراق، ئیمارات، سعودیە و تورکیا بەردەستە و بە شێوەی خۆکار بەگوێرەی وڵات نوێ دەبێتەوە.',
+    },
+    {
+      q: 'دەتوانم جلوبەرگی دیزاینکراو یان درێسی ناودار بگەڕێنمەوە؟',
+      a: 'جلوبەرگە سادەکان کە لەبەر نەکراون تا 30 ڕۆژ دەکرێت بگەڕێنرێنەوە. بەرهەمە چاپکراوە تایبەتەکان لە کاتی بوونی کێشەی چاپ یان قەبارەدا بێبەرامبەر دەگۆڕدرێن.',
+    },
+    {
+      q: 'خاڵەکانی خەڵاتی Ascent چۆن کار دەکەن؟',
+      a: 'بۆ هەر دۆلارێک خاڵێک بەدەست دەهێنیت، لەگەڵ 15 خاڵ بۆ هەر هەڵسەنگاندنێکی بەرهەم دوای کڕینی پشتڕاستکراو.',
+    },
+  ],
+};
 
 export function HelpCenterPage({
   account,
   tickets,
+  locale = 'en',
   onTicketCreated,
   onTicketUpdated,
   onToast,
 }: HelpCenterPageProps) {
+  const t = getTranslations(locale);
+  const faqs = FAQS_BY_LOCALE[locale] ?? FAQS_BY_LOCALE.en;
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiAnswer, setAiAnswer] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -103,11 +146,11 @@ export function HelpCenterPage({
       <div className="rounded-3xl bg-[#0B122E] p-6 text-white">
         <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.18em] text-[#60A5FA] uppercase">
           <HelpCircle className="h-3.5 w-3.5" />
-          Customer Care
+          {t.navHelp}
         </div>
-        <h1 className="mt-1.5 text-[26px] font-extrabold sm:text-[32px]">Help Center &amp; Support</h1>
+        <h1 className="mt-1.5 text-[26px] font-extrabold sm:text-[32px]">{t.helpCenterTitle}</h1>
         <p className="mt-1 text-[13.5px] text-[#CBD5E1]">
-          Browse policies, ask our AI Support Assistant, or open a tracked support ticket.
+          {t.helpCenterSubtitle}
         </p>
       </div>
 
@@ -115,14 +158,14 @@ export function HelpCenterPage({
       <div className="rounded-2xl border border-[#7C3AED]/30 bg-white p-5 dark:border-[#7C3AED]/50 dark:bg-[#0B1130]">
         <div className="flex items-center gap-2 text-[15px] font-bold">
           <Sparkles className="h-4 w-4 text-[#7C3AED] dark:text-[#C084FC]" />
-          <span>AI Support Assistant</span>
+          <span>{t.aiAssistant}</span>
         </div>
         <form onSubmit={handleAskAi} className="mt-3 flex gap-2">
           <input
             type="text"
             value={aiPrompt}
             onChange={(e) => setAiPrompt(e.target.value)}
-            placeholder="Ask about shipping, returns, Cash on Delivery, or order cancellation..."
+            placeholder={t.helpCenterSubtitle}
             className="h-10 flex-1 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
           />
           <button
@@ -131,7 +174,7 @@ export function HelpCenterPage({
             className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#2563EB] px-4 text-[13px] font-bold text-white hover:bg-[#1D4ED8] disabled:opacity-60"
           >
             {aiLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-            <span>Ask</span>
+            <span>{t.sendTicket}</span>
           </button>
         </form>
         {aiError && <p className="mt-2.5 text-[12.5px] text-red-500">{aiError}</p>}
@@ -144,7 +187,7 @@ export function HelpCenterPage({
 
       {/* FAQs */}
       <div className="grid gap-3 sm:grid-cols-2">
-        {FAQS.map((item) => (
+        {faqs.map((item) => (
           <div
             key={item.q}
             className="rounded-2xl border border-[#E2E8F0] bg-white p-4 dark:border-[#232E66] dark:bg-[#0B1130]"
@@ -165,7 +208,7 @@ export function HelpCenterPage({
         >
           <h2 className="flex items-center gap-2 text-[16px] font-bold">
             <MessageSquare className="h-4 w-4 text-[#2563EB]" />
-            <span>Submit a Support Ticket</span>
+            <span>{t.contactSupport}</span>
           </h2>
           {!account && (
             <input
@@ -173,7 +216,7 @@ export function HelpCenterPage({
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="Your email address"
+              placeholder={t.emailAddress}
               className="h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
             />
           )}
@@ -182,7 +225,7 @@ export function HelpCenterPage({
             required
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
-            placeholder="Subject"
+            placeholder={t.ticketSubject}
             className="h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
           />
           <div className="grid grid-cols-2 gap-2.5">
@@ -191,18 +234,18 @@ export function HelpCenterPage({
               onChange={(e) => setCategory(e.target.value as SupportTicket['category'])}
               className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-2.5 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
             >
-              <option value="order">Order Help</option>
-              <option value="delivery">Delivery Issue</option>
-              <option value="return">Return / Refund</option>
-              <option value="payment">Payment Help</option>
-              <option value="account">Account Security</option>
-              <option value="other">Other</option>
+              <option value="order">{t.myOrders}</option>
+              <option value="delivery">{t.stepDelivery}</option>
+              <option value="return">{t.requestReturn}</option>
+              <option value="payment">{t.stepPayment}</option>
+              <option value="account">{t.navAccount}</option>
+              <option value="other">{t.navHelp}</option>
             </select>
             <input
               type="text"
               value={orderNumber}
               onChange={(e) => setOrderNumber(e.target.value)}
-              placeholder="Order # (optional)"
+              placeholder={t.orderNumber}
               className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
             />
           </div>
@@ -211,7 +254,7 @@ export function HelpCenterPage({
             required
             value={message}
             onChange={(e) => setMessage(e.target.value)}
-            placeholder="Describe your question or issue..."
+            placeholder={t.ticketMessage}
             className="w-full rounded-xl border border-[#CBD5E1] bg-white p-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
           />
           <button
@@ -219,17 +262,15 @@ export function HelpCenterPage({
             disabled={submitting}
             className="h-10 w-full rounded-xl bg-[#2563EB] text-[13px] font-bold text-white hover:bg-[#1D4ED8] disabled:opacity-60"
           >
-            {submitting ? 'Submitting...' : 'Create Ticket'}
+            {submitting ? '...' : t.sendTicket}
           </button>
         </form>
 
         <div className="lg:col-span-7 space-y-3">
-          <h2 className="text-[16px] font-bold">Your Support Tickets ({tickets.length})</h2>
+          <h2 className="text-[16px] font-bold">{t.yourTickets} ({tickets.length})</h2>
           {tickets.length === 0 ? (
             <div className="rounded-2xl border border-[#E2E8F0] bg-white p-8 text-center text-[13px] text-[#64748B] dark:border-[#232E66] dark:bg-[#0B1130] dark:text-[#94A3B8]">
-              {account
-                ? 'No open support tickets.'
-                : 'Sign in to view and reply to your support ticket history.'}
+              {account ? t.yourTickets + ': 0' : t.signInPrompt}
             </div>
           ) : (
             tickets.map((t) => (

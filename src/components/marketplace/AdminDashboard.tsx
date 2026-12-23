@@ -56,9 +56,18 @@ import {
 import { formatMoney } from '../../lib/i18n';
 import { ORDER_STATUS_SEQUENCE } from '../../lib/marketplace';
 import {
+  getEffectiveCodRecord,
+  isCodOrder,
+  summarizeCourierCodLedger,
+} from '../../lib/codLedger';
+import { IRAQ_GOVERNORATES, sanitizeIraqDeliveryZones } from '../../lib/deliveryZones';
+import { resolveBulkPricingTiers, resolveCustomizationPricing } from '../../lib/pricing';
+import { SAMPLE_PRODUCT_IMPORT_CSV } from '../../lib/productImport';
+import {
   applyAdminBulkDiscountApi,
   checkAdminSessionApi,
   createAdminProductApi,
+  decideAdminOrderReturnApi,
   deleteAdminCouponApi,
   deleteAdminProductApi,
   fetchAdminCustomersApi,
@@ -66,17 +75,21 @@ import {
   fetchAdminProductsApi,
   fetchTicketsApi,
   hasOwnerPasscodeToken,
+  importAdminProductsApi,
   logoutAdminPasscodeApi,
   moderateOrReportReviewApi,
   replyTicketApi,
   saveAdminCouponApi,
+  updateAdminOrderCodCollectionApi,
   updateAdminOrderFulfillmentApi,
+  updateAdminOrderProductionApi,
   updateAdminProductApi,
   updateAdminSettingsApi,
   uploadAdminProductImageApi,
   uploadAdminProductModelApi,
   type AdminCustomerSummary,
   type AdminOverviewData,
+  type ProductImportApiResponse,
 } from '../../lib/marketplaceApi';
 import {
   ALLOWED_PRINTABLE_ZONES,
@@ -246,6 +259,12 @@ export function AdminDashboard({
   const [bulkPercent, setBulkPercent] = useState('20');
   const [bulkLabel, setBulkLabel] = useState('Flash Sale');
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importFileName, setImportFileName] = useState('');
+  const [importContent, setImportContent] = useState('');
+  const [importFormat, setImportFormat] = useState<'csv' | 'json'>('csv');
+  const [importPreview, setImportPreview] = useState<ProductImportApiResponse | null>(null);
+  const [importBusy, setImportBusy] = useState(false);
 
   // Product edit modal state
   const [editingProduct, setEditingProduct] = useState<MarketplaceProduct | null>(null);
@@ -295,7 +314,7 @@ export function AdminDashboard({
   const [confirmDeleteCoupon, setConfirmDeleteCoupon] = useState<string | null>(null);
 
   // Orders fulfillment state
-  const [orderStatusFilter, setOrderStatusFilter] = useState<'all' | MarketplaceOrderStatus>('all');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<'all' | 'pending_requests' | MarketplaceOrderStatus>('all');
   const [orderDrafts, setOrderDrafts] = useState<
     Record<
       string,
@@ -309,6 +328,23 @@ export function AdminDashboard({
     >
   >({});
   const [savingOrderId, setSavingOrderId] = useState<string | null>(null);
+  const [returnNoteDrafts, setReturnNoteDrafts] = useState<Record<string, string>>({});
+  const [refundAmountDrafts, setRefundAmountDrafts] = useState<Record<string, string>>({});
+  const [decidingOrderId, setDecidingOrderId] = useState<string | null>(null);
+  const [productionNoteDrafts, setProductionNoteDrafts] = useState<Record<string, string>>({});
+  const [savingProductionOrderId, setSavingProductionOrderId] = useState<string | null>(null);
+  const [codDrafts, setCodDrafts] = useState<
+    Record<
+      string,
+      {
+        courierName: string;
+        collectedUsd: string;
+        settledUsd: string;
+        note: string;
+      }
+    >
+  >({});
+  const [savingCodOrderId, setSavingCodOrderId] = useState<string | null>(null);
 
   // Support ticket reply drafts
   const [ticketReplies, setTicketReplies] = useState<Record<string, string>>({});
@@ -322,6 +358,20 @@ export function AdminDashboard({
   const [freeShipThreshold, setFreeShipThreshold] = useState('100');
   const [taxRatePct, setTaxRatePct] = useState('0');
   const [codCountries, setCodCountries] = useState<CountryCode[]>(['IQ', 'AE', 'SA', 'TR']);
+  const [designPriceSmall, setDesignPriceSmall] = useState('2');
+  const [designPriceMedium, setDesignPriceMedium] = useState('4');
+  const [designPriceLarge, setDesignPriceLarge] = useState('6');
+  const [designPriceXlarge, setDesignPriceXlarge] = useState('10');
+  const [namePriceSmall, setNamePriceSmall] = useState('2');
+  const [namePriceMedium, setNamePriceMedium] = useState('4');
+  const [namePriceLarge, setNamePriceLarge] = useState('8');
+  const [bulkPct25, setBulkPct25] = useState('10');
+  const [bulkPct100, setBulkPct100] = useState('15');
+  const [bulkPct250, setBulkPct250] = useState('22');
+  const [iraqZonesOpen, setIraqZonesOpen] = useState(false);
+  const [iraqZoneDrafts, setIraqZoneDrafts] = useState<
+    Record<string, { feeUsd: string; estimatedDelivery: string }>
+  >({});
   const [savingSettings, setSavingSettings] = useState(false);
   const [auditSearch, setAuditSearch] = useState('');
 
@@ -388,6 +438,26 @@ export function AdminDashboard({
       setFreeShipThreshold(String(ov.settings.freeShippingThresholdUsd ?? 100));
       setTaxRatePct(String(ov.settings.taxRatePercent ?? 0));
       setCodCountries(ov.settings.codEnabledCountries ?? ['IQ', 'AE', 'SA', 'TR']);
+      const cp = resolveCustomizationPricing(ov.settings.customizationPricing);
+      setDesignPriceSmall(String(cp.designTierPrices.small));
+      setDesignPriceMedium(String(cp.designTierPrices.medium));
+      setDesignPriceLarge(String(cp.designTierPrices.large));
+      setDesignPriceXlarge(String(cp.designTierPrices.xlarge));
+      setNamePriceSmall(String(cp.nameTierPrices.small));
+      setNamePriceMedium(String(cp.nameTierPrices.medium));
+      setNamePriceLarge(String(cp.nameTierPrices.large));
+      const bulkTiers = resolveBulkPricingTiers(ov.settings.bulkPricingTiers);
+      setBulkPct25(String(bulkTiers.find((t) => t.minQty === 25)?.discountPercent ?? 10));
+      setBulkPct100(String(bulkTiers.find((t) => t.minQty === 100)?.discountPercent ?? 15));
+      setBulkPct250(String(bulkTiers.find((t) => t.minQty === 250)?.discountPercent ?? 22));
+      const zoneDraftMap: Record<string, { feeUsd: string; estimatedDelivery: string }> = {};
+      for (const z of ov.settings.iraqDeliveryZones ?? []) {
+        zoneDraftMap[z.id] = {
+          feeUsd: z.feeUsd === null || z.feeUsd === undefined ? '' : String(z.feeUsd),
+          estimatedDelivery: z.estimatedDelivery || '',
+        };
+      }
+      setIraqZoneDrafts(zoneDraftMap);
     } catch (err) {
       setError(
         err instanceof Error
@@ -549,6 +619,65 @@ export function AdminDashboard({
       onToast(err instanceof Error ? err.message : 'Unable to create product.');
     } finally {
       setCreatingProduct(false);
+    }
+  };
+
+  const handleDownloadImportTemplate = () => {
+    const blob = new Blob([SAMPLE_PRODUCT_IMPORT_CSV], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'ascent-product-import-template.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportFileSelected = async (file: File) => {
+    setImportBusy(true);
+    try {
+      const text = await file.text();
+      const fmt: 'csv' | 'json' = file.name.toLowerCase().endsWith('.json') ? 'json' : 'csv';
+      setImportFileName(file.name);
+      setImportContent(text);
+      setImportFormat(fmt);
+      const preview = await importAdminProductsApi({ content: text, format: fmt, dryRun: true });
+      setImportPreview(preview);
+      onToast(
+        `Preview ready: ${preview.createdCount} new, ${preview.updatedCount} updates, ${preview.skippedCount} skipped.`,
+      );
+    } catch (err) {
+      setImportPreview(null);
+      onToast(err instanceof Error ? err.message : 'Unable to preview import file.');
+    } finally {
+      setImportBusy(false);
+    }
+  };
+
+  const handleConfirmProductImport = async () => {
+    if (!importContent.trim()) return;
+    setImportBusy(true);
+    try {
+      const result = await importAdminProductsApi({
+        content: importContent,
+        format: importFormat,
+        dryRun: false,
+      });
+      if (result.products) {
+        setAdminProducts(result.products);
+        onProductsUpdated(result.products);
+      }
+      setImportPreview(null);
+      setImportContent('');
+      setImportFileName('');
+      setImportOpen(false);
+      onToast(
+        `Imported products: ${result.createdCount} added, ${result.updatedCount} updated${result.skippedCount ? `, ${result.skippedCount} skipped` : ''}.`,
+      );
+      void fetchAdminOverviewApi().then(setOverview).catch(() => {});
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Product import failed.');
+    } finally {
+      setImportBusy(false);
     }
   };
 
@@ -769,6 +898,120 @@ export function AdminDashboard({
     }
   };
 
+  const handleReturnDecision = async (
+    order: OrderRecord,
+    decision: 'approve' | 'decline' | 'refund',
+  ) => {
+    setDecidingOrderId(order.id);
+    try {
+      const adminNote = (returnNoteDrafts[order.id] ?? '').trim() || undefined;
+      const rawRefund = refundAmountDrafts[order.id];
+      const refundAmountUsd =
+        decision === 'refund'
+          ? rawRefund !== undefined && rawRefund.trim() !== ''
+            ? Number(rawRefund)
+            : order.totalAmount
+          : undefined;
+      const { orderMeta: updatedMeta, stockRestoredNow } = await decideAdminOrderReturnApi(
+        order.id,
+        { decision, adminNote, refundAmountUsd },
+      );
+      onOrderMetaUpdated(updatedMeta);
+      if (stockRestoredNow) {
+        const refreshed = await fetchAdminProductsApi().catch(() => null);
+        if (refreshed) {
+          setAdminProducts(refreshed);
+          onProductsUpdated(refreshed);
+        }
+      }
+      onToast(
+        `Order ${order.orderNumber} request ${decision === 'approve' ? 'approved' : decision === 'decline' ? 'declined' : 'refunded'}.${stockRestoredNow ? ' Stock restored.' : ''}`,
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Could not update request.');
+    } finally {
+      setDecidingOrderId(null);
+    }
+  };
+
+  const handleOrderProductionStep = async (
+    order: OrderRecord,
+    payload: { artworkStatus?: 'approved' | 'rejected'; qcStatus?: 'passed' | 'failed' },
+  ) => {
+    setSavingProductionOrderId(order.id);
+    try {
+      const note = (productionNoteDrafts[order.id] ?? '').trim() || undefined;
+      const updatedMeta = await updateAdminOrderProductionApi(order.id, {
+        ...(payload.artworkStatus ? { artworkStatus: payload.artworkStatus, artworkNote: note } : {}),
+        ...(payload.qcStatus ? { qcStatus: payload.qcStatus, qcNote: note } : {}),
+      });
+      onOrderMetaUpdated(updatedMeta);
+      setProductionNoteDrafts((prev) => ({ ...prev, [order.id]: '' }));
+      const label = payload.artworkStatus
+        ? `Artwork ${payload.artworkStatus}`
+        : `Quality check ${payload.qcStatus}`;
+      onToast(`Order ${order.orderNumber}: ${label}.`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Could not record production step.');
+    } finally {
+      setSavingProductionOrderId(null);
+    }
+  };
+
+  const codLedger = useMemo(
+    () => summarizeCourierCodLedger(orders, orderMetaMap),
+    [orders, orderMetaMap],
+  );
+
+  const handleSaveOrderCod = async (
+    order: OrderRecord,
+    override?: { collectedUsd?: number; settledUsd?: number },
+  ) => {
+    const existingMeta = orderMetaMap[order.id];
+    const effective = getEffectiveCodRecord(order, existingMeta);
+    const draft = codDrafts[order.id] ?? {
+      courierName: effective.courierName,
+      collectedUsd: String(effective.collectedUsd),
+      settledUsd: String(effective.settledUsd),
+      note: effective.note ?? '',
+    };
+    setSavingCodOrderId(order.id);
+    try {
+      const nextCollected =
+        override?.collectedUsd !== undefined
+          ? override.collectedUsd
+          : Number(draft.collectedUsd);
+      const nextSettled =
+        override?.settledUsd !== undefined
+          ? override.settledUsd
+          : Number(draft.settledUsd);
+      const updatedMeta = await updateAdminOrderCodCollectionApi(order.id, {
+        courierName: draft.courierName.trim(),
+        collectedUsd: Number.isFinite(nextCollected) ? nextCollected : 0,
+        settledUsd: Number.isFinite(nextSettled) ? nextSettled : 0,
+        note: draft.note.trim(),
+      });
+      onOrderMetaUpdated(updatedMeta);
+      const saved = getEffectiveCodRecord(order, updatedMeta);
+      setCodDrafts((prev) => ({
+        ...prev,
+        [order.id]: {
+          courierName: saved.courierName,
+          collectedUsd: String(saved.collectedUsd),
+          settledUsd: String(saved.settledUsd),
+          note: saved.note ?? '',
+        },
+      }));
+      onToast(
+        `Saved COD cash for ${order.orderNumber}: collected $${saved.collectedUsd.toFixed(2)}, settled $${saved.settledUsd.toFixed(2)}.`,
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Could not update courier COD cash.');
+    } finally {
+      setSavingCodOrderId(null);
+    }
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingSettings(true);
@@ -782,6 +1025,35 @@ export function AdminDashboard({
         freeShippingThresholdUsd: Math.max(0, Number(freeShipThreshold) || 0),
         taxRatePercent: Math.max(0, Math.min(35, Number(taxRatePct) || 0)),
         codEnabledCountries: codCountries,
+        customizationPricing: resolveCustomizationPricing({
+          designTierPrices: {
+            small: Number(designPriceSmall),
+            medium: Number(designPriceMedium),
+            large: Number(designPriceLarge),
+            xlarge: Number(designPriceXlarge),
+          },
+          nameTierPrices: {
+            small: Number(namePriceSmall),
+            medium: Number(namePriceMedium),
+            large: Number(namePriceLarge),
+          },
+        }),
+        bulkPricingTiers: resolveBulkPricingTiers([
+          { minQty: 25, discountPercent: Number(bulkPct25) },
+          { minQty: 100, discountPercent: Number(bulkPct100) },
+          { minQty: 250, discountPercent: Number(bulkPct250) },
+        ]),
+        iraqDeliveryZones: sanitizeIraqDeliveryZones(
+          IRAQ_GOVERNORATES.map((gov) => {
+            const d = iraqZoneDrafts[gov.id];
+            const feeStr = (d?.feeUsd ?? '').trim();
+            return {
+              id: gov.id,
+              feeUsd: feeStr === '' ? null : Number(feeStr),
+              estimatedDelivery: (d?.estimatedDelivery ?? '').trim(),
+            };
+          }),
+        ),
       });
       setOverview((prev) => (prev ? { ...prev, settings: updated } : prev));
       onSettingsUpdated(updated);
@@ -838,8 +1110,16 @@ export function AdminDashboard({
     onToast('Orders exported as CSV.');
   };
 
+  const pendingReturnCount = useMemo(
+    () => orders.filter((o) => orderMetaMap[o.id]?.returnRequest?.status === 'pending').length,
+    [orders, orderMetaMap],
+  );
+
   const filteredOrders = useMemo(() => {
     if (orderStatusFilter === 'all') return orders;
+    if (orderStatusFilter === 'pending_requests') {
+      return orders.filter((o) => orderMetaMap[o.id]?.returnRequest?.status === 'pending');
+    }
     return orders.filter((o) => (orderMetaMap[o.id]?.marketplaceStatus ?? 'order_placed') === orderStatusFilter);
   }, [orders, orderMetaMap, orderStatusFilter]);
 
@@ -1327,6 +1607,15 @@ export function AdminDashboard({
 
             <button
               type="button"
+              onClick={() => setImportOpen((v) => !v)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[12px] font-bold hover:bg-slate-50 dark:border-[#232E66] dark:bg-[#121A44]"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Import File
+            </button>
+
+            <button
+              type="button"
               onClick={handleExportCatalogCsv}
               className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[12px] font-semibold hover:bg-slate-50 dark:border-[#232E66] dark:bg-[#121A44]"
             >
@@ -1334,6 +1623,147 @@ export function AdminDashboard({
               CSV
             </button>
           </div>
+
+          {/* Bulk Product Import Panel (CSV / JSON) */}
+          {importOpen && (
+            <div className="space-y-3 rounded-2xl border border-[#2563EB]/30 bg-white p-4 shadow-sm dark:border-[#3B82F6]/40 dark:bg-[#0B1130]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="flex items-center gap-1.5 text-[15px] font-extrabold">
+                    <Upload className="h-4 w-4 text-[#2563EB]" />
+                    Bulk Product Import (CSV or JSON)
+                  </h3>
+                  <p className="text-[12px] text-[#64748B] dark:text-[#94A3B8]">
+                    Upload a CSV or JSON file to add new products or update existing items by ID or SKU. Export your catalog CSV, edit prices or stock, and upload it right back.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setImportOpen(false)}
+                  aria-label="Close product import"
+                  className="rounded-lg p-1 text-[#64748B] hover:bg-black/5 dark:hover:bg-white/10"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 text-[12.5px] font-bold text-white hover:bg-[#1D4ED8]">
+                  <Upload className="h-3.5 w-3.5" />
+                  {importBusy ? 'Checking File…' : 'Choose CSV / JSON File'}
+                  <input
+                    type="file"
+                    accept=".csv,.json,text/csv,application/json"
+                    disabled={importBusy}
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleImportFileSelected(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={handleDownloadImportTemplate}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[12px] font-semibold hover:bg-slate-50 dark:border-[#232E66] dark:bg-[#121A44]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download Sample CSV
+                </button>
+                {importFileName && (
+                  <span className="text-[12px] font-medium text-[#475569] dark:text-[#CBD5E1]">
+                    Selected: <strong>{importFileName}</strong>
+                  </span>
+                )}
+              </div>
+
+              {importPreview && (
+                <div className="space-y-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 dark:border-[#232E66] dark:bg-[#080E27]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+                      <span className="rounded-md bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        +{importPreview.createdCount} New
+                      </span>
+                      <span className="rounded-md bg-blue-100 px-2 py-0.5 font-bold text-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
+                        {importPreview.updatedCount} Updates
+                      </span>
+                      {importPreview.skippedCount > 0 && (
+                        <span className="rounded-md bg-red-100 px-2 py-0.5 font-bold text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                          {importPreview.skippedCount} Skipped (Errors)
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={
+                        importBusy ||
+                        (importPreview.createdCount === 0 && importPreview.updatedCount === 0)
+                      }
+                      onClick={() => void handleConfirmProductImport()}
+                      className="h-9 rounded-lg bg-emerald-600 px-4 text-[12px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      {importBusy ? 'Importing…' : 'Confirm & Apply Import'}
+                    </button>
+                  </div>
+
+                  {importPreview.errors.length > 0 && (
+                    <div className="max-h-32 overflow-y-auto rounded-lg border border-red-200 bg-red-50/70 p-2.5 text-[11.5px] text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
+                      <div className="mb-1 font-bold">Rows with validation errors (will be skipped):</div>
+                      {importPreview.errors.slice(0, 20).map((err, i) => (
+                        <div key={`${err.row}-${i}`}>
+                          Row {err.row} ({err.identifier}): {err.message}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {importPreview.preview.length > 0 && (
+                    <div className="max-h-44 overflow-auto rounded-lg border border-[#E2E8F0] dark:border-[#232E66]">
+                      <table className="w-full min-w-[480px] text-left text-[11.5px]">
+                        <thead className="bg-white text-[10.5px] font-bold uppercase text-[#64748B] dark:bg-[#121A44] dark:text-[#94A3B8]">
+                          <tr>
+                            <th className="px-2.5 py-1.5">Row</th>
+                            <th className="px-2.5 py-1.5">Action</th>
+                            <th className="px-2.5 py-1.5">SKU</th>
+                            <th className="px-2.5 py-1.5">Title</th>
+                            <th className="px-2.5 py-1.5 text-right">Price</th>
+                            <th className="px-2.5 py-1.5 text-right">Stock</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#232E66]">
+                          {importPreview.preview.slice(0, 25).map((item) => (
+                            <tr key={`${item.row}-${item.id}`}>
+                              <td className="px-2.5 py-1 font-mono-tabular">{item.row}</td>
+                              <td className="px-2.5 py-1 font-bold uppercase">
+                                <span
+                                  className={
+                                    item.action === 'create'
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-[#2563EB] dark:text-[#60A5FA]'
+                                  }
+                                >
+                                  {item.action}
+                                </span>
+                              </td>
+                              <td className="px-2.5 py-1 font-mono-tabular">{item.sku}</td>
+                              <td className="px-2.5 py-1 font-semibold">{item.title}</td>
+                              <td className="px-2.5 py-1 text-right font-mono-tabular">
+                                ${item.price.toFixed(2)}
+                              </td>
+                              <td className="px-2.5 py-1 text-right font-mono-tabular">
+                                {item.stockQty}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Bulk Sale Builder */}
           {bulkOpen && (
@@ -1766,9 +2196,14 @@ export function AdminDashboard({
               className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[12.5px] font-semibold dark:border-[#232E66] dark:bg-[#121A44]"
             >
               <option value="all">All Order Statuses ({orders.length})</option>
+              <option value="pending_requests">
+                Pending Cancel/Return Requests ({pendingReturnCount})
+              </option>
               {ORDER_STATUS_SEQUENCE.map((st) => (
                 <option key={st} value={st}>{st.replace(/_/g, ' ')}</option>
               ))}
+              <option value="cancelled">cancelled</option>
+              <option value="return_requested">return requested</option>
             </select>
 
             <button
@@ -1780,6 +2215,103 @@ export function AdminDashboard({
               Export Orders CSV
             </button>
           </div>
+
+          {/* Courier COD Cash Ledger Summary */}
+          {codLedger.totalOrders > 0 && (
+            <div className="space-y-3 rounded-2xl border border-[#E2E8F0] bg-white p-4 dark:border-[#232E66] dark:bg-[#0B1130]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-[14.5px] font-extrabold text-[#0F172A] dark:text-white">
+                    Cash Collected by Couriers (COD Ledger)
+                  </h3>
+                  <p className="text-[11.5px] text-[#64748B] dark:text-[#94A3B8]">
+                    Tracks cash collected from customers on {codLedger.totalOrders} active COD order
+                    {codLedger.totalOrders === 1 ? '' : 's'} and balances still owed to the shop.
+                  </p>
+                </div>
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-4">
+                <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 dark:border-[#232E66] dark:bg-[#121A44]">
+                  <div className="text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                    Expected COD
+                  </div>
+                  <div className="mt-0.5 font-mono-tabular text-[15px] font-extrabold">
+                    {formatMoney(codLedger.totalExpectedUsd, currency)}
+                  </div>
+                  <div className="text-[10.5px] text-[#64748B] dark:text-[#94A3B8]">
+                    Uncollected: {formatMoney(codLedger.totalUncollectedUsd, currency)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 dark:border-[#232E66] dark:bg-[#121A44]">
+                  <div className="text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                    Collected by Couriers
+                  </div>
+                  <div className="mt-0.5 font-mono-tabular text-[15px] font-extrabold text-[#2563EB] dark:text-[#60A5FA]">
+                    {formatMoney(codLedger.totalCollectedUsd, currency)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 dark:border-[#232E66] dark:bg-[#121A44]">
+                  <div className="text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                    Settled to Shop
+                  </div>
+                  <div className="mt-0.5 font-mono-tabular text-[15px] font-extrabold text-emerald-600 dark:text-emerald-400">
+                    {formatMoney(codLedger.totalSettledUsd, currency)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-amber-300/80 bg-amber-50/70 p-3 dark:border-amber-800/70 dark:bg-amber-950/30">
+                  <div className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                    Still Owed by Couriers
+                  </div>
+                  <div className="mt-0.5 font-mono-tabular text-[15px] font-extrabold text-amber-700 dark:text-amber-300">
+                    {formatMoney(codLedger.totalOwedToShopUsd, currency)}
+                  </div>
+                </div>
+              </div>
+
+              {codLedger.couriers.length > 0 && (
+                <div className="overflow-x-auto rounded-xl border border-[#E2E8F0] dark:border-[#232E66]">
+                  <table className="w-full min-w-[540px] text-left text-[12px]">
+                    <thead className="bg-[#F8FAFC] text-[10.5px] font-bold uppercase text-[#64748B] dark:bg-[#121A44] dark:text-[#94A3B8]">
+                      <tr>
+                        <th className="px-3 py-2">Courier</th>
+                        <th className="px-3 py-2">Orders</th>
+                        <th className="px-3 py-2 text-right">Expected</th>
+                        <th className="px-3 py-2 text-right">Collected</th>
+                        <th className="px-3 py-2 text-right">Settled</th>
+                        <th className="px-3 py-2 text-right">Still Owed</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#232E66]">
+                      {codLedger.couriers.map((c) => (
+                        <tr key={c.courierName}>
+                          <td className="px-3 py-2 font-bold">{c.courierName}</td>
+                          <td className="px-3 py-2 font-mono-tabular">{c.orderCount}</td>
+                          <td className="px-3 py-2 text-right font-mono-tabular">
+                            {formatMoney(c.expectedUsd, currency)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono-tabular text-[#2563EB] dark:text-[#60A5FA]">
+                            {formatMoney(c.collectedUsd, currency)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono-tabular text-emerald-600 dark:text-emerald-400">
+                            {formatMoney(c.settledUsd, currency)}
+                          </td>
+                          <td
+                            className={`px-3 py-2 text-right font-mono-tabular font-extrabold ${
+                              c.owedToShopUsd > 0
+                                ? 'text-amber-700 dark:text-amber-300'
+                                : 'text-[#64748B] dark:text-[#94A3B8]'
+                            }`}
+                          >
+                            {formatMoney(c.owedToShopUsd, currency)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
 
           {filteredOrders.length === 0 ? (
             <div className="rounded-2xl border border-[#E2E8F0] bg-white p-8 text-center text-[13px] text-[#64748B] dark:border-[#232E66] dark:bg-[#0B1130]">
@@ -1844,6 +2376,8 @@ export function AdminDashboard({
                       {ORDER_STATUS_SEQUENCE.map((st) => (
                         <option key={st} value={st}>{st.replace(/_/g, ' ')}</option>
                       ))}
+                      <option value="cancelled">cancelled</option>
+                      <option value="return_requested">return requested</option>
                     </select>
                     <input
                       value={draft.trackingNumber}
@@ -1872,6 +2406,307 @@ export function AdminDashboard({
                       {savingOrderId === o.id ? 'Saving…' : 'Save Update'}
                     </button>
                   </div>
+
+                  {/* Production Steps: Artwork Approval & Quality Check before Packing */}
+                  <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-[12px] space-y-2 dark:border-[#232E66] dark:bg-[#080E27]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="font-bold text-[#0F172A] dark:text-white">Production Steps</span>
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                            meta?.artworkReview?.status === 'approved'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : meta?.artworkReview?.status === 'rejected'
+                                ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                                : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                          }`}
+                        >
+                          Artwork: {meta?.artworkReview?.status ?? 'pending'}
+                        </span>
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                            meta?.qualityCheck?.status === 'passed'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : meta?.qualityCheck?.status === 'failed'
+                                ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                                : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                          }`}
+                        >
+                          QC: {meta?.qualityCheck?.status ?? 'pending'}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                        Pass QC (and approve custom artwork) before marking Packed
+                      </span>
+                    </div>
+                    {(meta?.artworkReview?.note || meta?.qualityCheck?.note) && (
+                      <div className="text-[11.5px] text-[#475569] dark:text-[#CBD5E1] space-y-0.5">
+                        {meta?.artworkReview?.note && (
+                          <div>
+                            <span className="font-semibold">Artwork note:</span> {meta.artworkReview.note}
+                          </div>
+                        )}
+                        {meta?.qualityCheck?.note && (
+                          <div>
+                            <span className="font-semibold">QC note:</span> {meta.qualityCheck.note}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={productionNoteDrafts[o.id] ?? ''}
+                        onChange={(e) =>
+                          setProductionNoteDrafts((prev) => ({ ...prev, [o.id]: e.target.value }))
+                        }
+                        placeholder="Production / artwork / QC note (required for reject or fail)..."
+                        className="h-8 min-w-[200px] flex-1 rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12px] dark:border-[#232E66] dark:bg-[#121A44]"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingProductionOrderId === o.id}
+                        onClick={() => void handleOrderProductionStep(o, { artworkStatus: 'approved' })}
+                        className="h-8 rounded-lg border border-emerald-400 bg-white px-2.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-60 dark:border-emerald-800 dark:bg-transparent dark:text-emerald-300"
+                      >
+                        Approve Artwork
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingProductionOrderId === o.id}
+                        onClick={() => void handleOrderProductionStep(o, { artworkStatus: 'rejected' })}
+                        className="h-8 rounded-lg border border-red-300 bg-white px-2.5 text-[11px] font-bold text-red-600 hover:bg-red-50 disabled:opacity-60 dark:border-red-800 dark:bg-transparent dark:text-red-400"
+                      >
+                        Reject Artwork
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingProductionOrderId === o.id}
+                        onClick={() => void handleOrderProductionStep(o, { qcStatus: 'passed' })}
+                        className="h-8 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+                      >
+                        QC Pass
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingProductionOrderId === o.id}
+                        onClick={() => void handleOrderProductionStep(o, { qcStatus: 'failed' })}
+                        className="h-8 rounded-lg bg-red-600 px-2.5 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-60"
+                      >
+                        QC Fail
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Courier COD Cash Collection & Settlement */}
+                  {isCodOrder(o) && meta?.marketplaceStatus !== 'cancelled' && (() => {
+                    const effectiveCod = getEffectiveCodRecord(o, meta);
+                    const codDraft = codDrafts[o.id] ?? {
+                      courierName: effectiveCod.courierName,
+                      collectedUsd: String(effectiveCod.collectedUsd),
+                      settledUsd: String(effectiveCod.settledUsd),
+                      note: effectiveCod.note ?? '',
+                    };
+                    const setCodDraft = (patch: Partial<typeof codDraft>) =>
+                      setCodDrafts((prev) => ({
+                        ...prev,
+                        [o.id]: { ...codDraft, ...patch },
+                      }));
+                    const owedUsd = Math.max(
+                      0,
+                      Math.round((effectiveCod.collectedUsd - effectiveCod.settledUsd) * 100) / 100,
+                    );
+                    return (
+                      <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-[12px] space-y-2 dark:border-[#232E66] dark:bg-[#080E27]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-[#0F172A] dark:text-white">
+                              Courier COD Cash
+                            </span>
+                            <span
+                              className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                                effectiveCod.status === 'settled'
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                  : effectiveCod.status === 'partially_settled' ||
+                                      effectiveCod.status === 'collected_by_courier'
+                                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                    : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                              }`}
+                            >
+                              {effectiveCod.status.replace(/_/g, ' ')}
+                            </span>
+                            {owedUsd > 0 && (
+                              <span className="rounded-md bg-amber-100 px-2 py-0.5 font-mono-tabular text-[11px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                Still owed: {formatMoney(owedUsd, currency)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={savingCodOrderId === o.id}
+                              onClick={() =>
+                                void handleSaveOrderCod(o, {
+                                  collectedUsd: effectiveCod.expectedUsd,
+                                  settledUsd: effectiveCod.settledUsd,
+                                })
+                              }
+                              className="h-7 rounded-md border border-[#CBD5E1] bg-white px-2 text-[11px] font-bold text-[#0F172A] hover:bg-slate-50 disabled:opacity-60 dark:border-[#232E66] dark:bg-[#121A44] dark:text-white"
+                            >
+                              Collected Full
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingCodOrderId === o.id}
+                              onClick={() =>
+                                void handleSaveOrderCod(o, {
+                                  collectedUsd: effectiveCod.expectedUsd,
+                                  settledUsd: effectiveCod.expectedUsd,
+                                })
+                              }
+                              className="h-7 rounded-md bg-emerald-600 px-2 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+                            >
+                              Settled Full
+                            </button>
+                          </div>
+                        </div>
+                        <div className="grid gap-2 sm:grid-cols-5">
+                          <input
+                            type="text"
+                            value={codDraft.courierName}
+                            onChange={(e) => setCodDraft({ courierName: e.target.value })}
+                            placeholder="Courier name"
+                            aria-label="Courier name"
+                            className="h-8 rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12px] dark:border-[#232E66] dark:bg-[#121A44]"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            max={effectiveCod.expectedUsd}
+                            step="0.01"
+                            value={codDraft.collectedUsd}
+                            onChange={(e) => setCodDraft({ collectedUsd: e.target.value })}
+                            placeholder="Collected ($)"
+                            aria-label="Collected cash USD"
+                            className="h-8 rounded-lg border border-[#CBD5E1] bg-white px-2.5 font-mono-tabular text-[12px] dark:border-[#232E66] dark:bg-[#121A44]"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            max={effectiveCod.expectedUsd}
+                            step="0.01"
+                            value={codDraft.settledUsd}
+                            onChange={(e) => setCodDraft({ settledUsd: e.target.value })}
+                            placeholder="Settled ($)"
+                            aria-label="Settled cash USD"
+                            className="h-8 rounded-lg border border-[#CBD5E1] bg-white px-2.5 font-mono-tabular text-[12px] dark:border-[#232E66] dark:bg-[#121A44]"
+                          />
+                          <input
+                            type="text"
+                            value={codDraft.note}
+                            onChange={(e) => setCodDraft({ note: e.target.value })}
+                            placeholder="Receipt / settlement note"
+                            aria-label="COD note"
+                            className="h-8 rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12px] dark:border-[#232E66] dark:bg-[#121A44]"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingCodOrderId === o.id}
+                            onClick={() => void handleSaveOrderCod(o)}
+                            className="h-8 rounded-lg bg-[#2563EB] px-3 text-[11.5px] font-bold text-white hover:bg-[#1D4ED8] disabled:opacity-60"
+                          >
+                            {savingCodOrderId === o.id ? 'Saving…' : 'Save COD'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {meta?.returnRequest && (
+                    <div
+                      className={`rounded-xl border p-3.5 text-[12px] space-y-2.5 ${
+                        meta.returnRequest.status === 'pending'
+                          ? 'border-amber-300 bg-amber-50/70 dark:border-amber-800/70 dark:bg-amber-950/30'
+                          : meta.returnRequest.status === 'declined'
+                            ? 'border-red-200 bg-red-50/60 dark:border-red-900/60 dark:bg-red-950/25'
+                            : 'border-emerald-200 bg-emerald-50/60 dark:border-emerald-900/60 dark:bg-emerald-950/25'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="font-bold text-[#0F172A] dark:text-white">
+                          {meta.returnRequest.type === 'cancel' ? 'Cancellation Request' : 'Return Request'} ·{' '}
+                          <span className="uppercase">{meta.returnRequest.status}</span>
+                        </div>
+                        <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                          Requested {new Date(meta.returnRequest.requestedAt).toLocaleString()}
+                          {meta.returnRequest.refundAmountUsd !== undefined
+                            ? ` · Refunded $${meta.returnRequest.refundAmountUsd.toFixed(2)}`
+                            : ''}
+                        </div>
+                      </div>
+                      <div className="text-[#334155] dark:text-[#CBD5E1]">
+                        <span className="font-semibold">Customer reason:</span> {meta.returnRequest.reason}
+                      </div>
+                      {meta.returnRequest.adminNote && (
+                        <div className="text-[#334155] dark:text-[#CBD5E1]">
+                          <span className="font-semibold">Owner note:</span> {meta.returnRequest.adminNote}
+                        </div>
+                      )}
+                      {(meta.returnRequest.status === 'pending' || meta.returnRequest.status === 'approved') && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <input
+                            type="text"
+                            value={returnNoteDrafts[o.id] ?? meta.returnRequest.adminNote ?? ''}
+                            onChange={(e) =>
+                              setReturnNoteDrafts((prev) => ({ ...prev, [o.id]: e.target.value }))
+                            }
+                            placeholder="Owner note for customer..."
+                            className="h-8 min-w-[180px] flex-1 rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12px] dark:border-[#232E66] dark:bg-[#121A44]"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            max={o.totalAmount}
+                            step="0.01"
+                            value={refundAmountDrafts[o.id] ?? o.totalAmount.toFixed(2)}
+                            onChange={(e) =>
+                              setRefundAmountDrafts((prev) => ({ ...prev, [o.id]: e.target.value }))
+                            }
+                            aria-label="Refund amount USD"
+                            className="h-8 w-28 rounded-lg border border-[#CBD5E1] bg-white px-2 text-[12px] font-mono-tabular dark:border-[#232E66] dark:bg-[#121A44]"
+                          />
+                          {meta.returnRequest.status === 'pending' && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={decidingOrderId === o.id}
+                                onClick={() => void handleReturnDecision(o, 'approve')}
+                                className="h-8 rounded-lg bg-emerald-600 px-3 text-[11.5px] font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                disabled={decidingOrderId === o.id}
+                                onClick={() => void handleReturnDecision(o, 'decline')}
+                                className="h-8 rounded-lg border border-red-300 bg-white px-3 text-[11.5px] font-bold text-red-600 hover:bg-red-50 disabled:opacity-60 dark:border-red-800 dark:bg-transparent dark:text-red-400"
+                              >
+                                Decline
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            disabled={decidingOrderId === o.id}
+                            onClick={() => void handleReturnDecision(o, 'refund')}
+                            className="h-8 rounded-lg bg-[#2563EB] px-3 text-[11.5px] font-bold text-white hover:bg-[#1D4ED8] disabled:opacity-60"
+                          >
+                            {meta.returnRequest.status === 'approved' ? 'Mark Refunded' : 'Approve & Refund'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })
@@ -2135,6 +2970,228 @@ export function AdminDashboard({
                   );
                 })}
               </div>
+            </div>
+
+            {/* Design & Custom Name Tier Prices */}
+            <div className="space-y-2.5 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] p-3.5 dark:border-[#232E66] dark:bg-[#121A44]/50">
+              <div>
+                <h4 className="text-[12.5px] font-extrabold text-[#0F172A] dark:text-white">
+                  Design &amp; Name Print Prices (USD)
+                </h4>
+                <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                  Used by the 3D studio and server checkout for new orders. Past orders keep their saved prices.
+                </p>
+              </div>
+              <div>
+                <div className="mb-1 text-[10.5px] font-bold uppercase text-[#64748B]">
+                  Design / Graphic Print Size ($)
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <label className="space-y-1 text-[11px]">
+                    <span className="font-semibold text-[#475569] dark:text-[#CBD5E1]">Small</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="500"
+                      step="0.5"
+                      value={designPriceSmall}
+                      onChange={(e) => setDesignPriceSmall(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]"
+                    />
+                  </label>
+                  <label className="space-y-1 text-[11px]">
+                    <span className="font-semibold text-[#475569] dark:text-[#CBD5E1]">Medium</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="500"
+                      step="0.5"
+                      value={designPriceMedium}
+                      onChange={(e) => setDesignPriceMedium(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]"
+                    />
+                  </label>
+                  <label className="space-y-1 text-[11px]">
+                    <span className="font-semibold text-[#475569] dark:text-[#CBD5E1]">Large</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="500"
+                      step="0.5"
+                      value={designPriceLarge}
+                      onChange={(e) => setDesignPriceLarge(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]"
+                    />
+                  </label>
+                  <label className="space-y-1 text-[11px]">
+                    <span className="font-semibold text-[#475569] dark:text-[#CBD5E1]">Extra Large</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="500"
+                      step="0.5"
+                      value={designPriceXlarge}
+                      onChange={(e) => setDesignPriceXlarge(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]"
+                    />
+                  </label>
+                </div>
+              </div>
+              <div>
+                <div className="mb-1 text-[10.5px] font-bold uppercase text-[#64748B]">
+                  Custom Name / Jersey Text Size ($)
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="space-y-1 text-[11px]">
+                    <span className="font-semibold text-[#475569] dark:text-[#CBD5E1]">Small</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="500"
+                      step="0.5"
+                      value={namePriceSmall}
+                      onChange={(e) => setNamePriceSmall(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]"
+                    />
+                  </label>
+                  <label className="space-y-1 text-[11px]">
+                    <span className="font-semibold text-[#475569] dark:text-[#CBD5E1]">Medium</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="500"
+                      step="0.5"
+                      value={namePriceMedium}
+                      onChange={(e) => setNamePriceMedium(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]"
+                    />
+                  </label>
+                  <label className="space-y-1 text-[11px]">
+                    <span className="font-semibold text-[#475569] dark:text-[#CBD5E1]">Large</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="500"
+                      step="0.5"
+                      value={namePriceLarge}
+                      onChange={(e) => setNamePriceLarge(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]"
+                    />
+                  </label>
+                </div>
+              </div>
+              <div>
+                <div className="mb-1 text-[10.5px] font-bold uppercase text-[#64748B]">
+                  Large Order Bulk Discounts (% off per line, up to 500 units)
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="space-y-1 text-[11px]">
+                    <span className="font-semibold text-[#475569] dark:text-[#CBD5E1]">25–99 pcs (%)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="60"
+                      step="1"
+                      value={bulkPct25}
+                      onChange={(e) => setBulkPct25(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]"
+                    />
+                  </label>
+                  <label className="space-y-1 text-[11px]">
+                    <span className="font-semibold text-[#475569] dark:text-[#CBD5E1]">100–249 pcs (%)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="60"
+                      step="1"
+                      value={bulkPct100}
+                      onChange={(e) => setBulkPct100(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]"
+                    />
+                  </label>
+                  <label className="space-y-1 text-[11px]">
+                    <span className="font-semibold text-[#475569] dark:text-[#CBD5E1]">250–500 pcs (%)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="60"
+                      step="1"
+                      value={bulkPct250}
+                      onChange={(e) => setBulkPct250(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]"
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            {/* Iraqi Governorate Delivery Zones (optional overrides; default stays globalShippingUsd) */}
+            <div className="space-y-2.5 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] p-3.5 dark:border-[#232E66] dark:bg-[#121A44]/50">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-[12.5px] font-extrabold text-[#0F172A] dark:text-white">
+                    Iraqi Governorate Delivery Zones
+                  </h4>
+                  <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                    Leave blank to use the default shipping fee (${shippingUsd || '0'}). Set a fee or delivery time per governorate when ready.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIraqZonesOpen((v) => !v)}
+                  className="shrink-0 rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1 text-[11px] font-bold text-[#0F172A] hover:border-[#2563EB] dark:border-[#232E66] dark:bg-[#0B1130] dark:text-white"
+                >
+                  {iraqZonesOpen ? 'Hide 18 Zones' : 'Configure 18 Zones'}
+                </button>
+              </div>
+              {iraqZonesOpen && (
+                <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                  {IRAQ_GOVERNORATES.map((gov) => {
+                    const draft = iraqZoneDrafts[gov.id] ?? { feeUsd: '', estimatedDelivery: '' };
+                    return (
+                      <div
+                        key={gov.id}
+                        className="grid grid-cols-[1.2fr_0.8fr_1.4fr] items-center gap-2 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-[11.5px] dark:border-[#232E66] dark:bg-[#0B1130]"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-bold">{gov.nameEn}</div>
+                          <div className="truncate text-[10px] text-[#64748B]">{gov.nameAr} · {gov.nameCkb}</div>
+                        </div>
+                        <input
+                          type="number"
+                          min="0"
+                          max="500"
+                          step="0.5"
+                          value={draft.feeUsd}
+                          onChange={(e) =>
+                            setIraqZoneDrafts((prev) => ({
+                              ...prev,
+                              [gov.id]: { ...draft, feeUsd: e.target.value },
+                            }))
+                          }
+                          placeholder={`Default ($${shippingUsd || '0'})`}
+                          aria-label={`${gov.nameEn} shipping fee USD`}
+                          className="h-8 w-full rounded-md border border-[#CBD5E1] bg-white px-2 text-[11.5px] dark:border-[#232E66] dark:bg-[#121A44]"
+                        />
+                        <input
+                          type="text"
+                          maxLength={64}
+                          value={draft.estimatedDelivery}
+                          onChange={(e) =>
+                            setIraqZoneDrafts((prev) => ({
+                              ...prev,
+                              [gov.id]: { ...draft, estimatedDelivery: e.target.value },
+                            }))
+                          }
+                          placeholder="Delivery time (optional)"
+                          aria-label={`${gov.nameEn} delivery time`}
+                          className="h-8 w-full rounded-md border border-[#CBD5E1] bg-white px-2 text-[11.5px] dark:border-[#232E66] dark:bg-[#121A44]"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <button

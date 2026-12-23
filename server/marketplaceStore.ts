@@ -43,6 +43,8 @@ export interface ProductionJobRecord {
     customText?: string;
     textColor?: string;
   }>;
+  artworkReview?: ArtworkReviewRecord;
+  qualityCheck?: QualityCheckRecord;
   createdAt: number;
   updatedAt: number;
 }
@@ -68,8 +70,10 @@ export interface TryOnJobRecord {
 import type {
   AdminBroadcastLog,
   AnalyticsEvent,
+  ArtworkReviewRecord,
   AuditLogEntry,
   CouponSpec,
+  CourierCodRecord,
   FxRateConfig,
   LanguageConfig,
   MarketplaceOrderStatus,
@@ -78,6 +82,7 @@ import type {
   NotificationItem,
   PlatformSettings,
   PromotionCampaign,
+  QualityCheckRecord,
   ReturnOrCancelRequest,
   ReviewRecord,
   RewardTransaction,
@@ -95,6 +100,9 @@ export interface MarketplaceOrderMeta {
   carrier?: string;
   estimatedDelivery?: string;
   returnRequest?: ReturnOrCancelRequest;
+  artworkReview?: ArtworkReviewRecord;
+  qualityCheck?: QualityCheckRecord;
+  codCollection?: CourierCodRecord;
   paymentState: 'pending_cod' | 'pending_provider_verification' | 'confirmed';
   stockRestored?: boolean;
 }

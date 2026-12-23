@@ -47,6 +47,8 @@ export function AdminCustomizationPanel({
   const [saving, setSaving] = useState(false);
   const [uploadingAsset, setUploadingAsset] = useState<string | null>(null);
   const [subTab, setSubTab] = useState<'manifests' | 'jobs' | 'techniques'>('manifests');
+  const [jobNotes, setJobNotes] = useState<Record<string, string>>({});
+  const [reviewingJobId, setReviewingJobId] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -110,6 +112,38 @@ export function AdminCustomizationPanel({
       void loadAll();
     } catch {
       onToast('Unable to retry production job.');
+    }
+  };
+
+  const handleReviewJob = async (
+    jobId: string,
+    payload: { artworkStatus?: 'approved' | 'rejected'; qcStatus?: 'passed' | 'failed' },
+  ) => {
+    setReviewingJobId(jobId);
+    try {
+      const note = (jobNotes[jobId] ?? '').trim() || undefined;
+      const headers = await getAdminHeaders(true);
+      const res = await fetch(`/api/admin/production/jobs/${encodeURIComponent(jobId)}/review`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          ...(payload.artworkStatus ? { artworkStatus: payload.artworkStatus, artworkNote: note } : {}),
+          ...(payload.qcStatus ? { qcStatus: payload.qcStatus, qcNote: note } : {}),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error || 'Could not record review.');
+      setJobNotes((prev) => ({ ...prev, [jobId]: '' }));
+      onToast(
+        payload.artworkStatus
+          ? `Job ${jobId}: Artwork ${payload.artworkStatus}.`
+          : `Job ${jobId}: Quality check ${payload.qcStatus}.`,
+      );
+      void loadAll();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Unable to save production review.');
+    } finally {
+      setReviewingJobId(null);
     }
   };
 
@@ -502,6 +536,83 @@ export function AdminCustomizationPanel({
                       </span>
                     </button>
                   ))}
+                </div>
+                <div className="mt-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs space-y-2 dark:border-[#232E66] dark:bg-[#080E27]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                        job.artworkReview?.status === 'approved'
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          : job.artworkReview?.status === 'rejected'
+                            ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                            : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      Artwork: {job.artworkReview?.status ?? 'pending'}
+                    </span>
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                        job.qualityCheck?.status === 'passed'
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          : job.qualityCheck?.status === 'failed'
+                            ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                            : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      QC: {job.qualityCheck?.status ?? 'pending'}
+                    </span>
+                    {job.artworkReview?.note && (
+                      <span className="text-[11px] text-[#475569] dark:text-[#CBD5E1]">
+                        Artwork note: {job.artworkReview.note}
+                      </span>
+                    )}
+                    {job.qualityCheck?.note && (
+                      <span className="text-[11px] text-[#475569] dark:text-[#CBD5E1]">
+                        QC note: {job.qualityCheck.note}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={jobNotes[job.id] ?? ''}
+                      onChange={(e) => setJobNotes((prev) => ({ ...prev, [job.id]: e.target.value }))}
+                      placeholder="Review / QC note (required for reject or fail)..."
+                      className="h-8 min-w-[200px] flex-1 rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[11.5px] dark:border-[#232E66] dark:bg-[#121A44]"
+                    />
+                    <button
+                      type="button"
+                      disabled={reviewingJobId === job.id}
+                      onClick={() => void handleReviewJob(job.id, { artworkStatus: 'approved' })}
+                      className="h-8 rounded-lg border border-emerald-400 bg-white px-2.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-60 dark:border-emerald-800 dark:bg-transparent dark:text-emerald-300"
+                    >
+                      Approve Artwork
+                    </button>
+                    <button
+                      type="button"
+                      disabled={reviewingJobId === job.id}
+                      onClick={() => void handleReviewJob(job.id, { artworkStatus: 'rejected' })}
+                      className="h-8 rounded-lg border border-red-300 bg-white px-2.5 text-[11px] font-bold text-red-600 hover:bg-red-50 disabled:opacity-60 dark:border-red-800 dark:bg-transparent dark:text-red-400"
+                    >
+                      Reject Artwork
+                    </button>
+                    <button
+                      type="button"
+                      disabled={reviewingJobId === job.id}
+                      onClick={() => void handleReviewJob(job.id, { qcStatus: 'passed' })}
+                      className="h-8 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+                    >
+                      QC Pass
+                    </button>
+                    <button
+                      type="button"
+                      disabled={reviewingJobId === job.id}
+                      onClick={() => void handleReviewJob(job.id, { qcStatus: 'failed' })}
+                      className="h-8 rounded-lg bg-red-600 px-2.5 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-60"
+                    >
+                      QC Fail
+                    </button>
+                  </div>
                 </div>
               </div>
             ))

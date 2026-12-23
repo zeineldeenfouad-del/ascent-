@@ -18,7 +18,8 @@ import {
   User,
 } from 'lucide-react';
 import { auth } from '../../lib/firebase';
-import { COUNTRIES, CURRENCIES, formatMoney, LOCALE_OPTIONS } from '../../lib/i18n';
+import { COUNTRIES, CURRENCIES, formatMoney, getTranslations, LOCALE_OPTIONS } from '../../lib/i18n';
+import { localizeOrderStatus, localizeProductTitle } from '../../lib/catalogLocalization';
 import {
   canCustomerCancelOrder,
   canCustomerRequestReturn,
@@ -125,6 +126,8 @@ export function AccountDashboard({
   onOrderMetaUpdated,
   onToast,
 }: AccountDashboardProps) {
+  const locale = profile.language;
+  const t = getTranslations(locale);
   const fxOpts = fx ? { usdToIqdRate: fx.effectiveRate, iqdRoundingStep: fx.iqdRoundingStep } : undefined;
   const [section, setSection] = useState<AccountSection>('profile');
   const [newCollectionName, setNewCollectionName] = useState('');
@@ -138,9 +141,9 @@ export function AccountDashboard({
     return (
       <div className="mx-auto max-w-xl rounded-3xl border border-[#E2E8F0] bg-white p-8 text-center shadow-sm dark:border-[#232E66] dark:bg-[#0B1130]">
         <User className="mx-auto h-12 w-12 text-[#2563EB]" />
-        <h1 className="mt-3 text-[24px] font-extrabold">Your Ascent Shop Account</h1>
+        <h1 className="mt-3 text-[24px] font-extrabold">{t.navAccount}</h1>
         <p className="mt-2 text-[13.5px] text-[#64748B] dark:text-[#A7B0D6]">
-          Sign in to sync orders, track deliveries in 7 stages, save multi-collection wishlists, earn Ascent Rewards, and manage preferences.
+          {t.signInPrompt}
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-3">
           <button
@@ -148,7 +151,7 @@ export function AccountDashboard({
             onClick={onOpenAuth}
             className="h-11 rounded-xl bg-[#2563EB] px-6 text-[14px] font-bold text-white hover:bg-[#1D4ED8]"
           >
-            Login / Create Account
+            {t.signIn} / {t.createAccount}
           </button>
           <button
             type="button"
@@ -163,7 +166,7 @@ export function AccountDashboard({
             onClick={onOpenHelp}
             className="h-11 rounded-xl border border-[#CBD5E1] px-5 text-[14px] font-semibold dark:border-[#232E66]"
           >
-            Help Center
+            {t.helpCenterTitle}
           </button>
         </div>
       </div>
@@ -180,15 +183,15 @@ export function AccountDashboard({
     .filter((p): p is MarketplaceProduct => Boolean(p));
 
   const menu: Array<{ id: AccountSection; label: string; icon: typeof User }> = [
-    { id: 'profile', label: 'Profile', icon: User },
-    { id: 'orders', label: 'My Orders & Tracking', icon: Package },
-    { id: 'wishlist', label: 'Wishlist & Collections', icon: Heart },
-    { id: 'addresses', label: 'Saved Addresses', icon: MapPin },
-    { id: 'payments', label: 'Payment Methods', icon: CreditCard },
-    { id: 'rewards', label: 'Rewards & Coupons', icon: Award },
-    { id: 'reviews', label: 'My Reviews', icon: Clock },
-    { id: 'notifications', label: 'Notifications', icon: Bell },
-    { id: 'preferences', label: 'Language, Currency & Theme', icon: Globe },
+    { id: 'profile', label: t.accountOverview, icon: User },
+    { id: 'orders', label: t.myOrders, icon: Package },
+    { id: 'wishlist', label: t.wishlist, icon: Heart },
+    { id: 'addresses', label: t.addresses, icon: MapPin },
+    { id: 'payments', label: t.stepPayment, icon: CreditCard },
+    { id: 'rewards', label: t.rewards, icon: Award },
+    { id: 'reviews', label: t.reviews, icon: Clock },
+    { id: 'notifications', label: t.notifications, icon: Bell },
+    { id: 'preferences', label: t.settingsLabel, icon: Globe },
     { id: 'security', label: 'Security & Privacy', icon: Lock },
   ];
 
@@ -255,7 +258,7 @@ export function AccountDashboard({
               className="flex h-8 w-full items-center justify-center gap-1 rounded-lg border border-[#E2E8F0] px-2 text-[11.5px] font-semibold dark:border-[#232E66]"
             >
               <HelpCircle className="h-3.5 w-3.5" />
-              Support
+              {t.navHelp}
             </button>
           </div>
           {/* Admin Dashboard link strictly hidden from non-admins */}
@@ -279,7 +282,7 @@ export function AccountDashboard({
                 key={item.id}
                 type="button"
                 onClick={() => setSection(item.id)}
-                className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[13px] font-semibold transition-colors ${
+                className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-start text-[13px] font-semibold transition-colors ${
                   section === item.id
                     ? 'bg-[#2563EB] text-white'
                     : 'text-[#334155] hover:bg-[#F1F5F9] dark:text-[#CBD5E1] dark:hover:bg-[#121A44]'
@@ -293,10 +296,10 @@ export function AccountDashboard({
           <button
             type="button"
             onClick={onSignOut}
-            className="mt-1 flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[13px] font-semibold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+            className="mt-1 flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-start text-[13px] font-semibold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
           >
             <LogOut className="h-4 w-4 shrink-0" />
-            <span>Logout</span>
+            <span>{t.signOut}</span>
           </button>
         </nav>
       </aside>
@@ -305,7 +308,7 @@ export function AccountDashboard({
       <div className="lg:col-span-9 space-y-5">
         {section === 'profile' && (
           <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4 dark:border-[#232E66] dark:bg-[#0B1130]">
-            <h2 className="text-[20px] font-extrabold">Profile &amp; Personal Information</h2>
+            <h2 className="text-[20px] font-extrabold">{t.accountOverview}</h2>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label className="text-[12px] font-semibold text-[#64748B]">First name</label>
@@ -380,7 +383,7 @@ export function AccountDashboard({
 
             {recentlyViewed.length > 0 && (
               <div className="pt-4 border-t border-[#E2E8F0] dark:border-[#232E66]">
-                <h3 className="text-[14px] font-bold">Recently Viewed ({recentlyViewed.length})</h3>
+                <h3 className="text-[14px] font-bold">{t.recentlyViewed} ({recentlyViewed.length})</h3>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {recentlyViewed.slice(0, 6).map((p) => (
                     <button
@@ -389,7 +392,7 @@ export function AccountDashboard({
                       onClick={() => onViewProduct(p)}
                       className="rounded-xl border border-[#E2E8F0] px-3 py-1.5 text-[12.5px] font-semibold hover:border-[#2563EB] dark:border-[#232E66]"
                     >
-                      {p.title}
+                      {localizeProductTitle(p, locale)}
                     </button>
                   ))}
                 </div>
@@ -400,10 +403,10 @@ export function AccountDashboard({
 
         {section === 'orders' && (
           <div className="space-y-4">
-            <h2 className="text-[20px] font-extrabold">My Orders &amp; 7-Step Tracking</h2>
+            <h2 className="text-[20px] font-extrabold">{t.myOrders}</h2>
             {orders.length === 0 ? (
               <div className="rounded-2xl border border-[#E2E8F0] bg-white p-8 text-center text-[13px] text-[#64748B] dark:border-[#232E66] dark:bg-[#0B1130]">
-                No orders yet. Once you complete checkout, tracking milestones appear here.
+                {t.noOrdersYet}
               </div>
             ) : (
               orders.map((ord) => {
@@ -430,9 +433,9 @@ export function AccountDashboard({
                           </div>
                         )}
                       </div>
-                      <div className="text-right">
+                      <div className="text-end">
                         <div className="text-[12.5px] font-bold uppercase text-[#0F172A] dark:text-white">
-                          {ORDER_STATUS_LABELS[mpStatus]}
+                          {localizeOrderStatus(mpStatus, locale)}
                         </div>
                         {meta?.carrier && (
                           <div className="text-[11px] text-[#64748B]">
@@ -458,11 +461,19 @@ export function AccountDashboard({
                             }`}
                           />
                           <div className="mt-1 hidden text-[9.5px] leading-tight text-[#64748B] sm:block dark:text-[#94A3B8]">
-                            {ORDER_STATUS_LABELS[st]}
+                            {localizeOrderStatus(st, locale)}
                           </div>
                         </div>
                       ))}
                     </div>
+
+                    {/* Artwork review notice for customer */}
+                    {meta?.artworkReview?.status === 'rejected' && (
+                      <div className="rounded-xl bg-red-50 px-3.5 py-2.5 text-[12px] text-red-800 dark:bg-red-950/40 dark:text-red-200">
+                        <span className="font-semibold">Artwork update needed:</span>{' '}
+                        {meta.artworkReview.note || 'Please contact support regarding your print artwork.'}
+                      </div>
+                    )}
 
                     {/* Eligible Cancellation / Return Request */}
                     {(canCustomerCancelOrder(mpStatus) || canCustomerRequestReturn(mpStatus)) && !meta?.returnRequest && (
@@ -471,11 +482,7 @@ export function AccountDashboard({
                           type="text"
                           value={reasonDrafts[ord.id] ?? ''}
                           onChange={(e) => setReasonDrafts((d) => ({ ...d, [ord.id]: e.target.value }))}
-                          placeholder={
-                            canCustomerCancelOrder(mpStatus)
-                              ? 'Reason for cancellation...'
-                              : 'Reason for return...'
-                          }
+                          placeholder={t.cancelReasonPlaceholder}
                           className="h-9 flex-1 rounded-lg border border-[#CBD5E1] bg-white px-3 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]"
                         />
                         <button
@@ -488,13 +495,38 @@ export function AccountDashboard({
                           }
                           className="h-9 rounded-lg border border-red-300 px-3 text-[12px] font-semibold text-red-600 hover:bg-red-50 dark:border-red-900 dark:text-red-400"
                         >
-                          {canCustomerCancelOrder(mpStatus) ? 'Request Cancellation' : 'Request Return'}
+                          {canCustomerCancelOrder(mpStatus) ? t.requestCancel : t.requestReturn}
                         </button>
                       </div>
                     )}
                     {meta?.returnRequest && (
-                      <div className="rounded-xl bg-amber-50 px-3 py-2 text-[12px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                        {meta.returnRequest.type === 'cancel' ? 'Cancellation' : 'Return'} request ({meta.returnRequest.status}): {meta.returnRequest.reason}
+                      <div
+                        className={`rounded-xl px-3.5 py-2.5 text-[12px] space-y-1 ${
+                          meta.returnRequest.status === 'declined'
+                            ? 'bg-red-50 text-red-800 dark:bg-red-950/40 dark:text-red-200'
+                            : meta.returnRequest.status === 'approved' || meta.returnRequest.status === 'refunded'
+                              ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
+                              : 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
+                        }`}
+                      >
+                        <div className="font-semibold">
+                          {meta.returnRequest.type === 'cancel' ? t.requestCancel : t.requestReturn} —{' '}
+                          {meta.returnRequest.status === 'pending'
+                            ? t.requestPending
+                            : meta.returnRequest.status === 'approved'
+                              ? t.requestApproved
+                              : meta.returnRequest.status === 'declined'
+                                ? t.requestDeclined
+                                : t.requestRefunded}
+                          {meta.returnRequest.status === 'refunded' &&
+                          typeof meta.returnRequest.refundAmountUsd === 'number'
+                            ? ` (${formatMoney(meta.returnRequest.refundAmountUsd, profile.currency, ord.lockedUsdToIqdRate ? { usdToIqdRate: ord.lockedUsdToIqdRate, iqdRoundingStep: fx?.iqdRoundingStep } : fxOpts)})`
+                            : ''}
+                        </div>
+                        <div>{meta.returnRequest.reason}</div>
+                        {meta.returnRequest.adminNote && (
+                          <div className="font-medium">{meta.returnRequest.adminNote}</div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -552,8 +584,8 @@ export function AccountDashboard({
                     .filter((p): p is MarketplaceProduct => Boolean(p))
                     .map((p) => (
                       <div key={p.id} className="flex items-center justify-between gap-2 rounded-xl border border-[#E2E8F0] p-3 dark:border-[#232E66]">
-                        <button type="button" onClick={() => onViewProduct(p)} className="min-w-0 text-left">
-                          <div className="truncate text-[13px] font-bold">{p.title}</div>
+                        <button type="button" onClick={() => onViewProduct(p)} className="min-w-0 text-start">
+                          <div className="truncate text-[13px] font-bold">{localizeProductTitle(p, locale)}</div>
                           <div className="font-mono-tabular text-[12px] text-[#2563EB]">{formatMoney(p.price, profile.currency, fxOpts)}</div>
                         </button>
                         <button
@@ -561,7 +593,7 @@ export function AccountDashboard({
                           onClick={() => onAddToCart(p)}
                           className="shrink-0 rounded-lg bg-[#2563EB] px-3 py-1.5 text-[11.5px] font-bold text-white"
                         >
-                          Move to Cart
+                          {t.moveToCart}
                         </button>
                       </div>
                     ))}
@@ -630,13 +662,13 @@ export function AccountDashboard({
 
         {section === 'addresses' && (
           <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4 dark:border-[#232E66] dark:bg-[#0B1130]">
-            <h2 className="text-[20px] font-extrabold">Saved Delivery Addresses</h2>
+            <h2 className="text-[20px] font-extrabold">{t.addresses}</h2>
             <form onSubmit={handleAddAddress} className="grid gap-2.5 sm:grid-cols-2">
               <input value={addrLabel} onChange={(e) => setAddrLabel(e.target.value)} placeholder="Label (Home / Office)" className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]" />
-              <input value={addrPhone} onChange={(e) => setAddrPhone(e.target.value)} placeholder="Phone number" className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]" />
-              <input value={addrStreet} onChange={(e) => setAddrStreet(e.target.value)} placeholder="Street address" className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] sm:col-span-2 dark:border-[#232E66] dark:bg-[#121A44]" />
-              <input value={addrCity} onChange={(e) => setAddrCity(e.target.value)} placeholder="City" className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]" />
-              <button type="submit" className="h-10 rounded-xl bg-[#2563EB] text-[13px] font-bold text-white">Save Address</button>
+              <input value={addrPhone} onChange={(e) => setAddrPhone(e.target.value)} placeholder={t.phoneNumber} className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]" />
+              <input value={addrStreet} onChange={(e) => setAddrStreet(e.target.value)} placeholder={t.shippingAddress} className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] sm:col-span-2 dark:border-[#232E66] dark:bg-[#121A44]" />
+              <input value={addrCity} onChange={(e) => setAddrCity(e.target.value)} placeholder={t.cityLabel} className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]" />
+              <button type="submit" className="h-10 rounded-xl bg-[#2563EB] text-[13px] font-bold text-white">{t.addAddress}</button>
             </form>
             <div className="space-y-2">
               {profile.addresses.map((a) => (
@@ -787,22 +819,22 @@ export function AccountDashboard({
 
         {section === 'preferences' && (
           <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4 dark:border-[#232E66] dark:bg-[#0B1130]">
-            <h2 className="text-[20px] font-extrabold">International &amp; Display Settings</h2>
+            <h2 className="text-[20px] font-extrabold">{t.settingsLabel}</h2>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="text-[12px] font-semibold text-[#64748B]">Country</label>
+                <label className="text-[12px] font-semibold text-[#64748B]">{t.countryLabel}</label>
                 <select value={profile.country} onChange={(e) => onUpdateCountry(e.target.value as CountryCode)} className="mt-1 h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]">
                   {COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
                 </select>
               </div>
               <div>
-                <label className="text-[12px] font-semibold text-[#64748B]">Language (Arabic / English / Kurdish Sorani)</label>
+                <label className="text-[12px] font-semibold text-[#64748B]">Language / اللغة / زمان</label>
                 <select value={profile.language} onChange={(e) => onUpdateLocale(e.target.value as LocaleCode)} className="mt-1 h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]">
                   {LOCALE_OPTIONS.map((l) => <option key={l.code} value={l.code}>{l.label} ({l.dir.toUpperCase()})</option>)}
                 </select>
               </div>
               <div>
-                <label className="text-[12px] font-semibold text-[#64748B]">Currency (USD / IQD)</label>
+                <label className="text-[12px] font-semibold text-[#64748B]">USD / IQD</label>
                 <select value={profile.currency} onChange={(e) => onUpdateCurrency(e.target.value as CurrencyCode)} className="mt-1 h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]">
                   {Object.values(CURRENCIES).map((c) => <option key={c.code} value={c.code}>{c.code} — {c.label}</option>)}
                 </select>
@@ -813,20 +845,20 @@ export function AccountDashboard({
                 )}
               </div>
               <div>
-                <label className="text-[12px] font-semibold text-[#64748B]">Theme</label>
+                <label className="text-[12px] font-semibold text-[#64748B]">{t.lightMode} / {t.darkMode}</label>
                 <div className="mt-1 flex gap-2">
-                  {(['light', 'dark'] as const).map((t) => (
+                  {(['light', 'dark'] as const).map((mode) => (
                     <button
-                      key={t}
+                      key={mode}
                       type="button"
-                      onClick={() => onUpdateTheme(t)}
-                      className={`h-10 flex-1 rounded-xl border text-[13px] font-bold capitalize ${
-                        profile.theme === t
+                      onClick={() => onUpdateTheme(mode)}
+                      className={`h-10 flex-1 rounded-xl border text-[13px] font-bold ${
+                        profile.theme === mode
                           ? 'border-[#2563EB] bg-[#2563EB] text-white'
                           : 'border-[#CBD5E1] dark:border-[#232E66]'
                       }`}
                     >
-                      {t}
+                      {mode === 'light' ? t.lightMode : t.darkMode}
                     </button>
                   ))}
                 </div>

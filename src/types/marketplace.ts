@@ -149,6 +149,44 @@ export interface ReturnOrCancelRequest {
   requestedAt: number;
   status: 'pending' | 'approved' | 'declined' | 'refunded';
   adminNote?: string;
+  previousStatus?: MarketplaceOrderStatus;
+  decidedAt?: number;
+  decidedBy?: string;
+  refundedAt?: number;
+  refundAmountUsd?: number;
+}
+
+export interface ArtworkReviewRecord {
+  status: 'pending' | 'approved' | 'rejected';
+  note?: string;
+  reviewedAt?: number;
+  reviewedBy?: string;
+}
+
+export interface QualityCheckRecord {
+  status: 'pending' | 'passed' | 'failed';
+  note?: string;
+  checkedAt?: number;
+  checkedBy?: string;
+}
+
+export type CourierCodStatus =
+  | 'uncollected'
+  | 'collected_by_courier'
+  | 'partially_settled'
+  | 'settled';
+
+export interface CourierCodRecord {
+  courierName: string;
+  expectedUsd: number;
+  collectedUsd: number;
+  settledUsd: number;
+  status: CourierCodStatus;
+  collectedAt?: number;
+  settledAt?: number;
+  note?: string;
+  updatedAt: number;
+  updatedBy?: string;
 }
 
 export interface MarketplaceCartItem {
@@ -372,6 +410,31 @@ export interface MarketplaceUserProfile {
   notificationPrefs: NotificationPreferences;
 }
 
+export interface CustomizationPricingConfig {
+  designTierPrices: {
+    small: number;
+    medium: number;
+    large: number;
+    xlarge: number;
+  };
+  nameTierPrices: {
+    small: number;
+    medium: number;
+    large: number;
+  };
+}
+
+export interface BulkPricingTier {
+  minQty: number;
+  discountPercent: number;
+}
+
+export interface IraqDeliveryZoneConfig {
+  id: string;
+  feeUsd: number | null;
+  estimatedDelivery: string;
+}
+
 export interface PlatformSettings {
   globalShippingUsd: number;
   freeShippingThresholdUsd: number;
@@ -382,6 +445,9 @@ export interface PlatformSettings {
   flashSaleEnabled?: boolean;
   flashSaleHeadline?: string;
   flashSaleEndsAt?: string;
+  customizationPricing?: CustomizationPricingConfig;
+  bulkPricingTiers?: BulkPricingTier[];
+  iraqDeliveryZones?: IraqDeliveryZoneConfig[];
 }
 
 export interface CouponSpec {

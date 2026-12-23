@@ -19,6 +19,7 @@ import {
   NAME_TIER_LABELS,
   resolveEffectiveLayerTier,
 } from '../lib/pricing';
+import type { CustomizationPricingConfig } from '../types/marketplace';
 import {
   formatSideLabel,
   getGarmentMeta,
@@ -40,6 +41,7 @@ interface QuickLookModalProps {
   config: StudioConfig;
   initialLightingMood: StageLightingMood;
   windMode: WindMode;
+  customizationPricing?: CustomizationPricingConfig;
   onClose: () => void;
 }
 
@@ -50,6 +52,7 @@ export function QuickLookModal({
   config,
   initialLightingMood,
   windMode,
+  customizationPricing,
   onClose,
 }: QuickLookModalProps) {
   const previewViewportRef = useRef<GarmentViewportHandle | null>(null);
@@ -99,8 +102,9 @@ export function QuickLookModal({
         color: config.color,
         size: config.size,
         layers: config.layers,
+        customizationPricing,
       }),
-    [config.garment, config.color, config.size, config.layers],
+    [config.garment, config.color, config.size, config.layers, customizationPricing],
   );
 
   const layerSummaries = useMemo(
@@ -112,7 +116,7 @@ export function QuickLookModal({
         const tierLabel = isKitTextKind(kind)
           ? NAME_TIER_LABELS[tier === 'xlarge' ? 'large' : tier]
           : DESIGN_TIER_LABELS[tier];
-        const price = getLayerPrice(kind, tier);
+        const price = getLayerPrice(kind, tier, customizationPricing);
         const designLabel =
           kind === 'jersey_number'
             ? `Number: #${layer.customText || layer.label || '10'}`
@@ -134,7 +138,7 @@ export function QuickLookModal({
           cutoutActive: layer.removeBg !== false,
         };
       }),
-    [config.layers, config.garment],
+    [config.layers, config.garment, customizationPricing],
   );
 
   if (!open) return null;

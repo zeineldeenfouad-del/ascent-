@@ -88,7 +88,7 @@ import {
   updateWishlistApi,
 } from './lib/marketplaceApi';
 import { buildGarmentPriceOverrides } from './lib/adminPricing';
-import { calculateGarmentCustomizationPrice, scaleToSizeTier } from './lib/pricing';
+import { calculateGarmentCustomizationPrice, MAX_ITEM_QUANTITY, scaleToSizeTier } from './lib/pricing';
 import {
   isAuthorizedAdminEmail,
   type CountryCode,
@@ -816,10 +816,11 @@ export default function App() {
 
   const handleAddMarketplaceItem = (
     product: MarketplaceProduct,
-    options?: { size?: string; color?: string },
+    options?: { size?: string; color?: string; quantity?: number },
   ) => {
     const selectedSize = options?.size ?? product.sizes[0];
     const selectedColor = options?.color ?? product.colors[0];
+    const addQty = Math.min(MAX_ITEM_QUANTITY, Math.max(1, Math.round(Number(options?.quantity) || 1)));
     const matchKey = `${product.id}__${selectedSize ?? ''}__${selectedColor ?? ''}`;
 
     setMarketplaceCart((prev) => {
@@ -830,7 +831,9 @@ export default function App() {
       );
       if (existingIdx !== -1) {
         return prev.map((it, idx) =>
-          idx === existingIdx ? { ...it, quantity: Math.min(50, it.quantity + 1) } : it,
+          idx === existingIdx
+            ? { ...it, quantity: Math.min(MAX_ITEM_QUANTITY, it.quantity + addQty) }
+            : it,
         );
       }
       const nextItem: MarketplaceCartItem = {
@@ -840,7 +843,7 @@ export default function App() {
         brand: product.brand,
         price: product.price,
         previousPrice: product.previousPrice,
-        quantity: 1,
+        quantity: addQty,
         selectedSize,
         selectedColor,
         imageUrl: product.images[0],
@@ -865,12 +868,12 @@ export default function App() {
           : p,
       ),
     );
-    showToast(`Added "${product.title}" to cart.`);
+    showToast(`Added ${addQty > 1 ? `${addQty}× ` : ''}"${product.title}" to cart.`);
   };
 
   const handleBuyNow = (
     product: MarketplaceProduct,
-    options?: { size?: string; color?: string },
+    options?: { size?: string; color?: string; quantity?: number },
   ) => {
     handleAddMarketplaceItem(product, options);
     setCheckoutPromo({});
@@ -960,7 +963,11 @@ export default function App() {
   const handleUpdateMarketplaceCartQty = (id: string, delta: number) => {
     setMarketplaceCart((prev) =>
       prev
-        .map((it) => (it.id === id ? { ...it, quantity: it.quantity + delta } : it))
+        .map((it) =>
+          it.id === id
+            ? { ...it, quantity: Math.min(MAX_ITEM_QUANTITY, it.quantity + delta) }
+            : it,
+        )
         .filter((it) => it.quantity > 0),
     );
     const matchingStudio = studioCart.find((it) => it.id === id);
@@ -1189,6 +1196,7 @@ export default function App() {
       color: studioConfig.color,
       size: studioConfig.size,
       layers: studioConfig.layers,
+      customizationPricing: settings.customizationPricing,
     });
     const techniqueId: PrintTechniqueId = getPrintTechnique(studioConfig.printTechnique).id;
     let printSurchargeUsd = 0;
@@ -1289,7 +1297,7 @@ export default function App() {
   const handleUpdateStudioCartQty = (id: string, delta: number) => {
     const target = studioCart.find((item) => item.id === id);
     if (!target) return;
-    const nextQty = target.quantity + delta;
+    const nextQty = Math.min(MAX_ITEM_QUANTITY, target.quantity + delta);
     if (nextQty <= 0) {
       handleRemoveStudioCartItem(id);
       return;
@@ -1603,13 +1611,18 @@ export default function App() {
           }
           openArOnStart={openArOnStart.current}
           priceOverrides={garmentPriceOverrides}
+          customizationPricing={settings.customizationPricing}
+          bulkPricingTiers={settings.bulkPricingTiers}
+          locale={profile.language}
           onChangeConfig={setStudioConfig}
           onAddToCart={handleAddStudioToCart}
           onUpdateCartQuantity={handleUpdateStudioCartQty}
           onRemoveCartItem={handleRemoveStudioCartItem}
           onPlaceOrder={handlePlaceStudioOrder}
           defaultCountry={profile.country}
-          deliveryFor={(subtotalUsd, country) => deliveryCharges(subtotalUsd, country, 'standard', settings)}
+          deliveryFor={(subtotalUsd, country, governorateOrCity) =>
+            deliveryCharges(subtotalUsd, country, 'standard', settings, governorateOrCity)
+          }
           onOpenCatalog={() => setCatalogOpen(true)}
           onOpen3DCatalog={() => setCatalog3DOpen(true)}
           onOpenLooksModal={(thumb) => {
@@ -1743,6 +1756,7 @@ export default function App() {
             categoryId={selectedCategoryId}
             products={products}
             currency={profile.currency}
+            locale={profile.language}
             fx={fxSnapshot}
             wishlistIds={wishlistIds}
             onBack={() => {
@@ -1765,6 +1779,7 @@ export default function App() {
             account={account}
             wishlistIds={wishlistIds}
             wishlistCollections={wishlistCollections}
+            bulkPricingTiers={settings.bulkPricingTiers}
             onBack={() => setSecondaryView('none')}
             onAddToCart={handleAddMarketplaceItem}
             onBuyNow={handleBuyNow}
@@ -1876,6 +1891,7 @@ export default function App() {
           <HelpCenterPage
             account={account}
             tickets={tickets}
+            locale={profile.language}
             onTicketCreated={(t) => setTickets((prev) => [t, ...prev])}
             onTicketUpdated={(t) => setTickets((prev) => prev.map((x) => (x.id === t.id ? t : x)))}
             onToast={showToast}
@@ -1905,6 +1921,7 @@ export default function App() {
           <RisingProductsPage
             products={products}
             currency={profile.currency}
+            locale={profile.language}
             fx={fxSnapshot}
             wishlistIds={wishlistIds}
             onViewProduct={handleViewProduct}
@@ -1916,6 +1933,7 @@ export default function App() {
           <TrendingNowPage
             products={products}
             currency={profile.currency}
+            locale={profile.language}
             fx={fxSnapshot}
             wishlistIds={wishlistIds}
             onViewProduct={handleViewProduct}
@@ -1929,6 +1947,7 @@ export default function App() {
             products={products}
             reviews={reviews}
             currency={profile.currency}
+            locale={profile.language}
             fx={fxSnapshot}
             wishlistIds={wishlistIds}
             onViewProduct={handleViewProduct}
@@ -1937,7 +1956,7 @@ export default function App() {
             onCustomize={handleCustomizeProduct}
           />
         ) : activeTab === 'categories' ? (
-          <CategoriesPage products={products} onOpenCategory={handleOpenCategory} />
+          <CategoriesPage products={products} locale={profile.language} onOpenCategory={handleOpenCategory} />
         ) : (
           <AccountDashboard
             account={account}

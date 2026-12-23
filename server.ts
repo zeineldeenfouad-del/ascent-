@@ -7,6 +7,7 @@ import { GoogleGenAI } from '@google/genai';
 import {
   applyPromoDiscount,
   calculateGarmentCustomizationPrice,
+  MAX_ITEM_QUANTITY,
   PROMO_CODES,
   validateAndRecomputeCartOrder,
   type RecomputedOrderValidation,
@@ -440,6 +441,7 @@ async function startServer() {
         color: body.color,
         size: body.size,
         layers: Array.isArray(body.layers) ? body.layers : [],
+        customizationPricing: store.settings.customizationPricing,
       });
       const ov = overrides[garment];
       const breakdown = ov
@@ -499,7 +501,7 @@ async function startServer() {
             res.status(400).json({ error: check.reason || `"${matched.title}" is currently unavailable.` });
             return;
           }
-          const qty = Math.min(50, Math.max(1, Math.round(Number(item.quantity) || 1)));
+          const qty = Math.min(MAX_ITEM_QUANTITY, Math.max(1, Math.round(Number(item.quantity) || 1)));
           requestedByProductId.set(matched.id, (requestedByProductId.get(matched.id) ?? 0) + qty);
         }
       }
@@ -512,6 +514,8 @@ async function startServer() {
       const validated = validateAndRecomputeCartOrder(rawItems, body.promoCode, {
         liveCoupons: store.coupons,
         priceOverrides,
+        customizationPricing: store.settings.customizationPricing,
+        bulkPricingTiers: store.settings.bulkPricingTiers,
       });
       if (validated.items.length === 0 || validated.totalAmount <= 0) {
         res.status(400).json({ error: 'No valid products found in checkout payload.' });
@@ -621,6 +625,11 @@ async function startServer() {
             promoCode: raw.promoCode,
             country: country.code,
             shippingMethod: raw.shippingMethod === 'express' ? 'express' : 'standard',
+            city,
+            governorate:
+              typeof (raw as { governorate?: unknown }).governorate === 'string'
+                ? String((raw as { governorate?: string }).governorate).trim().slice(0, 80)
+                : undefined,
           },
           readStore(),
         );
@@ -720,7 +729,7 @@ async function startServer() {
               printTechnique: String(cfg.printTechnique || 'dtg').slice(0, 32),
               manifestId: String(cfg.manifestId || manifest?.id || `manifest_${gType}_v1`).slice(0, 64),
               manifestVersion: String(cfg.manifestVersion || manifest?.version || '1.0.0').slice(0, 24),
-              quantity: Math.max(1, Math.min(50, Math.round(Number(ci.quantity) || 1))),
+              quantity: Math.max(1, Math.min(MAX_ITEM_QUANTITY, Math.round(Number(ci.quantity) || 1))),
               layers,
             };
           })
@@ -778,7 +787,7 @@ async function startServer() {
           },
         ],
         paymentState: 'pending_cod',
-        estimatedDelivery: '3–7 business days after confirmation',
+        estimatedDelivery: quote.estimatedDelivery || '3–7 business days after confirmation',
         stockRestored: false,
       };
       if (order.promoCode) {

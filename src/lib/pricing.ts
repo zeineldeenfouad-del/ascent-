@@ -15,9 +15,99 @@ import {
   type PlacedDesign,
   type StudioConfig,
 } from '../types/studio.ts';
+import type { BulkPricingTier, CustomizationPricingConfig } from '../types/marketplace.ts';
 import { calculateTechniqueSurchargeUsd, getPrintTechnique, type PrintTechniqueId } from './printTechniques.ts';
 import { defaultPrintZonesForGarment } from './garmentManifest.ts';
 import { normalizedToPhysicalPlacement } from './printCoordinates.ts';
+
+export const MAX_ITEM_QUANTITY = 500;
+
+export const DEFAULT_BULK_PRICING_TIERS: BulkPricingTier[] = [
+  { minQty: 25, discountPercent: 10 },
+  { minQty: 100, discountPercent: 15 },
+  { minQty: 250, discountPercent: 22 },
+];
+
+export function resolveBulkPricingTiers(override?: BulkPricingTier[]): BulkPricingTier[] {
+  if (!Array.isArray(override) || override.length === 0) {
+    return DEFAULT_BULK_PRICING_TIERS.map((t) => ({ ...t }));
+  }
+  const byMinQty = new Map<number, number>();
+  for (const entry of override) {
+    if (!entry || typeof entry !== 'object') continue;
+    const minQty = Math.round(Number(entry.minQty));
+    const discountPercent = Math.round(Number(entry.discountPercent) * 100) / 100;
+    if (!Number.isFinite(minQty) || minQty < 2 || minQty > MAX_ITEM_QUANTITY) continue;
+    if (!Number.isFinite(discountPercent) || discountPercent < 0 || discountPercent > 60) continue;
+    byMinQty.set(minQty, discountPercent);
+  }
+  if (byMinQty.size === 0) {
+    return DEFAULT_BULK_PRICING_TIERS.map((t) => ({ ...t }));
+  }
+  return Array.from(byMinQty, ([minQty, discountPercent]) => ({ minQty, discountPercent }))
+    .sort((a, b) => a.minQty - b.minQty)
+    .slice(0, 6);
+}
+
+export function getBulkDiscountPercent(
+  quantity: number,
+  tiers?: BulkPricingTier[],
+): number {
+  const qty = Math.max(0, Math.floor(Number(quantity) || 0));
+  if (qty <= 1) return 0;
+  const resolved = resolveBulkPricingTiers(tiers);
+  let best = 0;
+  for (const tier of resolved) {
+    if (qty >= tier.minQty && tier.discountPercent > best) {
+      best = tier.discountPercent;
+    }
+  }
+  return best;
+}
+
+export interface BulkLinePricing {
+  quantity: number;
+  rawUnitPrice: number;
+  discountPercent: number;
+  effectiveUnitPrice: number;
+  rawSubtotal: number;
+  bulkSavingsUsd: number;
+  lineSubtotal: number;
+}
+
+export function calculateBulkLinePricing(
+  unitPrice: number,
+  quantity: number,
+  tiers?: BulkPricingTier[],
+): BulkLinePricing {
+  const qty = Math.min(MAX_ITEM_QUANTITY, Math.max(1, Math.round(Number(quantity) || 1)));
+  const rawUnitPrice = roundMoney(Math.max(0, Number(unitPrice) || 0));
+  const rawSubtotal = roundMoney(rawUnitPrice * qty);
+  const discountPercent = getBulkDiscountPercent(qty, tiers);
+  if (discountPercent <= 0) {
+    return {
+      quantity: qty,
+      rawUnitPrice,
+      discountPercent: 0,
+      effectiveUnitPrice: rawUnitPrice,
+      rawSubtotal,
+      bulkSavingsUsd: 0,
+      lineSubtotal: rawSubtotal,
+    };
+  }
+  const bulkSavingsUsd = roundMoney(rawSubtotal * (discountPercent / 100));
+  const lineSubtotal = roundMoney(Math.max(0, rawSubtotal - bulkSavingsUsd));
+  const effectiveUnitPrice = roundMoney(lineSubtotal / qty);
+  return {
+    quantity: qty,
+    rawUnitPrice,
+    discountPercent,
+    effectiveUnitPrice,
+    rawSubtotal,
+    bulkSavingsUsd,
+    lineSubtotal,
+  };
+}
 
 export const DESIGN_TIER_PRICES: Record<DesignSizeTier, number> = {
   small: 2,
@@ -31,6 +121,35 @@ export const NAME_TIER_PRICES: Record<NameSizeTier, number> = {
   medium: 4,
   large: 8,
 };
+
+function sanitizeTierPrice(raw: unknown, fallback: number): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return fallback;
+  return Math.round(Math.min(500, n) * 100) / 100;
+}
+
+export function resolveCustomizationPricing(
+  override?: Partial<{
+    designTierPrices?: Partial<Record<DesignSizeTier, number>>;
+    nameTierPrices?: Partial<Record<NameSizeTier, number>>;
+  }>,
+): CustomizationPricingConfig {
+  const d = override?.designTierPrices;
+  const n = override?.nameTierPrices;
+  return {
+    designTierPrices: {
+      small: sanitizeTierPrice(d?.small, DESIGN_TIER_PRICES.small),
+      medium: sanitizeTierPrice(d?.medium, DESIGN_TIER_PRICES.medium),
+      large: sanitizeTierPrice(d?.large, DESIGN_TIER_PRICES.large),
+      xlarge: sanitizeTierPrice(d?.xlarge, DESIGN_TIER_PRICES.xlarge),
+    },
+    nameTierPrices: {
+      small: sanitizeTierPrice(n?.small, NAME_TIER_PRICES.small),
+      medium: sanitizeTierPrice(n?.medium, NAME_TIER_PRICES.medium),
+      large: sanitizeTierPrice(n?.large, NAME_TIER_PRICES.large),
+    },
+  };
+}
 
 export const DESIGN_TIER_SCALES: Record<DesignSizeTier, number> = {
   small: 0.50,
@@ -139,12 +258,18 @@ export function resolveEffectiveLayerTier(layer: Partial<PlacedDesign>): LayerSi
   return scaleToSizeTier(Number(layer.scale ?? 0.85), 'design');
 }
 
-export function getLayerPrice(kind: LayerKind, tier: LayerSizeTier): number {
+export function getLayerPrice(
+  kind: LayerKind,
+  tier: LayerSizeTier,
+  customizationPricing?: CustomizationPricingConfig,
+): number {
+  const resolved = customizationPricing ? resolveCustomizationPricing(customizationPricing) : null;
   if (isKitTextKind(kind)) {
     const clampedTier: NameSizeTier = tier === 'xlarge' ? 'large' : tier;
-    return NAME_TIER_PRICES[clampedTier];
+    return resolved ? resolved.nameTierPrices[clampedTier] : NAME_TIER_PRICES[clampedTier];
   }
-  return DESIGN_TIER_PRICES[tier as DesignSizeTier] ?? DESIGN_TIER_PRICES.medium;
+  const designPrices = resolved ? resolved.designTierPrices : DESIGN_TIER_PRICES;
+  return designPrices[tier as DesignSizeTier] ?? designPrices.medium;
 }
 
 function roundMoney(value: number): number {
@@ -173,6 +298,7 @@ export function calculateGarmentCustomizationPrice(params: {
   color?: GarmentColor;
   size?: GarmentSize;
   layers?: PlacedDesign[];
+  customizationPricing?: CustomizationPricingConfig;
 }): GarmentPricingBreakdown {
   const garment: GarmentType =
     params.garment && GARMENT_BASE_PRICE_MAP[params.garment] !== undefined
@@ -181,6 +307,7 @@ export function calculateGarmentCustomizationPrice(params: {
   const garmentLabel = GARMENT_LABEL_MAP[garment] ?? 'T-Shirt';
   const basePrice = getGarmentBasePrice(garment);
   const jerseyOnly = isJerseyOnlyGarment(garment);
+  const resolvedPricing = resolveCustomizationPricing(params.customizationPricing);
 
   const rawLayers = Array.isArray(params.layers) ? params.layers : [];
   // Strictly deduplicate by layer ID so a single layer is never charged twice
@@ -211,7 +338,7 @@ export function calculateGarmentCustomizationPrice(params: {
     seenIds.add(id);
 
     const sizeTier = resolveEffectiveLayerTier(layer);
-    const price = getLayerPrice(kind, sizeTier);
+    const price = getLayerPrice(kind, sizeTier, resolvedPricing);
     const scaleNum = Number(layer.scale);
     const scale = Number.isFinite(scaleNum)
       ? Math.round(Math.min(2.0, Math.max(0.2, scaleNum)) * 100) / 100
@@ -250,14 +377,14 @@ export function calculateGarmentCustomizationPrice(params: {
     });
   }
 
-  const smallDesignTotal = smallDesignCount * DESIGN_TIER_PRICES.small;
-  const mediumDesignTotal = mediumDesignCount * DESIGN_TIER_PRICES.medium;
-  const largeDesignTotal = largeDesignCount * DESIGN_TIER_PRICES.large;
-  const xlargeDesignTotal = xlargeDesignCount * DESIGN_TIER_PRICES.xlarge;
+  const smallDesignTotal = roundMoney(smallDesignCount * resolvedPricing.designTierPrices.small);
+  const mediumDesignTotal = roundMoney(mediumDesignCount * resolvedPricing.designTierPrices.medium);
+  const largeDesignTotal = roundMoney(largeDesignCount * resolvedPricing.designTierPrices.large);
+  const xlargeDesignTotal = roundMoney(xlargeDesignCount * resolvedPricing.designTierPrices.xlarge);
 
-  const smallNameTotal = smallNameCount * NAME_TIER_PRICES.small;
-  const mediumNameTotal = mediumNameCount * NAME_TIER_PRICES.medium;
-  const largeNameTotal = largeNameCount * NAME_TIER_PRICES.large;
+  const smallNameTotal = roundMoney(smallNameCount * resolvedPricing.nameTierPrices.small);
+  const mediumNameTotal = roundMoney(mediumNameCount * resolvedPricing.nameTierPrices.medium);
+  const largeNameTotal = roundMoney(largeNameCount * resolvedPricing.nameTierPrices.large);
 
   const designCount =
     smallDesignCount + mediumDesignCount + largeDesignCount + xlargeDesignCount;
@@ -311,6 +438,8 @@ export interface RecomputedOrderItem {
   customizationTotal: number;
   printTechnique?: PrintTechniqueId;
   printSurchargeUsd?: number;
+  bulkDiscountPercent?: number;
+  bulkSavingsUsd?: number;
   unitPrice: number;
   lineSubtotal: number;
   breakdown: GarmentPricingBreakdown;
@@ -484,6 +613,7 @@ export interface RecomputedOrderValidation {
   designsTotal: number;
   namesTotal: number;
   customizationTotal: number;
+  bulkDiscountTotal: number;
   subtotalAmount: number;
   promoCode?: string;
   discountAmount: number;
@@ -518,6 +648,8 @@ export function validateAndRecomputeCartOrder(
       usedCount?: number;
     }>;
     priceOverrides?: Partial<Record<GarmentType, { price: number }>>;
+    customizationPricing?: CustomizationPricingConfig;
+    bulkPricingTiers?: BulkPricingTier[];
   },
 ): RecomputedOrderValidation {
   const items: RecomputedOrderItem[] = [];
@@ -526,6 +658,7 @@ export function validateAndRecomputeCartOrder(
   let basePriceTotal = 0;
   let designsTotal = 0;
   let namesTotal = 0;
+  let bulkDiscountTotal = 0;
   const textLines: string[] = [];
 
   for (let idx = 0; idx < rawItems.length; idx++) {
@@ -545,7 +678,7 @@ export function validateAndRecomputeCartOrder(
         : [];
     const qtyRaw = Number(raw.quantity ?? 1);
     const quantity = Number.isFinite(qtyRaw)
-      ? Math.min(50, Math.max(1, Math.round(qtyRaw)))
+      ? Math.min(MAX_ITEM_QUANTITY, Math.max(1, Math.round(qtyRaw)))
       : 1;
 
     const rawBreakdown = calculateGarmentCustomizationPrice({
@@ -553,6 +686,7 @@ export function validateAndRecomputeCartOrder(
       color,
       size,
       layers,
+      customizationPricing: options?.customizationPricing,
     });
     const override = options?.priceOverrides?.[garment];
     const effectiveBase =
@@ -593,11 +727,17 @@ export function validateAndRecomputeCartOrder(
           }
         : rawBreakdown;
 
-    const lineSubtotal = roundMoney(breakdown.unitPrice * quantity);
+    const bulkLine = calculateBulkLinePricing(
+      breakdown.unitPrice,
+      quantity,
+      options?.bulkPricingTiers,
+    );
+    const lineSubtotal = bulkLine.lineSubtotal;
     itemsCount += quantity;
     basePriceTotal = roundMoney(basePriceTotal + breakdown.basePrice * quantity);
     designsTotal = roundMoney(designsTotal + breakdown.designsTotal * quantity + printSurchargeUsd * quantity);
     namesTotal = roundMoney(namesTotal + breakdown.namesTotal * quantity);
+    bulkDiscountTotal = roundMoney(bulkDiscountTotal + bulkLine.bulkSavingsUsd);
 
     const techLabel = techniqueId && techniqueId !== 'dtg' ? ` · ${getPrintTechnique(techniqueId).shortLabel}` : '';
     const itemTitle = `${quantity}x ${breakdown.garmentLabel} (${color.toUpperCase()} · ${size}${techLabel})`;
@@ -621,6 +761,9 @@ export function validateAndRecomputeCartOrder(
     if (printSurchargeUsd > 0 && techniqueId) {
       itemCharges.push(`Print Technique ${getPrintTechnique(techniqueId).shortLabel} +$${printSurchargeUsd.toFixed(2)}`);
     }
+    if (bulkLine.discountPercent > 0) {
+      itemCharges.push(`Bulk -${bulkLine.discountPercent}% (-$${bulkLine.bulkSavingsUsd.toFixed(2)})`);
+    }
 
     textLines.push(
       `${itemTitle}: ${itemCharges.join(', ')} = $${lineSubtotal.toFixed(2)}`,
@@ -639,22 +782,29 @@ export function validateAndRecomputeCartOrder(
       customizationTotal: breakdown.customizationTotal,
       ...(techniqueId ? { printTechnique: techniqueId } : {}),
       ...(printSurchargeUsd > 0 ? { printSurchargeUsd } : {}),
-      unitPrice: breakdown.unitPrice,
+      ...(bulkLine.discountPercent > 0
+        ? {
+            bulkDiscountPercent: bulkLine.discountPercent,
+            bulkSavingsUsd: bulkLine.bulkSavingsUsd,
+          }
+        : {}),
+      unitPrice: bulkLine.effectiveUnitPrice,
       lineSubtotal,
       breakdown,
     });
   }
 
   const customizationTotal = roundMoney(designsTotal + namesTotal);
-  const subtotalAmount = roundMoney(basePriceTotal + customizationTotal);
+  const rawSubtotalAmount = roundMoney(basePriceTotal + customizationTotal);
+  const subtotalAmount = roundMoney(Math.max(0, rawSubtotalAmount - bulkDiscountTotal));
   const promo = applyPromoDiscount(subtotalAmount, promoCodeInput, options?.liveCoupons);
   const discountAmount = promo.valid ? promo.discountAmount : 0;
   const totalAmount = roundMoney(Math.max(0, subtotalAmount - discountAmount));
 
   textLines.push(
     promo.valid
-      ? `Base: $${basePriceTotal.toFixed(2)} | Designs: $${designsTotal.toFixed(2)} | Names: $${namesTotal.toFixed(2)} | Promo (${promo.code}): -$${discountAmount.toFixed(2)} | Final Total: $${totalAmount.toFixed(2)}`
-      : `Base: $${basePriceTotal.toFixed(2)} | Designs: $${designsTotal.toFixed(2)} | Names: $${namesTotal.toFixed(2)} | Final Total: $${totalAmount.toFixed(2)}`,
+      ? `Base: $${basePriceTotal.toFixed(2)} | Designs: $${designsTotal.toFixed(2)} | Names: $${namesTotal.toFixed(2)}${bulkDiscountTotal > 0 ? ` | Bulk Savings: -$${bulkDiscountTotal.toFixed(2)}` : ''} | Promo (${promo.code}): -$${discountAmount.toFixed(2)} | Final Total: $${totalAmount.toFixed(2)}`
+      : `Base: $${basePriceTotal.toFixed(2)} | Designs: $${designsTotal.toFixed(2)} | Names: $${namesTotal.toFixed(2)}${bulkDiscountTotal > 0 ? ` | Bulk Savings: -$${bulkDiscountTotal.toFixed(2)}` : ''} | Final Total: $${totalAmount.toFixed(2)}`,
   );
 
   return {
@@ -664,6 +814,7 @@ export function validateAndRecomputeCartOrder(
     designsTotal,
     namesTotal,
     customizationTotal,
+    bulkDiscountTotal,
     subtotalAmount,
     ...(promo.valid ? { promoCode: promo.code, promoLabel: promo.label } : {}),
     discountAmount,

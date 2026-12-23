@@ -9,8 +9,9 @@ import {
 import {
   isKitTextKind,
   NAME_TIER_LABELS,
-  NAME_TIER_PRICES,
+  resolveCustomizationPricing,
 } from '../lib/pricing';
+import type { CustomizationPricingConfig } from '../types/marketplace';
 import {
   GARMENT_COLOR_PRESETS,
   type DesignSide,
@@ -39,6 +40,7 @@ interface JerseyKitCustomizerProps {
     jerseyNumber: string;
     clubCountry: string;
   }) => void;
+  customizationPricing?: CustomizationPricingConfig;
 }
 
 const SIZE_TIERS: NameSizeTier[] = ['small', 'medium', 'large'];
@@ -59,8 +61,10 @@ export function JerseyKitCustomizer({
   onApplyJerseyNumber,
   onApplyClubCountry,
   onApplyCompleteKit,
+  customizationPricing,
 }: JerseyKitCustomizerProps) {
   const sport = garment === 'football_jersey' ? 'football' : 'basketball';
+  const nameTierPrices = resolveCustomizationPricing(customizationPricing).nameTierPrices;
 
   const existingNameLayer = layers.find((l) => l.kind === 'custom_name');
   const existingNumberLayer = layers.find((l) => l.kind === 'jersey_number');
@@ -269,7 +273,7 @@ export function JerseyKitCustomizer({
               1. Player Name
             </span>
             <span className="text-[10px] font-mono-tabular text-[#A7B0D6]">
-              +${NAME_TIER_PRICES[nameTier]}
+              +${nameTierPrices[nameTier]}
             </span>
           </div>
 
@@ -295,7 +299,7 @@ export function JerseyKitCustomizer({
                     : 'bg-[#0B1130] text-[#A7B0D6] border-[#232E66]'
                 }`}
               >
-                {NAME_TIER_LABELS[tier][0]} ${NAME_TIER_PRICES[tier]}
+                {NAME_TIER_LABELS[tier][0]} ${nameTierPrices[tier]}
               </button>
             ))}
           </div>
@@ -319,7 +323,7 @@ export function JerseyKitCustomizer({
               2. Jersey Number
             </span>
             <span className="text-[10px] font-mono-tabular text-[#A7B0D6]">
-              +${NAME_TIER_PRICES[numberTier]}
+              +${nameTierPrices[numberTier]}
             </span>
           </div>
 
@@ -348,7 +352,7 @@ export function JerseyKitCustomizer({
                     : 'bg-[#0B1130] text-[#A7B0D6] border-[#232E66]'
                 }`}
               >
-                {NAME_TIER_LABELS[tier][0]} ${NAME_TIER_PRICES[tier]}
+                {NAME_TIER_LABELS[tier][0]} ${nameTierPrices[tier]}
               </button>
             ))}
           </div>
@@ -372,7 +376,7 @@ export function JerseyKitCustomizer({
               3. Club / Country
             </span>
             <span className="text-[10px] font-mono-tabular text-[#A7B0D6]">
-              +${NAME_TIER_PRICES[clubTier]}
+              +${nameTierPrices[clubTier]}
             </span>
           </div>
 
@@ -398,7 +402,7 @@ export function JerseyKitCustomizer({
                     : 'bg-[#0B1130] text-[#A7B0D6] border-[#232E66]'
                 }`}
               >
-                {NAME_TIER_LABELS[tier][0]} ${NAME_TIER_PRICES[tier]}
+                {NAME_TIER_LABELS[tier][0]} ${nameTierPrices[tier]}
               </button>
             ))}
           </div>

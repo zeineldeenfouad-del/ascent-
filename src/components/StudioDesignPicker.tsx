@@ -21,9 +21,10 @@ import {
 import {
   getLayerPrice,
   inferLayerKind,
-  NAME_TIER_PRICES,
+  resolveCustomizationPricing,
   resolveEffectiveLayerTier,
 } from '../lib/pricing';
+import type { CustomizationPricingConfig } from '../types/marketplace';
 import {
   formatSideLabel,
   type BgRemovalMode,
@@ -60,6 +61,7 @@ interface StudioDesignPickerProps {
   garment: GarmentType;
   color: GarmentColor;
   activeSide: DesignSide;
+  customizationPricing?: CustomizationPricingConfig;
   sideLayers: PlacedDesign[];
   selectedLayer: PlacedDesign | null;
   stackMode: 'replace' | 'add';
@@ -197,6 +199,7 @@ export function StudioDesignPicker({
   garment,
   color,
   activeSide,
+  customizationPricing,
   sideLayers,
   selectedLayer,
   stackMode,
@@ -238,6 +241,7 @@ export function StudioDesignPicker({
   onToggleActiveRemoveBg,
 }: StudioDesignPickerProps) {
   const zoneName = formatSideLabel(activeSide, garment);
+  const resolvedPricing = resolveCustomizationPricing(customizationPricing);
 
   return (
     <>
@@ -264,7 +268,7 @@ export function StudioDesignPicker({
               const isSelected = selectedLayer?.id === layer.id;
               const layerKind = inferLayerKind(layer);
               const layerTier = resolveEffectiveLayerTier(layer);
-              const layerPrice = getLayerPrice(layerKind, layerTier);
+              const layerPrice = getLayerPrice(layerKind, layerTier, resolvedPricing);
               const tierCode =
                 layerTier === 'small'
                   ? 'S'
@@ -558,7 +562,7 @@ export function StudioDesignPicker({
                             : 'bg-[#0B1130] text-[#F3F1FF] border-[#232E66] hover:border-[#A855F7]'
                         }`}
                       >
-                        {tier} (${NAME_TIER_PRICES[tier]})
+                        {tier} (${resolvedPricing.nameTierPrices[tier]})
                       </button>
                     ))}
                   </div>
@@ -572,7 +576,7 @@ export function StudioDesignPicker({
                       className="px-3 min-h-[36px] text-xs font-semibold bg-[#121A44] text-[#F3F1FF] border border-[#232E66] hover:border-[#A855F7] rounded-lg inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Type className="w-3.5 h-3.5 text-[#C084FC]" />
-                      Add Name (${NAME_TIER_PRICES[nameSizeTier]})
+                      Add Name (${resolvedPricing.nameTierPrices[nameSizeTier]})
                     </button>
                   )}
                   {pendingUploadPreview && (

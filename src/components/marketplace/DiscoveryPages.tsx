@@ -10,6 +10,8 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { ClothProductThumbnail } from '../ClothProductThumbnail';
+import { getTranslations } from '../../lib/i18n';
+import { localizeCategory, localizeProductTitle } from '../../lib/catalogLocalization';
 import {
   computeTrendScore,
   filterAndSortProducts,
@@ -20,6 +22,7 @@ import { runAiTrendDiscoveryApi } from '../../lib/marketplaceApi';
 import type {
   CurrencyCode,
   FxRateSnapshot,
+  LocaleCode,
   MarketplaceCategoryId,
   MarketplaceProduct,
   ReviewRecord,
@@ -30,6 +33,7 @@ import { ProductCard } from './ProductCard';
 interface SharedListProps {
   products: MarketplaceProduct[];
   currency: CurrencyCode;
+  locale?: LocaleCode;
   fx?: FxRateSnapshot | null;
   wishlistIds: Set<string>;
   onViewProduct: (p: MarketplaceProduct) => void;
@@ -41,6 +45,7 @@ interface SharedListProps {
 export function RisingProductsPage({
   products,
   currency,
+  locale = 'en',
   fx,
   wishlistIds,
   onViewProduct,
@@ -48,6 +53,7 @@ export function RisingProductsPage({
   onToggleWishlist,
   onCustomize,
 }: SharedListProps) {
+  const t = getTranslations(locale);
   const [category, setCategory] = useState<MarketplaceCategoryId | 'all'>('all');
   const [maxPrice, setMaxPrice] = useState<number>(200);
   const [minRating, setMinRating] = useState<number>(0);
@@ -74,12 +80,10 @@ export function RisingProductsPage({
             Live Activity Signal
           </div>
           <h1 className="mt-1.5 text-[26px] font-extrabold tracking-tight sm:text-[32px]">
-            Rising Products
+            {t.navRising}
           </h1>
           <p className="mt-1 max-w-xl text-[13.5px] text-[#CBD5E1]">
-            {hasAnyActivity
-              ? 'Ranked transparently by real views, searches, wishlist saves, cart additions, and completed purchases.'
-              : 'No fabricated popularity stats are shown. Interact with products to generate live rising signals.'}
+            {hasAnyActivity ? t.risingSubtitle : t.emptyStateNoActivity}
           </p>
         </div>
       </div>
@@ -88,24 +92,24 @@ export function RisingProductsPage({
       <div className="grid grid-cols-2 gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-4 sm:grid-cols-4 dark:border-[#232E66] dark:bg-[#0B1130]">
         <div>
           <label className="text-[11px] font-semibold text-[#64748B] uppercase dark:text-[#94A3B8]">
-            Category
+            {t.navCategories}
           </label>
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value as MarketplaceCategoryId | 'all')}
             className="mt-1 h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
           >
-            <option value="all">All Categories</option>
+            <option value="all">{t.allCategories}</option>
             {MARKETPLACE_CATEGORIES.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.label}
+                {localizeCategory(c, locale).label}
               </option>
             ))}
           </select>
         </div>
         <div>
           <label className="text-[11px] font-semibold text-[#64748B] uppercase dark:text-[#94A3B8]">
-            Max Price (${maxPrice})
+            {locale === 'ar' ? `الحد الأقصى ($${maxPrice})` : locale === 'ckb' ? `زۆرترین نرخ ($${maxPrice})` : `Max Price ($${maxPrice})`}
           </label>
           <input
             type="range"
@@ -119,42 +123,39 @@ export function RisingProductsPage({
         </div>
         <div>
           <label className="text-[11px] font-semibold text-[#64748B] uppercase dark:text-[#94A3B8]">
-            Min Rating
+            {locale === 'ar' ? 'أقل تقييم' : locale === 'ckb' ? 'کەمترین هەڵسەنگاندن' : 'Min Rating'}
           </label>
           <select
             value={minRating}
             onChange={(e) => setMinRating(Number(e.target.value))}
             className="mt-1 h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
           >
-            <option value={0}>Any rating</option>
-            <option value={3}>3+ stars</option>
-            <option value={4}>4+ stars</option>
-            <option value={5}>5 stars only</option>
+            <option value={0}>{locale === 'ar' ? 'أي تقييم' : locale === 'ckb' ? 'هەموو' : 'Any rating'}</option>
+            <option value={3}>3+ ★</option>
+            <option value={4}>4+ ★</option>
+            <option value={5}>5 ★</option>
           </select>
         </div>
         <div>
           <label className="text-[11px] font-semibold text-[#64748B] uppercase dark:text-[#94A3B8]">
-            Sort By
+            {t.sortBy}
           </label>
           <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
             className="mt-1 h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
           >
-            <option value="popularity">Activity Momentum</option>
-            <option value="price_asc">Price: Low to High</option>
-            <option value="price_desc">Price: High to Low</option>
-            <option value="rating">Highest Rated</option>
+            <option value="popularity">{t.sortPopular}</option>
+            <option value="price_asc">{t.sortPriceLow}</option>
+            <option value="price_desc">{t.sortPriceHigh}</option>
+            <option value="rating">{t.sortFeatured}</option>
           </select>
         </div>
       </div>
 
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-[#E2E8F0] bg-white p-10 text-center dark:border-[#232E66] dark:bg-[#0B1130]">
-          <p className="text-[14px] font-semibold">No products match your current filters.</p>
-          <p className="mt-1 text-[12.5px] text-[#64748B] dark:text-[#94A3B8]">
-            Try raising the max price or selecting &ldquo;Any rating&rdquo;.
-          </p>
+          <p className="text-[14px] font-semibold">{t.noProductsFound}</p>
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
@@ -163,6 +164,7 @@ export function RisingProductsPage({
               key={p.id}
               product={p}
               currency={currency}
+              locale={locale}
               fx={fx}
               isWishlisted={wishlistIds.has(p.id)}
               onView={onViewProduct}
@@ -181,6 +183,7 @@ export function RisingProductsPage({
 export function TrendingNowPage({
   products,
   currency,
+  locale = 'en',
   fx,
   wishlistIds,
   onViewProduct,
@@ -189,6 +192,7 @@ export function TrendingNowPage({
   onCustomize,
   onToast,
 }: SharedListProps & { onToast: (msg: string) => void }) {
+  const t = getTranslations(locale);
   const [segment, setSegment] = useState<'all' | 'clothing' | 'electronics' | 'accessories' | 'sports' | 'home'>('all');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResult, setAiResult] = useState<{
@@ -256,10 +260,10 @@ export function TrendingNowPage({
             AI Trend Discovery
           </div>
           <h1 className="mt-1.5 text-[26px] font-extrabold tracking-tight sm:text-[32px]">
-            Trending Now
+            {t.navTrending}
           </h1>
           <p className="mt-1 max-w-xl text-[13.5px] text-[#CBD5E1]">
-            Explore emerging categories and run live AI Trend Discovery grounded strictly in recorded sales, searches, views, and engagement.
+            {t.trendingSubtitle}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -270,7 +274,7 @@ export function TrendingNowPage({
             className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#2563EB] px-4 text-[13px] font-semibold text-white transition-colors hover:bg-[#1D4ED8] disabled:opacity-60"
           >
             {aiLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-            <span>Analyze Live Trends</span>
+            <span>{locale === 'ar' ? 'تحليل الرائج بالذكاء الاصطناعي' : locale === 'ckb' ? 'شیکردنەوەی باوەکان بە AI' : 'Analyze Live Trends'}</span>
           </button>
           <button
             type="button"
@@ -278,7 +282,7 @@ export function TrendingNowPage({
             className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3.5 text-[13px] font-semibold text-white hover:bg-white/20"
           >
             <Share2 className="h-4 w-4" />
-            <span>Share</span>
+            <span>{t.share}</span>
           </button>
         </div>
       </div>
@@ -329,12 +333,12 @@ export function TrendingNowPage({
       {/* Segment Tabs */}
       <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
         {[
-          { id: 'all', label: 'All Trending' },
-          { id: 'clothing', label: 'Trending Clothing' },
-          { id: 'sports', label: 'Trending Sports' },
-          { id: 'accessories', label: 'Accessories & Watches' },
-          { id: 'electronics', label: 'Electronics & Gaming' },
-          { id: 'home', label: 'Home & Lifestyle' },
+          { id: 'all', label: t.allCategories },
+          { id: 'clothing', label: locale === 'ar' ? 'ملابس رائجة' : locale === 'ckb' ? 'جلوبەرگ' : 'Trending Clothing' },
+          { id: 'sports', label: locale === 'ar' ? 'رياضة وأطقم' : locale === 'ckb' ? 'وەرزشی' : 'Trending Sports' },
+          { id: 'accessories', label: locale === 'ar' ? 'إكسسوارات وحقائب' : locale === 'ckb' ? 'ئیکسسوارات' : 'Accessories & Watches' },
+          { id: 'electronics', label: locale === 'ar' ? 'إلكترونيات' : locale === 'ckb' ? 'ئەلیکترۆنیات' : 'Electronics & Gaming' },
+          { id: 'home', label: locale === 'ar' ? 'المنزل ولايف ستايل' : locale === 'ckb' ? 'ماڵ و ژیان' : 'Home & Lifestyle' },
         ].map((seg) => (
           <button
             key={seg.id}
@@ -353,10 +357,7 @@ export function TrendingNowPage({
 
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-[#E2E8F0] bg-white p-10 text-center dark:border-[#232E66] dark:bg-[#0B1130]">
-          <p className="text-[14px] font-semibold">No listings in this segment yet.</p>
-          <p className="mt-1 text-[12.5px] text-[#64748B] dark:text-[#94A3B8]">
-            New official Ascent Shop releases will appear here as they launch.
-          </p>
+          <p className="text-[14px] font-semibold">{t.noProductsFound}</p>
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
@@ -365,6 +366,7 @@ export function TrendingNowPage({
               key={p.id}
               product={p}
               currency={currency}
+              locale={locale}
               fx={fx}
               isWishlisted={wishlistIds.has(p.id)}
               onView={onViewProduct}
@@ -379,7 +381,7 @@ export function TrendingNowPage({
 
       {/* Popular Brands */}
       <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
-        <h2 className="text-[16px] font-bold">Popular Brands</h2>
+        <h2 className="text-[16px] font-bold">{t.featuredBrands}</h2>
         <div className="mt-3 flex flex-wrap gap-2">
           {brands.map((brand) => (
             <span
@@ -399,6 +401,7 @@ export function CustomerFavoritesPage({
   products,
   reviews,
   currency,
+  locale = 'en',
   fx,
   wishlistIds,
   onViewProduct,
@@ -406,6 +409,7 @@ export function CustomerFavoritesPage({
   onToggleWishlist,
   onCustomize,
 }: SharedListProps & { reviews: ReviewRecord[] }) {
+  const t = getTranslations(locale);
   const [sortBy, setSortBy] = useState<'rating' | 'purchases' | 'price_asc' | 'price_desc'>('rating');
 
   const sorted = useMemo(
@@ -420,34 +424,34 @@ export function CustomerFavoritesPage({
         <div>
           <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.18em] text-[#60A5FA] uppercase">
             <Heart className="h-3.5 w-3.5" />
-            Community Rated
+            {t.reviews}
           </div>
           <h1 className="mt-1.5 text-[26px] font-extrabold tracking-tight sm:text-[32px]">
-            Customer Favorites
+            {t.navFavorites}
           </h1>
           <p className="mt-1 max-w-xl text-[13.5px] text-[#CBD5E1]">
-            Highest-rated, most-loved, and most-purchased products based exclusively on verified customer activity and reviews.
+            {t.favoritesSubtitle}
           </p>
         </div>
         <select
           value={sortBy}
           onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-          aria-label="Sort customer favorites"
+          aria-label={t.sortBy}
           className="h-10 rounded-xl border border-white/20 bg-white/10 px-3 text-[13px] font-semibold text-white"
         >
-          <option value="rating" className="text-[#0F172A]">Sort: Highest Rated</option>
-          <option value="purchases" className="text-[#0F172A]">Sort: Most Purchased</option>
-          <option value="price_asc" className="text-[#0F172A]">Sort: Price Low → High</option>
-          <option value="price_desc" className="text-[#0F172A]">Sort: Price High → Low</option>
+          <option value="rating" className="text-[#0F172A]">{t.sortFeatured}</option>
+          <option value="purchases" className="text-[#0F172A]">{t.sortPopular}</option>
+          <option value="price_asc" className="text-[#0F172A]">{t.sortPriceLow}</option>
+          <option value="price_desc" className="text-[#0F172A]">{t.sortPriceHigh}</option>
         </select>
       </div>
 
       {/* Verified Customer Reviews Preview */}
       <section className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
-        <h2 className="text-[16px] font-bold">Verified Customer Reviews</h2>
+        <h2 className="text-[16px] font-bold">{t.reviews}</h2>
         {verifiedReviews.length === 0 ? (
           <p className="mt-2 text-[13px] text-[#64748B] dark:text-[#94A3B8]">
-            No verified-purchase reviews submitted yet. After ordering any product, leave a review on its detail page to earn Ascent Rewards points.
+            {t.noReviewsYet}
           </p>
         ) : (
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -468,13 +472,13 @@ export function CustomerFavoritesPage({
                       ))}
                     </div>
                     <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                      Verified Purchase
+                      {locale === 'ar' ? 'مشتري موثّق' : locale === 'ckb' ? 'کڕیاری پشتڕاستکراو' : 'Verified Purchase'}
                     </span>
                   </div>
                   <div className="mt-2 text-[13.5px] font-bold">{rev.title}</div>
                   <p className="mt-1 text-[12.5px] text-[#475569] dark:text-[#CBD5E1]">{rev.body}</p>
                   <div className="mt-2 text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-                    {rev.authorName} {prod ? `· ${prod.title}` : ''}
+                    {rev.authorName} {prod ? `· ${localizeProductTitle(prod, locale)}` : ''}
                   </div>
                 </div>
               );
@@ -489,6 +493,7 @@ export function CustomerFavoritesPage({
             key={p.id}
             product={p}
             currency={currency}
+            locale={locale}
             fx={fx}
             isWishlisted={wishlistIds.has(p.id)}
             onView={onViewProduct}
@@ -500,7 +505,7 @@ export function CustomerFavoritesPage({
       </div>
       {products.every((p) => getAverageRating(p.stats) === 0) && (
         <p className="text-center text-[12px] text-[#64748B] dark:text-[#94A3B8]">
-          All ratings start empty and reflect genuine customer reviews only.
+          {t.emptyStateNoActivity}
         </p>
       )}
     </div>
@@ -509,24 +514,32 @@ export function CustomerFavoritesPage({
 
 export function CategoriesPage({
   products,
+  locale = 'en',
   onOpenCategory,
 }: {
   products: MarketplaceProduct[];
+  locale?: LocaleCode;
   onOpenCategory: (id: MarketplaceCategoryId) => void;
 }) {
+  const t = getTranslations(locale);
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-[26px] font-extrabold tracking-tight text-[#0F172A] sm:text-[32px] dark:text-white">
-          Explore Categories
+          {t.browseCategories}
         </h1>
         <p className="mt-1 text-[13.5px] text-[#64748B] dark:text-[#A7B0D6]">
-          Browse all 16 international departments across fashion, sports kits, electronics, home, and lifestyle.
+          {locale === 'ar'
+            ? 'تصفح جميع الأقسام الـ 16 من الملابس والأطقم الرياضية والأحذية والإكسسوارات.'
+            : locale === 'ckb'
+              ? 'هەموو ١٦ بەشەکە ببینە لە جلوبەرگ، سێتی وەرزشی، پێڵاو و ئیکسسوارات.'
+              : 'Browse all 16 international departments across fashion, sports kits, electronics, home, and lifestyle.'}
         </p>
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
         {MARKETPLACE_CATEGORIES.map((cat) => {
+          const locCat = localizeCategory(cat, locale);
           const count = products.filter(
             (p) => p.status === 'active' && p.categories.includes(cat.id),
           ).length;
@@ -535,13 +548,13 @@ export function CategoriesPage({
               key={cat.id}
               type="button"
               onClick={() => onOpenCategory(cat.id)}
-              className="group overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white text-left transition-all hover:-translate-y-0.5 hover:border-[#2563EB] hover:shadow-lg dark:border-[#232E66] dark:bg-[#0B1130]"
+              className="group overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white text-start transition-all hover:-translate-y-0.5 hover:border-[#2563EB] hover:shadow-lg dark:border-[#232E66] dark:bg-[#0B1130]"
             >
               <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#0B122E]">
                 {cat.imageKey ? (
                   <img
                     src={MARKETPLACE_MEDIA[cat.imageKey]}
-                    alt={cat.label}
+                    alt={locCat.label}
                     loading="lazy"
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
@@ -549,7 +562,7 @@ export function CategoriesPage({
                   <ClothProductThumbnail
                     garment={cat.previewGarment}
                     color="black"
-                    alt={cat.label}
+                    alt={locCat.label}
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
                 ) : (
@@ -559,21 +572,21 @@ export function CategoriesPage({
                       background: `linear-gradient(135deg, #060A1F 0%, ${cat.accentHex} 100%)`,
                     }}
                   >
-                    {cat.label}
+                    {locCat.label}
                   </div>
                 )}
               </div>
               <div className="p-3.5">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="truncate text-[14.5px] font-bold text-[#0F172A] group-hover:text-[#2563EB] dark:text-white dark:group-hover:text-[#60A5FA]">
-                    {cat.label}
+                    {locCat.label}
                   </h2>
                   <span className="font-mono-tabular shrink-0 text-[11.5px] text-[#64748B] dark:text-[#94A3B8]">
                     {count}
                   </span>
                 </div>
                 <p className="mt-1 line-clamp-2 text-[12px] text-[#64748B] dark:text-[#A7B0D6]">
-                  {cat.subcategories.join(' · ')}
+                  {locCat.description}
                 </p>
               </div>
             </button>
@@ -588,6 +601,7 @@ export function CategoryDetailView({
   categoryId,
   products,
   currency,
+  locale = 'en',
   fx,
   wishlistIds,
   onBack,
@@ -599,7 +613,9 @@ export function CategoryDetailView({
   categoryId: MarketplaceCategoryId;
   onBack: () => void;
 }) {
+  const t = getTranslations(locale);
   const meta = MARKETPLACE_CATEGORIES.find((c) => c.id === categoryId) ?? MARKETPLACE_CATEGORIES[0];
+  const locMeta = localizeCategory(meta, locale);
   const [sub, setSub] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'relevance' | 'price_asc' | 'price_desc' | 'newest' | 'rating'>('relevance');
 
@@ -616,28 +632,28 @@ export function CategoryDetailView({
         onClick={onBack}
         className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#2563EB] hover:underline dark:text-[#60A5FA]"
       >
-        <ArrowLeft className="h-4 w-4" />
-        <span>All Categories</span>
+        <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
+        <span>{t.allCategories}</span>
       </button>
 
       <div className="flex flex-col gap-3 rounded-3xl bg-[#0B122E] p-6 text-white sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-[26px] font-extrabold tracking-tight sm:text-[32px]">
-            {meta.label}
+            {locMeta.label}
           </h1>
-          <p className="mt-1 max-w-xl text-[13.5px] text-[#CBD5E1]">{meta.description}</p>
+          <p className="mt-1 max-w-xl text-[13.5px] text-[#CBD5E1]">{locMeta.description}</p>
         </div>
         <select
           value={sortBy}
           onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-          aria-label="Sort category products"
+          aria-label={t.sortBy}
           className="h-10 rounded-xl border border-white/20 bg-white/10 px-3 text-[13px] font-semibold text-white"
         >
-          <option value="relevance" className="text-[#0F172A]">Sort: Featured</option>
-          <option value="newest" className="text-[#0F172A]">Sort: Newest</option>
-          <option value="price_asc" className="text-[#0F172A]">Price: Low → High</option>
-          <option value="price_desc" className="text-[#0F172A]">Price: High → Low</option>
-          <option value="rating" className="text-[#0F172A]">Highest Rated</option>
+          <option value="relevance" className="text-[#0F172A]">{t.sortFeatured}</option>
+          <option value="newest" className="text-[#0F172A]">{t.sortNewest}</option>
+          <option value="price_asc" className="text-[#0F172A]">{t.sortPriceLow}</option>
+          <option value="price_desc" className="text-[#0F172A]">{t.sortPriceHigh}</option>
+          <option value="rating" className="text-[#0F172A]">{t.sortPopular}</option>
         </select>
       </div>
 
@@ -652,7 +668,7 @@ export function CategoryDetailView({
               : 'border border-[#E2E8F0] bg-white dark:border-[#232E66] dark:bg-[#0B1130]'
           }`}
         >
-          All {meta.shortLabel}
+          {locMeta.shortLabel}
         </button>
         {meta.subcategories.map((sc) => (
           <button
@@ -672,16 +688,13 @@ export function CategoryDetailView({
 
       {items.length === 0 ? (
         <div className="rounded-2xl border border-[#E2E8F0] bg-white p-10 text-center dark:border-[#232E66] dark:bg-[#0B1130]">
-          <h3 className="text-[16px] font-bold">No listings in {meta.label} yet</h3>
-          <p className="mx-auto mt-1.5 max-w-md text-[13px] text-[#64748B] dark:text-[#94A3B8]">
-            We never display fake products. Official {meta.label.toLowerCase()} drops from Ascent Shop will appear here soon.
-          </p>
+          <h3 className="text-[16px] font-bold">{t.noProductsFound}</h3>
           <button
             type="button"
             onClick={onBack}
             className="mt-4 inline-flex h-10 items-center rounded-xl bg-[#2563EB] px-5 text-[13px] font-semibold text-white hover:bg-[#1D4ED8]"
           >
-            Browse All Categories
+            {t.browseCategories}
           </button>
         </div>
       ) : (
@@ -691,6 +704,7 @@ export function CategoryDetailView({
               key={p.id}
               product={p}
               currency={currency}
+              locale={locale}
               fx={fx}
               isWishlisted={wishlistIds.has(p.id)}
               onView={onViewProduct}

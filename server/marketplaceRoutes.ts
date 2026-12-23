@@ -26,6 +26,23 @@ import {
   validateCouponPayload,
 } from '../src/lib/adminPricing.ts';
 import { adjustProductStock } from '../src/lib/orderPricing.ts';
+import { sanitizeIraqDeliveryZones } from '../src/lib/deliveryZones.ts';
+import { recordCourierCodUpdate, summarizeCourierCodLedger } from '../src/lib/codLedger.ts';
+import {
+  MAX_PRODUCT_IMPORT_BYTES,
+  applyProductImport,
+  parseProductImportContent,
+} from '../src/lib/productImport.ts';
+import { resolveBulkPricingTiers, resolveCustomizationPricing } from '../src/lib/pricing.ts';
+import {
+  assertReadyForPacking,
+  decideReturnOrCancelRequest,
+  recordOrderQualityCheck,
+  reviewOrderArtwork,
+  reviewProductionJob,
+  submitReturnOrCancelRequest,
+  type ReturnDecisionAction,
+} from '../src/lib/orderWorkflow.ts';
 import {
   isAuthorizedAdminEmail,
   type AdminBroadcastLog,
@@ -1346,41 +1363,27 @@ export function registerMarketplaceRoutes({
       paymentState:
         order.paymentMethod === 'cash_whatsapp' ? 'pending_cod' : 'pending_provider_verification',
     };
-    const nextStatus: MarketplaceOrderStatus = reqType === 'cancel' ? 'cancelled' : 'return_requested';
-    if (
-      nextStatus === 'cancelled' &&
-      existingMeta.marketplaceStatus !== 'cancelled' &&
-      !existingMeta.stockRestored &&
-      order.stockAllocations?.length
-    ) {
-      store.products = adjustProductStock(store.products, order.stockAllocations, 'restore');
-      existingMeta.stockRestored = true;
+    let updatedMeta: MarketplaceOrderMeta;
+    try {
+      updatedMeta = submitReturnOrCancelRequest(existingMeta, reqType, reason);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Unable to submit request for this order.',
+      });
+      return;
     }
-    existingMeta.marketplaceStatus = nextStatus;
-    existingMeta.returnRequest = {
-      type: reqType,
-      reason,
-      requestedAt: Date.now(),
-      status: 'pending',
-    };
-    existingMeta.timeline.push({
-      status: nextStatus,
-      label: ORDER_STATUS_LABELS[nextStatus],
-      timestamp: Date.now(),
-      note: reason,
-    });
-    store.orderMeta[order.id] = existingMeta;
+    store.orderMeta[order.id] = updatedMeta;
     pushNotification(
       store,
       user.uid,
       user.email,
       'order',
       reqType === 'cancel' ? 'Cancellation Requested' : 'Return Requested',
-      `Order ${order.orderNumber} request submitted for review.`,
+      `Order ${order.orderNumber} ${reqType === 'cancel' ? 'cancellation' : 'return'} request submitted and awaiting store review.`,
       'account',
     );
     writeStore(store);
-    res.json({ ok: true, orderMeta: existingMeta });
+    res.json({ ok: true, orderMeta: updatedMeta });
   });
 
   // Helper endpoint to award purchase rewards after verified order creation
@@ -1533,7 +1536,7 @@ export function registerMarketplaceRoutes({
     if (!categories.includes(primaryCategory)) categories.unshift(primaryCategory);
     if (!categories.includes('new-arrivals')) categories.push('new-arrivals');
 
-    const stockQty = Math.max(0, Math.min(9999, Math.round(Number(body.stockQty ?? 25))));
+    const stockQty = Math.max(0, Math.min(100000, Math.round(Number(body.stockQty ?? 25))));
     const garmentType = body.garmentType && VALID_GARMENT_TYPES.includes(body.garmentType)
       ? body.garmentType
       : undefined;
@@ -1587,6 +1590,66 @@ export function registerMarketplaceRoutes({
     appendAuditLog(store, user.uid, user.email, 'product.create', 'product', product.id, `Created "${product.title}" ($${product.price.toFixed(2)})`);
     writeStore(store);
     res.status(201).json({ ok: true, product });
+  });
+
+  // Admin: Bulk import/update products from CSV or JSON file (supports dryRun preview)
+  app.post('/api/admin/products/import', writeLimiter, async (req: Request, res: Response) => {
+    const user = await requireAdmin(req, res);
+    if (!user) return;
+    const body = (req.body ?? {}) as {
+      content?: string;
+      format?: 'csv' | 'json';
+      dryRun?: boolean;
+    };
+    const content = typeof body.content === 'string' ? body.content : '';
+    if (!content.trim()) {
+      res.status(400).json({ error: 'Import file content is required.' });
+      return;
+    }
+    if (content.length > MAX_PRODUCT_IMPORT_BYTES) {
+      res.status(413).json({ error: 'Import file exceeds 2 MB limit.' });
+      return;
+    }
+    const format = body.format === 'csv' || body.format === 'json' ? body.format : undefined;
+    const dryRun = Boolean(body.dryRun);
+
+    let rows;
+    try {
+      rows = parseProductImportContent(content, format);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Unable to parse product import file.',
+      });
+      return;
+    }
+
+    const store = readStore();
+    const result = applyProductImport(store.products, rows);
+
+    if (!dryRun && (result.createdCount > 0 || result.updatedCount > 0)) {
+      store.products = result.products;
+      appendAuditLog(
+        store,
+        user.uid,
+        user.email,
+        'product.bulk_import',
+        'product',
+        'catalog',
+        `Imported products: ${result.createdCount} created, ${result.updatedCount} updated, ${result.skippedCount} skipped`,
+      );
+      writeStore(store);
+    }
+
+    res.json({
+      ok: true,
+      dryRun,
+      createdCount: result.createdCount,
+      updatedCount: result.updatedCount,
+      skippedCount: result.skippedCount,
+      errors: result.errors,
+      preview: result.preview.slice(0, 100),
+      ...(dryRun ? {} : { products: result.products }),
+    });
   });
 
   // Admin: Delete product permanently
@@ -1726,7 +1789,7 @@ export function registerMarketplaceRoutes({
     }
 
     if (typeof body.stockQty === 'number' && Number.isFinite(body.stockQty)) {
-      updated.stockQty = Math.max(0, Math.min(9999, Math.round(body.stockQty)));
+      updated.stockQty = Math.max(0, Math.min(100000, Math.round(body.stockQty)));
       if (updated.stockQty === 0) updated.availability = 'out_of_stock';
       else if (updated.stockQty <= 5) updated.availability = 'low_stock';
       else updated.availability = 'in_stock';
@@ -1920,6 +1983,15 @@ export function registerMarketplaceRoutes({
               .slice(0, 20) as typeof store.settings.codEnabledCountries,
           }
         : {}),
+      ...(body.customizationPricing && typeof body.customizationPricing === 'object'
+        ? { customizationPricing: resolveCustomizationPricing(body.customizationPricing) }
+        : {}),
+      ...(Array.isArray(body.bulkPricingTiers)
+        ? { bulkPricingTiers: resolveBulkPricingTiers(body.bulkPricingTiers) }
+        : {}),
+      ...(Array.isArray(body.iraqDeliveryZones)
+        ? { iraqDeliveryZones: sanitizeIraqDeliveryZones(body.iraqDeliveryZones) }
+        : {}),
     };
     appendAuditLog(
       store,
@@ -2018,6 +2090,22 @@ export function registerMarketplaceRoutes({
         body.status === 'return_requested');
     if (validStatus && body.status) {
       const prevStatus = meta.marketplaceStatus;
+      if (body.status === 'packed' && prevStatus !== 'packed') {
+        const hasCustomArtwork =
+          store.productionJobs.some((j) => j.orderId === orderId) ||
+          (order.itemsSummary ?? '').toLowerCase().includes('custom ');
+        try {
+          assertReadyForPacking(meta, hasCustomArtwork);
+        } catch (err) {
+          res.status(400).json({
+            error:
+              err instanceof Error
+                ? err.message
+                : 'Complete artwork approval and quality check before packing.',
+          });
+          return;
+        }
+      }
       if (body.status === 'cancelled' && !meta.stockRestored && order.stockAllocations?.length) {
         store.products = adjustProductStock(store.products, order.stockAllocations, 'restore');
         meta.stockRestored = true;
@@ -2077,6 +2165,269 @@ export function registerMarketplaceRoutes({
     );
     writeStore(store);
     res.json({ ok: true, orderMeta: meta });
+  });
+
+  // Admin: Decide a customer's cancellation or return request (approve, decline, or refund)
+  app.patch('/api/admin/orders/:id/return-decision', writeLimiter, async (req: Request, res: Response) => {
+    const user = await verifyBearer(req);
+    if (!isAdminUser(user)) {
+      res.status(403).json({ error: 'Administrator authorization required.' });
+      return;
+    }
+    const orderId = String(req.params.id ?? '');
+    const store = readStore();
+    const order = store.orders.find((o) => o.id === orderId);
+    if (!order) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+    const existingMeta = store.orderMeta[orderId];
+    if (!existingMeta?.returnRequest) {
+      res.status(400).json({ error: 'This order does not have a cancellation or return request.' });
+      return;
+    }
+    const body = (req.body ?? {}) as {
+      decision?: string;
+      adminNote?: string;
+      refundAmountUsd?: number;
+    };
+    const decision = body.decision as ReturnDecisionAction;
+    if (decision !== 'approve' && decision !== 'decline' && decision !== 'refund') {
+      res.status(400).json({ error: 'Decision must be approve, decline, or refund.' });
+      return;
+    }
+
+    let result: ReturnType<typeof decideReturnOrCancelRequest>;
+    try {
+      result = decideReturnOrCancelRequest({
+        order,
+        meta: existingMeta,
+        products: store.products,
+        decision,
+        adminNote: body.adminNote,
+        refundAmountUsd: body.refundAmountUsd,
+        actorEmail: user!.email,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Unable to process request decision.',
+      });
+      return;
+    }
+
+    store.products = result.products;
+    store.orderMeta[orderId] = result.orderMeta;
+    const reqInfo = result.orderMeta.returnRequest!;
+    const reqWord = reqInfo.type === 'cancel' ? 'Cancellation' : 'Return';
+    const noteSuffix = reqInfo.adminNote ? ` Note: ${reqInfo.adminNote}` : '';
+    const refundSuffix =
+      decision === 'refund' && typeof reqInfo.refundAmountUsd === 'number'
+        ? ` Refunded $${reqInfo.refundAmountUsd.toFixed(2)}.`
+        : '';
+
+    pushNotification(
+      store,
+      order.id,
+      order.customerEmail,
+      'order',
+      `Order ${order.orderNumber} ${reqWord} ${reqInfo.status.charAt(0).toUpperCase() + reqInfo.status.slice(1)}`,
+      `Your ${reqWord.toLowerCase()} request for order ${order.orderNumber} was ${reqInfo.status}.${refundSuffix}${noteSuffix}`,
+      'account',
+    );
+    appendAuditLog(
+      store,
+      user!.uid,
+      user!.email,
+      `order.return_${decision}`,
+      'order',
+      orderId,
+      `${reqWord} ${reqInfo.status} on ${order.orderNumber}${refundSuffix}${result.stockRestoredNow ? ' (stock restored)' : ''}`,
+    );
+    writeStore(store);
+    res.json({ ok: true, orderMeta: result.orderMeta, stockRestoredNow: result.stockRestoredNow });
+  });
+
+  // Admin: Record artwork approval/rejection and pre-packing quality check on an order
+  app.patch('/api/admin/orders/:id/production', writeLimiter, async (req: Request, res: Response) => {
+    const user = await verifyBearer(req);
+    if (!isAdminUser(user)) {
+      res.status(403).json({ error: 'Administrator authorization required.' });
+      return;
+    }
+    const orderId = String(req.params.id ?? '');
+    const store = readStore();
+    const order = store.orders.find((o) => o.id === orderId);
+    if (!order) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+    const body = (req.body ?? {}) as {
+      artworkStatus?: 'approved' | 'rejected';
+      artworkNote?: string;
+      qcStatus?: 'passed' | 'failed';
+      qcNote?: string;
+    };
+    if (!body.artworkStatus && !body.qcStatus) {
+      res.status(400).json({ error: 'Provide an artwork review decision or a quality check result.' });
+      return;
+    }
+
+    let meta: MarketplaceOrderMeta = store.orderMeta[orderId] ?? {
+      orderId,
+      marketplaceStatus: 'order_placed',
+      timeline: [
+        {
+          status: 'order_placed',
+          label: ORDER_STATUS_LABELS.order_placed,
+          timestamp: order.createdAt,
+        },
+      ],
+      paymentState: order.paymentMethod === 'cash_whatsapp' ? 'pending_cod' : 'confirmed',
+    };
+
+    try {
+      if (body.artworkStatus === 'approved' || body.artworkStatus === 'rejected') {
+        meta = reviewOrderArtwork({
+          meta,
+          status: body.artworkStatus,
+          note: body.artworkNote,
+          actorEmail: user!.email,
+        });
+      }
+      if (body.qcStatus === 'passed' || body.qcStatus === 'failed') {
+        meta = recordOrderQualityCheck({
+          meta,
+          status: body.qcStatus,
+          note: body.qcNote,
+          actorEmail: user!.email,
+        });
+      }
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Unable to record production step.',
+      });
+      return;
+    }
+
+    store.orderMeta[orderId] = meta;
+    // Sync review to any linked production jobs for this order
+    store.productionJobs = store.productionJobs.map((job) =>
+      job.orderId === orderId
+        ? reviewProductionJob({
+            job,
+            artworkStatus: body.artworkStatus,
+            artworkNote: body.artworkNote,
+            qcStatus: body.qcStatus,
+            qcNote: body.qcNote,
+            actorEmail: user!.email,
+          })
+        : job,
+    );
+
+    const summaryParts: string[] = [];
+    if (body.artworkStatus) {
+      summaryParts.push(`Artwork ${body.artworkStatus}${meta.artworkReview?.note ? `: ${meta.artworkReview.note}` : ''}`);
+      pushNotification(
+        store,
+        order.id,
+        order.customerEmail,
+        'order',
+        `Order ${order.orderNumber} Artwork ${body.artworkStatus === 'approved' ? 'Approved' : 'Needs Update'}`,
+        body.artworkStatus === 'approved'
+          ? `Your artwork for order ${order.orderNumber} was approved for printing.`
+          : `Artwork rejected for order ${order.orderNumber}: ${meta.artworkReview?.note || 'Please contact support.'}`,
+        'account',
+      );
+    }
+    if (body.qcStatus) {
+      summaryParts.push(`QC ${body.qcStatus}${meta.qualityCheck?.note ? `: ${meta.qualityCheck.note}` : ''}`);
+    }
+
+    appendAuditLog(
+      store,
+      user!.uid,
+      user!.email,
+      'order.production_step',
+      'order',
+      orderId,
+      `Order ${order.orderNumber}: ${summaryParts.join(' · ')}`,
+    );
+    writeStore(store);
+    res.json({ ok: true, orderMeta: meta });
+  });
+
+  // Admin: Courier COD Cash Ledger summary
+  app.get('/api/admin/cod-ledger', async (req: Request, res: Response) => {
+    const user = await verifyBearer(req);
+    if (!isAdminUser(user)) {
+      res.status(403).json({ error: 'Administrator authorization required.' });
+      return;
+    }
+    const store = readStore();
+    res.json({ ok: true, ledger: summarizeCourierCodLedger(store.orders, store.orderMeta) });
+  });
+
+  // Admin: Record cash collected by courier and cash remitted/settled to shop for a COD order
+  app.patch('/api/admin/orders/:id/cod-collection', writeLimiter, async (req: Request, res: Response) => {
+    const user = await verifyBearer(req);
+    if (!isAdminUser(user)) {
+      res.status(403).json({ error: 'Administrator authorization required.' });
+      return;
+    }
+    const orderId = String(req.params.id ?? '');
+    const store = readStore();
+    const order = store.orders.find((o) => o.id === orderId);
+    if (!order) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+    const body = (req.body ?? {}) as {
+      courierName?: string;
+      collectedUsd?: number;
+      settledUsd?: number;
+      note?: string;
+    };
+    const existingMeta: MarketplaceOrderMeta = store.orderMeta[orderId] ?? {
+      orderId,
+      marketplaceStatus: 'order_placed',
+      timeline: [
+        {
+          status: 'order_placed',
+          label: ORDER_STATUS_LABELS.order_placed,
+          timestamp: order.createdAt,
+        },
+      ],
+      paymentState: 'pending_cod',
+    };
+
+    let updatedMeta: MarketplaceOrderMeta;
+    try {
+      updatedMeta = recordCourierCodUpdate(order, existingMeta, body, user!.email);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Unable to record courier COD update.',
+      });
+      return;
+    }
+
+    store.orderMeta[orderId] = updatedMeta;
+    const cod = updatedMeta.codCollection!;
+    const owed = Math.max(0, Math.round((cod.collectedUsd - cod.settledUsd) * 100) / 100);
+    appendAuditLog(
+      store,
+      user!.uid,
+      user!.email,
+      'order.cod_collection',
+      'order',
+      orderId,
+      `Order ${order.orderNumber} COD (${cod.courierName || 'Unassigned'}): collected $${cod.collectedUsd.toFixed(2)}, settled $${cod.settledUsd.toFixed(2)}, owed $${owed.toFixed(2)}`,
+    );
+    writeStore(store);
+    res.json({
+      ok: true,
+      orderMeta: updatedMeta,
+      ledger: summarizeCourierCodLedger(store.orders, store.orderMeta),
+    });
   });
 
   // Admin: Customer directory derived from real orders
