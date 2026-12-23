@@ -15,7 +15,7 @@ Tick an item only when its "Done when" is true and has been checked in the runni
   - Done when: ordering lowers the stock, cancelling restores it, and nobody can order more than is left.
 - [ ] **Delivery fees.** Fees are fixed per country in `src/lib/i18n.ts`. The admin "Shipping ($)" setting is saved but never used.
   - Done when: a fee changed in admin is the fee charged at checkout.
-- [ ] **AI spending.** Built, not published yet: all six AI features share the limits in `server/aiLimits.ts`.
+- [x] **AI spending.** Checked on the published shop on 23 December 2026: all six AI features share the limits in `server/aiLimits.ts`.
   - Done when: both have a limit per visitor and a daily limit for the whole shop.
 
 ## 2. Needed to run the business well

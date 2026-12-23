@@ -36,7 +36,7 @@ import {
   type AscentStoreData,
 } from './server/marketplaceStore.ts';
 import { createAiLimiter } from './server/aiLimits.ts';
-import { createRateLimiter, registerMarketplaceRoutes } from './server/marketplaceRoutes.ts';
+import { createRateLimiter, interactionText, registerMarketplaceRoutes } from './server/marketplaceRoutes.ts';
 import { computeFxSnapshot, fetchLiveUsdToIqdRate } from './server/fxService.ts';
 import { enqueueOrderProductionJobs, startProductionJobs, type TransientLayerArtwork } from './server/productionQueue.ts';
 import {
@@ -1066,12 +1066,7 @@ Rules for svgMarkup:
         }),
       );
 
-      const rawOutput =
-        (interaction as { output_text?: string; outputs?: Array<{ text?: string }> }).output_text ??
-        (interaction as { outputs?: Array<{ text?: string }> }).outputs
-          ?.map((o) => o.text ?? '')
-          .join('') ??
-        '';
+      const rawOutput = interactionText(interaction);
       const jsonMatch = rawOutput.match(/\{[\s\S]*\}/);
       const rawJson = (jsonMatch ? jsonMatch[0] : rawOutput).trim();
       if (!rawJson) {
@@ -1173,12 +1168,7 @@ ${designCatalogText}`,
         }),
       );
 
-      const rawOutput =
-        (interaction as { output_text?: string; outputs?: Array<{ text?: string }> }).output_text ??
-        (interaction as { outputs?: Array<{ text?: string }> }).outputs
-          ?.map((o) => o.text ?? '')
-          .join('') ??
-        '';
+      const rawOutput = interactionText(interaction);
       const jsonMatch = rawOutput.match(/\{[\s\S]*\}/);
       const rawJson = (jsonMatch ? jsonMatch[0] : rawOutput).trim();
       if (!rawJson) {

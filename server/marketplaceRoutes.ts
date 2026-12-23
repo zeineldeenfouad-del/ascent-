@@ -149,15 +149,11 @@ function safeImageDataUrl(raw: unknown): string | undefined {
   return undefined;
 }
 
-function extractInteractionText(interaction: unknown): string {
-  if (!interaction || typeof interaction !== 'object') return '';
-  const outputs = (interaction as { outputs?: Array<{ type?: string; text?: string }> }).outputs;
-  if (!Array.isArray(outputs)) return '';
-  return outputs
-    .filter((o) => o && o.type === 'text' && typeof o.text === 'string')
-    .map((o) => o.text!)
-    .join('\n')
-    .trim();
+/** The text Gemini answered with. An empty answer is an error, so it is never shown as a real one. */
+export function interactionText(interaction: { output_text?: string }): string {
+  const text = interaction.output_text?.trim();
+  if (!text) throw new Error('The AI gave no answer. Please try again.');
+  return text;
 }
 
 export function registerMarketplaceRoutes({
@@ -578,7 +574,7 @@ export function registerMarketplaceRoutes({
         }),
       });
 
-      const text = extractInteractionText(interaction);
+      const text = interactionText(interaction);
       const jsonMatch = text.match(/\{[\s\S]*\}/);
       const parsed = jsonMatch
         ? (JSON.parse(jsonMatch[0]) as {
@@ -651,7 +647,7 @@ export function registerMarketplaceRoutes({
         }),
       });
 
-      const rawText = extractInteractionText(interaction);
+      const rawText = interactionText(interaction);
       const jsonMatch = rawText.match(/\{[\s\S]*\}/);
       const parsed = jsonMatch
         ? (JSON.parse(jsonMatch[0]) as { reply?: string; recommendedProductIds?: string[] })
@@ -695,7 +691,7 @@ export function registerMarketplaceRoutes({
       });
       res.json({
         ok: true,
-        reply: extractInteractionText(interaction) || 'Please submit a support ticket so our team can review your request.',
+        reply: interactionText(interaction),
       });
     } catch (err) {
       const { status, message } = extractErrorDetails(err);
@@ -733,7 +729,7 @@ export function registerMarketplaceRoutes({
           'You are the Ascent Shop smart search ranker. Match the shopper query (in English, Arabic, or Kurdish Sorani) ONLY to exact product ids from the provided catalog JSON. Never invent products. Return strict JSON: { summary: string, productIds: string[] (up to 12 exact ids ranked best-first) }.',
         input: JSON.stringify({ query, catalog }),
       });
-      const rawText = extractInteractionText(interaction);
+      const rawText = interactionText(interaction);
       const jsonMatch = rawText.match(/\{[\s\S]*\}/);
       const parsed = jsonMatch
         ? (JSON.parse(jsonMatch[0]) as { summary?: string; productIds?: string[] })
