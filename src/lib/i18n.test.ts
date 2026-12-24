@@ -75,8 +75,8 @@ describe('Arabic and Sorani Kurdish localization', () => {
     }
   });
 
-  it('localizes all 65 studio garments into Arabic and Sorani Kurdish', () => {
-    assert.equal(GARMENT_CATALOG.length, 65);
+  it('localizes all 45 studio garments into Arabic and Sorani Kurdish', () => {
+    assert.equal(GARMENT_CATALOG.length, 45);
     for (const garment of GARMENT_CATALOG) {
       const arLabel = localizeGarmentLabel(garment.id, 'ar');
       const ckbLabel = localizeGarmentLabel(garment.id, 'ckb');
@@ -89,7 +89,7 @@ describe('Arabic and Sorani Kurdish localization', () => {
 
   it('localizes all built-in kids products and safely falls back for custom imported products', () => {
     const kids = buildKidsCatalog();
-    assert.ok(kids.length >= 10);
+    assert.equal(kids.length, 7);
     for (const item of kids) {
       const arTitle = localizeProductTitle(item, 'ar');
       const ckbTitle = localizeProductTitle(item, 'ckb');
@@ -115,7 +115,7 @@ describe('Arabic and Sorani Kurdish localization', () => {
   it('localizes every real built-in ascent_* studio garment in Arabic and Kurdish while keeping Admin-edited names (UX 1.8)', () => {
     const catalog = buildFullMarketplaceCatalog();
     const studioItems = catalog.filter((p) => p.id.startsWith('ascent_'));
-    assert.equal(studioItems.length, 65);
+    assert.equal(studioItems.length, 45);
 
     for (const item of studioItems) {
       const arTitle = localizeProductTitle(item, 'ar');
@@ -140,7 +140,7 @@ describe('Arabic and Sorani Kurdish localization', () => {
     assert.equal(localizeProductSubtitle(edited, 'ckb'), 'Hand-numbered collector drop');
   });
 
-  it('localizes all 16 categories, 9 order statuses, studio categories, print sides, colors, and 18 Iraqi governorates', () => {
+  it('localizes all 10 categories, 9 order statuses, studio categories, print sides, colors, and 18 Iraqi governorates', () => {
     for (const cat of MARKETPLACE_CATEGORIES) {
       for (const locale of ['ar', 'ckb'] as LocaleCode[]) {
         const loc = localizeCategory(cat, locale);
@@ -163,8 +163,6 @@ describe('Arabic and Sorani Kurdish localization', () => {
       'bottoms',
       'sportswear',
       'accessories',
-      'sleepwear',
-      'dresses',
     ];
     for (const c of garmentCats) {
       assert.ok(localizeGarmentCategoryLabel(c, 'ar').trim().length > 0);
@@ -318,7 +316,7 @@ describe('Arabic and Sorani Kurdish localization', () => {
 
   it('localizes every product Materials, Construction, Material, Fit, and spec value in Arabic and Sorani Kurdish (UX 1.9)', () => {
     const fullCatalog = buildFullMarketplaceCatalog();
-    assert.equal(fullCatalog.length, 75);
+    assert.equal(fullCatalog.length, 52);
 
     for (const prod of fullCatalog) {
       for (const locale of ['ar', 'ckb'] as LocaleCode[]) {

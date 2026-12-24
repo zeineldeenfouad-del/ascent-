@@ -224,14 +224,12 @@ interface StudioViewProps {
 type ActiveSheet = 'designs' | 'cloth' | 'adjust' | null;
 
 const CLOTH_FILTER_TABS: { id: GarmentCategory; label: string }[] = [
-  { id: 'all', label: 'All (65)' },
-  { id: 'tops', label: 'Tops (16)' },
-  { id: 'outerwear', label: 'Outerwear (11)' },
-  { id: 'bottoms', label: 'Bottoms (15)' },
-  { id: 'sportswear', label: 'Sportswear (9)' },
-  { id: 'accessories', label: 'Accessories (8)' },
-  { id: 'sleepwear', label: 'Sleepwear (5)' },
-  { id: 'dresses', label: 'Dresses (1)' },
+  { id: 'all', label: 'All (45)' },
+  { id: 'tops', label: 'Tops (14)' },
+  { id: 'outerwear', label: 'Outerwear (9)' },
+  { id: 'bottoms', label: 'Bottoms (13)' },
+  { id: 'sportswear', label: 'Sportswear (7)' },
+  { id: 'accessories', label: 'Bags (2)' },
 ];
 
 function createLayerId(): string {
@@ -682,9 +680,7 @@ export function StudioView({
             garment === 'skirt' ||
             garment === 'shorts'
           ? 0.08
-          : garment === 'overcoat'
-            ? 0.12
-            : 0.14;
+          : 0.14;
     const baseScale = isSleeve ? 0.72 : 0.85;
     const staggerX = countOnSide === 0 ? 0 : ((countOnSide % 3) - 1) * 0.24;
     const staggerY = countOnSide === 0 ? baseY : baseY - Math.min(2, countOnSide) * 0.18;
@@ -1881,11 +1877,11 @@ export function StudioView({
                   setGarmentMenuOpen(false);
                   onOpen3DCatalog();
                 }}
-                title={tr('Browse all 65 blank 3D garments with Front & Back views')}
+                title={tr('Browse all 45 blank 3D garments with Front & Back views')}
                 className="px-2.5 min-h-[34px] text-[11px] font-semibold bg-[#2563EB] text-white border border-[#60A5FA]/50 hover:bg-[#1D4ED8] rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-md whitespace-nowrap"
               >
                 <Box className="w-3 h-3" />
-                <span>{tr('Catalog')} (65)</span>
+                <span>{tr('Catalog')} (45)</span>
               </button>
             )}
 

@@ -74,13 +74,8 @@ const CATEGORY_ALIASES: Record<string, MarketplaceCategoryId> = {
   dresses: 'womens-clothing',
   kids: 'kids-clothing',
   'kids clothing': 'kids-clothing',
-  footwear: 'shoes',
-  sneakers: 'shoes',
   sport: 'sportswear',
   sports: 'sportswear',
-  home: 'home-living',
-  'home living': 'home-living',
-  sleepwear: 'lifestyle',
 };
 
 function normalizeHeader(header: string): string {

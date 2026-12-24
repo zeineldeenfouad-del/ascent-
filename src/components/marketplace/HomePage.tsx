@@ -192,10 +192,10 @@ export function HomePage({
           </h1>
           <p className="mt-3 max-w-lg text-[13.5px] leading-relaxed text-[#CBD5E1] sm:text-[15px]">
             {locale === 'ar'
-              ? 'تسوّق مباشرة من Ascent Shop. خصّص 65 قطعة ملابس ثلاثية الأبعاد وملابس أطفال مع معاينة منفصلة للأمام والخلف مباشرة في الاستوديو.'
+              ? 'تسوّق مباشرة من Ascent Shop. خصّص 45 قطعة ملابس ثلاثية الأبعاد وملابس أطفال مع معاينة منفصلة للأمام والخلف مباشرة في الاستوديو.'
               : locale === 'ckb'
-                ? 'ڕاستەوخۆ لە Ascent Shop بکڕە. ٦٥ جۆر جلوبەرگی 3D و جلی منداڵان بە پێشەوە و پشتەوەی جیاواز لە ستۆدیۆکەماندا دیزاین بکە.'
-                : 'Shop directly from Ascent Shop — zero third-party sellers. Customize 65 blank 3D garments plus kids apparel with separate Front & Back views live in our Studio.'}
+                ? 'ڕاستەوخۆ لە Ascent Shop بکڕە. ٤٥ جۆر جلوبەرگی 3D و جلی منداڵان بە پێشەوە و پشتەوەی جیاواز لە ستۆدیۆکەماندا دیزاین بکە.'
+                : 'Shop directly from Ascent Shop — zero third-party sellers. Customize 45 blank 3D garments plus kids apparel with separate Front & Back views live in our Studio.'}
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <button
@@ -222,7 +222,7 @@ export function HomePage({
                 className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#60A5FA]/40 bg-[#0B1130]/70 px-4 text-[13.5px] font-semibold text-[#E2E8F0] backdrop-blur-md transition-colors hover:bg-[#2563EB]/25"
               >
                 <Box className="h-4 w-4 text-[#60A5FA]" />
-                <span>{t.studioOpen3DCatalog} (65)</span>
+                <span>{t.studioOpen3DCatalog} (45)</span>
               </button>
             )}
           </div>
@@ -305,13 +305,25 @@ export function HomePage({
             onClick={() => onSelectTab('categories')}
             className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#2563EB] hover:underline dark:text-[#60A5FA]"
           >
-            <span>{t.viewAll} (16)</span>
+            <span>
+              {t.viewAll} (
+              {
+                MARKETPLACE_CATEGORIES.filter((cat) =>
+                  products.some((p) => p.status === 'active' && p.categories.includes(cat.id)),
+                ).length
+              }
+              )
+            </span>
             <ChevronRight className="h-4 w-4 rtl:rotate-180" />
           </button>
         </div>
 
         <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar">
-          {MARKETPLACE_CATEGORIES.slice(0, 10).map((cat) => {
+          {MARKETPLACE_CATEGORIES.filter((cat) =>
+            products.some((p) => p.status === 'active' && p.categories.includes(cat.id)),
+          )
+            .slice(0, 10)
+            .map((cat) => {
             const locCat = localizeCategory(cat, locale);
             return (
             <button

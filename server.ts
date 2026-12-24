@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import './server/loadEnv.ts';
 import crypto from 'crypto';
 import express, { type Request, type Response } from 'express';
 import fs from 'fs';

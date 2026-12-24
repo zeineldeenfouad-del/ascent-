@@ -37,36 +37,53 @@ const BANNED_NON_CLOTH_IDS = [
   'tote',
 ];
 
-test('clothes-only catalog exposes strictly 65 garments across 7 apparel categories', () => {
-  assert.equal(GARMENT_CATALOG.length, 65);
-  assert.equal(VALID_GARMENT_TYPES.length, 65);
+test('clothes-only catalog exposes strictly 45 garments across 5 apparel categories', () => {
+  assert.equal(GARMENT_CATALOG.length, 45);
+  assert.equal(VALID_GARMENT_TYPES.length, 45);
 
   const catalogIds = GARMENT_CATALOG.map((item) => item.id);
   assert.deepEqual(new Set(catalogIds), new Set(VALID_GARMENT_TYPES));
   for (const required of [
     'tank_top',
-    'cardigan',
     'football_jersey',
     'basketball_jersey',
-    'soccer_jersey',
     'denim_jacket',
     'leather_jacket',
     'bomber_jacket',
-    'baseball_cap',
-    'bucket_hat',
-    'beanie',
-    'socks',
-    'scarf',
-    'gloves',
     'backpack',
     'gym_bag',
+    'sports_tracksuit',
+  ]) {
+    assert.equal(catalogIds.includes(required as never), true, `Missing ${required}`);
+  }
+
+  for (const removed of [
     'pajama_set',
     'sleep_shirt',
     'bathrobe',
     'underwear',
     'boxers',
+    'overcoat',
+    'raincoat',
+    'dress',
+    'cardigan',
+    'sweater',
+    'scarf',
+    'gloves',
+    'socks',
+    'leggings',
+    'sports_leggings',
+    'baseball_cap',
+    'bucket_hat',
+    'beanie',
+    'soccer_jersey',
+    'sports_shorts',
   ]) {
-    assert.equal(catalogIds.includes(required as never), true, `Missing ${required}`);
+    assert.equal(
+      catalogIds.includes(removed as never),
+      false,
+      `Expected discontinued item "${removed}" to be removed`,
+    );
   }
 
   for (const banned of BANNED_NON_CLOTH_IDS) {
@@ -83,13 +100,11 @@ test('clothes-only catalog exposes strictly 65 garments across 7 apparel categor
   }, {});
 
   assert.deepEqual(categoryCounts, {
-    tops: 16,
-    outerwear: 11,
-    bottoms: 15,
-    sportswear: 9,
-    accessories: 8,
-    sleepwear: 5,
-    dresses: 1,
+    tops: 14,
+    outerwear: 9,
+    bottoms: 13,
+    sportswear: 7,
+    accessories: 2,
   });
 });
 
@@ -114,7 +129,7 @@ test('printable zones and pricing calculations work accurately for tops and bott
     'right_sleeve',
   ]);
   assert.deepEqual(getPrintableSidesForGarment('tank_top'), ['front', 'back']);
-  assert.deepEqual(getPrintableSidesForGarment('cardigan'), [
+  assert.deepEqual(getPrintableSidesForGarment('hoodie'), [
     'front',
     'back',
     'left_sleeve',
@@ -189,15 +204,13 @@ test('printable zones and pricing calculations work accurately for tops and bott
   assert.equal(checkout.totalAmount, 58);
 });
 
-test('football, basketball, and soccer jerseys allow only name, number, and club/country kit layers', () => {
+test('football and basketball jerseys allow only name, number, and club/country kit layers', () => {
   assert.equal(isJerseyOnlyGarment('football_jersey'), true);
   assert.equal(isJerseyOnlyGarment('basketball_jersey'), true);
-  assert.equal(isJerseyOnlyGarment('soccer_jersey'), true);
   assert.equal(isJerseyOnlyGarment('tshirt'), false);
 
   assert.deepEqual(getPrintableSidesForGarment('football_jersey'), ['front', 'back']);
   assert.deepEqual(getPrintableSidesForGarment('basketball_jersey'), ['front', 'back']);
-  assert.deepEqual(getPrintableSidesForGarment('soccer_jersey'), ['front', 'back']);
 
   const mixedLayers = [
     {

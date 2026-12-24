@@ -52,9 +52,7 @@ const CATEGORY_TABS: Array<{ id: GarmentCategory; label: string }> = [
   { id: 'outerwear', label: 'Outerwear' },
   { id: 'bottoms', label: 'Bottoms' },
   { id: 'sportswear', label: 'Sportswear' },
-  { id: 'accessories', label: 'Accessories' },
-  { id: 'sleepwear', label: 'Sleepwear' },
-  { id: 'dresses', label: 'Dresses' },
+  { id: 'accessories', label: 'Bags' },
 ];
 
 export function Catalog3DMockupModal({

@@ -61,8 +61,7 @@ const DEFAULT_SIZE_MEAS: Record<GarmentSize, { chest: number; length: number; sl
 };
 
 export function buildDefaultPrintZones(sides: DesignSide[], garmentType: GarmentType): PrintZoneMmSpec[] {
-  const isCap = garmentType === 'baseball_cap' || garmentType === 'beanie';
-  const isBag = garmentType === 'backpack';
+  const isBag = garmentType === 'backpack' || garmentType === 'gym_bag';
   const isPants =
     garmentType === 'pant' ||
     garmentType === 'jeans' ||
@@ -83,19 +82,6 @@ export function buildDefaultPrintZones(sides: DesignSide[], garmentType: Garment
         minDpi: 150,
         recommendedDpi: 300,
         uvRect: { u0: 0.1, v0: 0.15, u1: 0.9, v1: 0.85 },
-      };
-    }
-    if (isCap) {
-      return {
-        side,
-        label: side === 'front' ? 'Front Crown' : 'Back Panel',
-        widthMm: 110,
-        heightMm: 60,
-        bleedMm: 2,
-        safeMarginMm: 5,
-        minDpi: 180,
-        recommendedDpi: 300,
-        uvRect: { u0: 0.12, v0: 0.2, u1: 0.88, v1: 0.8 },
       };
     }
     if (isBag) {
@@ -141,8 +127,7 @@ export function buildDefaultPrintZones(sides: DesignSide[], garmentType: Garment
 function inferFabricForGarment(garmentType: GarmentType): string {
   if (garmentType === 'leather_jacket') return 'leather';
   if (garmentType === 'denim_jacket' || garmentType.includes('jeans')) return 'denim';
-  if (garmentType === 'hoodie' || garmentType === 'zip_hoodie' || garmentType === 'sweatshirt' || garmentType === 'fleece') return 'fleece';
-  if (garmentType === 'sweater' || garmentType === 'cardigan' || garmentType === 'beanie' || garmentType === 'overcoat') return 'wool';
+  if (garmentType === 'hoodie' || garmentType === 'oversized_hoodie' || garmentType === 'zip_hoodie' || garmentType === 'sweatshirt' || garmentType === 'fleece') return 'fleece';
   if (garmentType === 'puffer_jacket' || garmentType === 'bomber_jacket' || garmentType === 'windbreaker') return 'ripstop';
   if (garmentType.includes('jersey')) return 'poly_drape';
   if (garmentType === 'polo') return 'pique';
@@ -165,9 +150,8 @@ export const CORE_MANIFEST_GARMENT_TYPES: GarmentType[] = [
   'hoodie',
   'sweatshirt',
   'polo',
-  'soccer_jersey',
+  'football_jersey',
   'jacket',
-  'baseball_cap',
   'pant',
   'backpack',
 ];
@@ -190,9 +174,9 @@ export function buildDefaultGarmentManifests(): GarmentAssetManifest[] {
       rigged: false,
       animations: [],
       dimensionsMm: {
-        width: item.id === 'baseball_cap' ? 210 : item.id === 'backpack' ? 320 : 540,
-        height: item.id === 'baseball_cap' ? 160 : item.id === 'backpack' ? 440 : 710,
-        depth: item.id === 'puffer_jacket' ? 180 : item.id === 'backpack' ? 160 : 60,
+        width: item.id === 'backpack' || item.id === 'gym_bag' ? 320 : 540,
+        height: item.id === 'backpack' ? 440 : item.id === 'gym_bag' ? 280 : 710,
+        depth: item.id === 'puffer_jacket' ? 180 : item.id === 'backpack' || item.id === 'gym_bag' ? 160 : 60,
       },
       sizeMeasurementsMm: { ...DEFAULT_SIZE_MEAS },
       materialSlots: [

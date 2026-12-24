@@ -21,6 +21,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Rocket,
   RotateCcw,
   Search,
   Settings,
@@ -46,6 +47,7 @@ import {
 } from './AdminExtendedSections';
 import { AdminCustomizationPanel } from './AdminCustomizationPanel';
 import { AdminEventsManager } from './AdminEventsManager';
+import { AdminRoadmapDashboard } from './AdminRoadmapDashboard';
 import { AscentLogo } from './AscentLogo';
 import { OwnerAdminGate } from './OwnerAdminGate';
 import { ClothProductThumbnail } from '../ClothProductThumbnail';
@@ -126,6 +128,7 @@ import type { OrderRecord, UserAccount } from '../../types/studio';
 
 type AdminTab =
   | 'overview'
+  | 'roadmap'
   | 'prices'
   | 'orders'
   | 'customers'
@@ -155,16 +158,14 @@ const COD_COUNTRIES: Array<{ code: CountryCode; label: string }> = [
 ];
 
 const BULK_TARGETS = [
-  { id: 'all', label: 'All Store Products (75)' },
-  { id: 'studio', label: 'All 3D Studio Clothes (65)' },
-  { id: 'kids', label: 'All ASCENT Kids Items (10)' },
+  { id: 'all', label: 'All Store Products (52)' },
+  { id: 'studio', label: 'All 3D Studio Clothes (45)' },
+  { id: 'kids', label: 'All ASCENT Kids Items (7)' },
   { id: 'tops', label: 'Category: Tops' },
   { id: 'outerwear', label: 'Category: Outerwear & Jackets' },
   { id: 'bottoms', label: 'Category: Pants & Bottoms' },
   { id: 'sportswear', label: 'Category: Sportswear & Jerseys' },
-  { id: 'accessories', label: 'Category: Accessories' },
-  { id: 'sleepwear', label: 'Category: Sleepwear & Underwear' },
-  { id: 'dresses', label: 'Category: Dresses' },
+  { id: 'accessories', label: 'Category: Bags' },
 ];
 
 interface AdminDashboardProps {
@@ -1237,6 +1238,7 @@ export function AdminDashboard({
 
   const navItems: Array<{ id: AdminTab; label: string; icon: typeof TrendingUp; badge?: number }> = [
     { id: 'overview', label: 'Dashboard', icon: TrendingUp },
+    { id: 'roadmap', label: '6-Month Roadmap', icon: Rocket },
     { id: 'prices', label: 'Products', icon: Package, badge: adminProducts.length },
     { id: 'orders', label: 'Orders', icon: Tag, badge: orders.length || undefined },
     { id: 'customers', label: 'Customers & Support', icon: Users },
@@ -1446,7 +1448,7 @@ export function AdminDashboard({
           </header>
 
           {/* Main Tab Content Area */}
-          <div className={`min-w-0 flex-1 space-y-5 p-4 sm:p-6 ${tab === 'events' ? 'bg-[#060C24]' : 'bg-[#F8FAFC] text-[#0F172A] dark:bg-[#070E28] dark:text-white'}`}>
+          <div className={`min-w-0 flex-1 space-y-5 p-4 sm:p-6 ${tab === 'events' || tab === 'roadmap' ? 'bg-[#04081A]' : 'bg-[#F8FAFC] text-[#0F172A] dark:bg-[#070E28] dark:text-white'}`}>
             {error && (
               <div className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-[13px] text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">
                 {error}
@@ -1484,7 +1486,7 @@ export function AdminDashboard({
               </div>
               <div>
                 <div className="text-[12.5px] font-bold">Edit Cloth Prices</div>
-                <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">75 store products</div>
+                <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">{adminProducts.length} store products</div>
               </div>
             </button>
             <button
@@ -1610,15 +1612,13 @@ export function AdminDashboard({
               className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[12.5px] font-semibold dark:border-[#232E66] dark:bg-[#121A44]"
             >
               <option value="all">All Products</option>
-              <option value="studio">3D Studio Clothes (65)</option>
-              <option value="kids">ASCENT Kids (10)</option>
+              <option value="studio">3D Studio Clothes (45)</option>
+              <option value="kids">ASCENT Kids (7)</option>
               <option value="tops">Tops</option>
               <option value="outerwear">Outerwear</option>
               <option value="bottoms">Bottoms</option>
               <option value="sportswear">Sportswear</option>
-              <option value="accessories">Accessories</option>
-              <option value="sleepwear">Sleepwear</option>
-              <option value="dresses">Dresses</option>
+              <option value="accessories">Bags</option>
             </select>
 
             <button
@@ -3425,6 +3425,10 @@ export function AdminDashboard({
         />
       )}
 
+      {tab === 'roadmap' && (
+        <AdminRoadmapDashboard ownerLabel={ownerShortName} onToast={onToast} />
+      )}
+
       {tab === 'help' && <AdminHelpSection />}
 
       {/* INLINE / MODAL PRODUCT PRICE & DISCOUNT EDITOR */}
@@ -3892,9 +3896,6 @@ export function AdminDashboard({
                     <option value="sportswear">Sportswear</option>
                     <option value="football">Football / Soccer</option>
                     <option value="basketball">Basketball</option>
-                    <option value="accessories">Accessories</option>
-                    <option value="shoes">Shoes</option>
-                    <option value="bags">Bags</option>
                     <option value="new-arrivals">New Arrivals</option>
                   </select>
                 </div>

@@ -15,13 +15,10 @@ export type PhotoMockupGarment =
   | 'polo'
   | 'shirt'
   | 'sweatshirt'
-  | 'sweater'
   | 'hoodie'
   | 'zip_hoodie'
   | 'jacket'
   | 'puffer_jacket'
-  | 'cardigan'
-  | 'overcoat'
   | 'cargo_pants'
   | 'joggers'
   | 'sweatpants'
@@ -48,9 +45,6 @@ const CELL_BY_GARMENT: Record<PhotoMockupGarment, GridCell> = {
   tank_top: { row: 2, col: 4 },
   polo: { row: 3, col: 0 },
   shirt: { row: 3, col: 1 },
-  sweater: { row: 3, col: 2 },
-  cardigan: { row: 3, col: 3 },
-  overcoat: { row: 3, col: 4 },
 };
 
 const PHOTO_MOCKUP_SET = new Set<string>(Object.keys(CELL_BY_GARMENT));

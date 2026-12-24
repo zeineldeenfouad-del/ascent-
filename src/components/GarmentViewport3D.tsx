@@ -268,30 +268,17 @@ function getSurfaceModeForGarment(garment: GarmentType): PrintSurfaceMode {
     garment === 'polo' ||
     garment === 'football_jersey' ||
     garment === 'basketball_jersey' ||
-    garment === 'soccer_jersey' ||
     garment === 'training_shirt' ||
     garment === 'compression_shirt'
   ) {
     return 'pique';
   }
-  if (
-    garment === 'tank_top' ||
-    garment === 'cardigan' ||
-    garment === 'beanie' ||
-    garment === 'socks' ||
-    garment === 'gloves'
-  ) {
+  if (garment === 'tank_top') {
     return 'knit_rib';
   }
   if (isDenimGarment(garment)) return 'denim';
   if (garment === 'cargo_pants' || garment === 'chinos') return 'twill_cargo';
-  if (
-    garment === 'dress' ||
-    garment === 'skirt' ||
-    garment === 'leggings' ||
-    garment === 'sports_leggings' ||
-    garment === 'sleep_shirt'
-  ) {
+  if (garment === 'skirt') {
     return 'poly_drape';
   }
   if (
@@ -299,24 +286,17 @@ function getSurfaceModeForGarment(garment: GarmentType): PrintSurfaceMode {
     garment === 'puffer_jacket' ||
     garment === 'bomber_jacket' ||
     garment === 'windbreaker' ||
-    garment === 'raincoat' ||
     garment === 'vest' ||
     garment === 'track_pants' ||
     garment === 'sports_tracksuit' ||
     garment === 'athletic_shorts' ||
     garment === 'basketball_shorts' ||
-    garment === 'sports_shorts' ||
     garment === 'backpack' ||
     garment === 'gym_bag'
   ) {
     return 'ripstop';
   }
-  if (
-    garment === 'overcoat' ||
-    garment === 'varsity_jacket' ||
-    garment === 'blazer' ||
-    garment === 'scarf'
-  ) {
+  if (garment === 'varsity_jacket' || garment === 'blazer') {
     return 'wool';
   }
   if (
@@ -324,14 +304,11 @@ function getSurfaceModeForGarment(garment: GarmentType): PrintSurfaceMode {
     garment === 'oversized_hoodie' ||
     garment === 'zip_hoodie' ||
     garment === 'sweatshirt' ||
-    garment === 'sweater' ||
     garment === 'fleece' ||
     garment === 'pant' ||
     garment === 'shorts' ||
     garment === 'joggers' ||
-    garment === 'sweatpants' ||
-    garment === 'bathrobe' ||
-    garment === 'pajama_set'
+    garment === 'sweatpants'
   ) {
     return 'fleece';
   }
@@ -344,16 +321,6 @@ function getCameraDistanceForGarment(
 ): number {
   let base = 3.35;
   switch (garment) {
-    case 'baseball_cap':
-    case 'bucket_hat':
-    case 'beanie':
-    case 'gloves':
-    case 'underwear':
-    case 'boxers':
-      base = 2.75;
-      break;
-    case 'socks':
-    case 'scarf':
     case 'backpack':
     case 'gym_bag':
       base = 3.15;
@@ -361,7 +328,6 @@ function getCameraDistanceForGarment(
     case 'pant':
     case 'shorts':
     case 'basketball_shorts':
-    case 'sports_shorts':
     case 'athletic_shorts':
     case 'jeans':
     case 'baggy_jeans':
@@ -372,16 +338,9 @@ function getCameraDistanceForGarment(
     case 'joggers':
     case 'track_pants':
     case 'sweatpants':
-    case 'leggings':
-    case 'sports_leggings':
     case 'skirt':
-    case 'dress':
-    case 'overcoat':
-    case 'raincoat':
-    case 'bathrobe':
       base = 3.95;
       break;
-    case 'pajama_set':
     case 'sports_tracksuit':
       base = 4.35;
       break;
@@ -396,27 +355,10 @@ function getCameraDistanceForGarment(
 }
 
 function getShadowPlaneY(garment: GarmentType): number {
-  if (
-    garment === 'overcoat' ||
-    garment === 'raincoat' ||
-    garment === 'dress' ||
-    garment === 'bathrobe' ||
-    garment === 'pajama_set' ||
-    garment === 'sports_tracksuit'
-  ) {
+  if (garment === 'sports_tracksuit') {
     return -1.48;
   }
-  if (
-    garment === 'baseball_cap' ||
-    garment === 'bucket_hat' ||
-    garment === 'beanie' ||
-    garment === 'underwear' ||
-    garment === 'boxers' ||
-    garment === 'gloves'
-  ) {
-    return -0.78;
-  }
-  if (garment === 'backpack' || garment === 'gym_bag' || garment === 'socks' || garment === 'scarf') {
+  if (garment === 'backpack' || garment === 'gym_bag') {
     return -0.96;
   }
   return -1.25;
@@ -446,21 +388,12 @@ function getCollarFocusPose(garment: GarmentType): {
   azimuth: number;
 } {
   switch (garment) {
-    case 'baseball_cap':
-    case 'bucket_hat':
-    case 'beanie':
-    case 'gloves':
-    case 'underwear':
-    case 'boxers':
-    case 'socks':
-    case 'scarf':
     case 'backpack':
     case 'gym_bag':
       return { targetY: 0.14, radius: 1.48, polar: Math.PI * 0.42, azimuth: 0.34 };
     case 'pant':
     case 'shorts':
     case 'basketball_shorts':
-    case 'sports_shorts':
     case 'athletic_shorts':
     case 'jeans':
     case 'baggy_jeans':
@@ -471,8 +404,6 @@ function getCollarFocusPose(garment: GarmentType): {
     case 'joggers':
     case 'track_pants':
     case 'sweatpants':
-    case 'leggings':
-    case 'sports_leggings':
     case 'skirt':
       return { targetY: 0.62, radius: 1.85, polar: Math.PI * 0.39, azimuth: 0.2 };
     case 'hoodie':
@@ -487,12 +418,8 @@ function getCollarFocusPose(garment: GarmentType): {
     case 'varsity_jacket':
     case 'puffer_jacket':
     case 'blazer':
-    case 'raincoat':
     case 'vest':
     case 'fleece':
-    case 'cardigan':
-    case 'overcoat':
-    case 'bathrobe':
       return { targetY: 0.68, radius: 1.65, polar: Math.PI * 0.36, azimuth: 0.22 };
     default:
       return { targetY: 0.72, radius: 1.52, polar: Math.PI * 0.35, azimuth: 0.18 };

@@ -18,7 +18,6 @@ const MODELLED: readonly GarmentType[] = [
   'polo',
   'tank_top',
   'football_jersey',
-  'soccer_jersey',
   'basketball_jersey',
   'training_shirt',
   'jeans',
@@ -31,17 +30,13 @@ const MODELLED: readonly GarmentType[] = [
   'joggers',
   'sweatpants',
   'track_pants',
-  'leggings',
-  'sports_leggings',
   'shorts',
   'basketball_shorts',
-  'sports_shorts',
   'athletic_shorts',
   'skirt',
   'longsleeve',
   'compression_shirt',
   'sweatshirt',
-  'sweater',
   'hoodie',
   'oversized_hoodie',
   'zip_hoodie',
@@ -52,28 +47,13 @@ const MODELLED: readonly GarmentType[] = [
   'jacket',
   'varsity_jacket',
   'puffer_jacket',
-  'cardigan',
   'denim_jacket',
   'leather_jacket',
   'bomber_jacket',
   'windbreaker',
   'blazer',
-  'overcoat',
-  'raincoat',
   'vest',
-  'dress',
-  'sleep_shirt',
-  'bathrobe',
   'sports_tracksuit',
-  'pajama_set',
-  'underwear',
-  'boxers',
-  'baseball_cap',
-  'bucket_hat',
-  'beanie',
-  'socks',
-  'scarf',
-  'gloves',
   'backpack',
   'gym_bag',
 ];
@@ -89,12 +69,7 @@ export function sleeveTone(garment: GarmentType, color: string, tone?: string): 
 
 const HOODED: readonly GarmentType[] = ['hoodie', 'oversized_hoodie', 'zip_hoodie', 'windbreaker'];
 const DENIM: readonly GarmentType[] = ['jeans', 'straight_jeans', 'skinny_jeans', 'baggy_jeans'];
-const SHORTS: readonly GarmentType[] = [
-  'shorts',
-  'basketball_shorts',
-  'sports_shorts',
-  'athletic_shorts',
-];
+const SHORTS: readonly GarmentType[] = ['shorts', 'basketball_shorts', 'athletic_shorts'];
 const LONG_BOTTOMS: readonly GarmentType[] = [
   ...DENIM,
   'chinos',
@@ -103,25 +78,11 @@ const LONG_BOTTOMS: readonly GarmentType[] = [
   'joggers',
   'sweatpants',
   'track_pants',
-  'leggings',
-  'sports_leggings',
 ];
 
 // models not built on the torso, each framed for its own camera distance and shadow plane
 const FRAMING: Partial<Record<GarmentType, { scale: number; y: number }>> = {
-  dress: { scale: 0.8, y: 0.2 },
-  sleep_shirt: { scale: 0.76, y: 0.08 },
-  bathrobe: { scale: 0.8, y: 0.16 },
   sports_tracksuit: { scale: 0.6, y: 0.52 },
-  pajama_set: { scale: 0.6, y: 0.52 },
-  underwear: { scale: 1.15, y: -0.04 },
-  boxers: { scale: 1.1, y: 0.04 },
-  baseball_cap: { scale: 0.95, y: -0.05 },
-  bucket_hat: { scale: 0.85, y: -0.02 },
-  beanie: { scale: 0.95, y: -0.04 },
-  socks: { scale: 0.95, y: 0.04 },
-  scarf: { scale: 0.86, y: 0 },
-  gloves: { scale: 1.05, y: 0 },
   backpack: { scale: 1, y: -0.02 },
   gym_bag: { scale: 0.88, y: 0.1 },
 };
@@ -133,9 +94,6 @@ function placement(garment: GarmentType): { scale: number; y: number } {
   if (LONG_BOTTOMS.includes(garment)) return { scale: 0.83, y: 0.41 };
   if (SHORTS.includes(garment)) return { scale: 0.92, y: 0.2 };
   if (garment === 'skirt') return { scale: 1, y: 0.22 };
-  // long coats are smaller and raised so the hem stays on the stage
-  if (garment === 'overcoat') return { scale: 0.78, y: 0.17 };
-  if (garment === 'raincoat') return { scale: 0.74, y: 0.05 };
   // the hood stands above the shoulders
   if (HOODED.includes(garment)) return { scale: 0.93, y: -0.08 };
   // the short cut is lowered so it sits in the middle of the stage
@@ -145,27 +103,21 @@ function placement(garment: GarmentType): { scale: number; y: number } {
 /** Garments trimmed in a colour that contrasts with the cloth. */
 const CONTRAST_TRIM: readonly GarmentType[] = [
   'football_jersey',
-  'soccer_jersey',
   'basketball_jersey',
   'training_shirt',
   'track_pants',
-  'sports_leggings',
   'basketball_shorts',
-  'sports_shorts',
   'athletic_shorts',
   'compression_shirt',
   'fleece',
   'jacket',
   'varsity_jacket',
   'sports_tracksuit',
-  'underwear',
-  'socks',
-  'scarf',
   'gym_bag',
 ];
 
 /** Sleeved items the catalogue only prints front and back. */
-const PLAIN_SLEEVES: readonly GarmentType[] = ['sleep_shirt', 'bathrobe', 'sports_tracksuit', 'pajama_set'];
+const PLAIN_SLEEVES: readonly GarmentType[] = ['sports_tracksuit'];
 
 // every cut has these; sleeves, ribbing, stripes and hardware depend on the garment
 const REQUIRED_PARTS = ['front', 'back', 'stitch', 'lining'] as const;

@@ -47,5 +47,5 @@ test('live AR waits for the parts of the body a garment needs', () => {
   assert.equal(trackingConfidence(noHips, 'tshirt'), 1);
   assert.ok(trackingConfidence(noHips, 'jeans') < 0.5);
   assert.equal(canWearInAr('tshirt'), true);
-  assert.equal(canWearInAr('socks'), false);
+  assert.equal(canWearInAr('backpack'), false);
 });

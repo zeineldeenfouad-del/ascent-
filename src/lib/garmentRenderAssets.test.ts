@@ -36,9 +36,9 @@ describe('garment studio WebP renders (UX 1.2 & 1.3)', () => {
     }
   });
 
-  it('has unclipped framing and clean alpha edges across all 65 garments front & back', async () => {
+  it('has unclipped framing and clean alpha edges across all 45 garments front & back', async () => {
     const files = fs.readdirSync(RENDERS_DIR).filter((f) => f.endsWith('.webp')).sort();
-    assert.equal(files.length, 130);
+    assert.equal(files.length, 90);
 
     for (const file of files) {
       const { data, info } = await sharp(path.join(RENDERS_DIR, file))
@@ -73,7 +73,7 @@ describe('garment studio WebP renders (UX 1.2 & 1.3)', () => {
 
   it('recolors every garment front and back across all color presets with zero white patches and intact alpha', async () => {
     const allFiles = fs.readdirSync(RENDERS_DIR).filter((f) => f.endsWith('.webp')).sort();
-    assert.equal(allFiles.length, 130);
+    assert.equal(allFiles.length, 90);
 
     for (const file of allFiles) {
       const { data } = await sharp(path.join(RENDERS_DIR, file))

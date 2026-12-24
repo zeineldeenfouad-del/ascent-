@@ -28,6 +28,7 @@ import {
 } from '../src/lib/adminPricing.ts';
 import { adjustProductStock } from '../src/lib/orderPricing.ts';
 import { sanitizeIraqDeliveryZones } from '../src/lib/deliveryZones.ts';
+import { sanitizeRoadmapState } from '../src/lib/roadmap.ts';
 import { orderRevenueUsd, orderUsdToIqd, recordCourierCodUpdate, summarizeCourierCodLedger } from '../src/lib/codLedger.ts';
 import {
   MAX_PRODUCT_IMPORT_BYTES,
@@ -334,9 +335,9 @@ export function registerMarketplaceRoutes({
       .slice(0, 60);
     const price = Number(body.price);
     const stockQty = Math.max(0, Math.min(10000, Math.round(Number(body.stockQty ?? 10))));
-    const primaryCategory = MARKETPLACE_CATEGORIES.some((c) => c.id === body.primaryCategory)
-      ? body.primaryCategory!
-      : 'lifestyle';
+    const primaryCategory: MarketplaceCategoryId = MARKETPLACE_CATEGORIES.some((c) => c.id === body.primaryCategory)
+      ? (body.primaryCategory as MarketplaceCategoryId)
+      : 'mens-clothing';
 
     if (!title || !description || !Number.isFinite(price) || price <= 0 || price > 100_000) {
       res.status(400).json({ error: 'Valid title, description, and positive price are required.' });
@@ -351,9 +352,13 @@ export function registerMarketplaceRoutes({
     const now = Date.now();
     const id = `prod_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const prevPrice = Number(body.previousPrice);
-    const categories = Array.isArray(body.categories) && body.categories.length > 0
-      ? body.categories.filter((c) => MARKETPLACE_CATEGORIES.some((m) => m.id === c))
-      : [primaryCategory];
+    const categories: MarketplaceCategoryId[] =
+      Array.isArray(body.categories) && body.categories.length > 0
+        ? (body.categories.filter((c) =>
+            MARKETPLACE_CATEGORIES.some((m) => m.id === c),
+          ) as MarketplaceCategoryId[])
+        : [primaryCategory];
+    if (categories.length === 0) categories.push(primaryCategory);
     if (!categories.includes('new-arrivals')) categories.push('new-arrivals');
 
     const product: MarketplaceProduct = {
@@ -3749,6 +3754,31 @@ export function registerMarketplaceRoutes({
       recoveryCodes: recovery.plainCodes,
       security: buildPublicSecurityState(store, sanitizeDeviceId(req.headers['x-ascent-device-id'])),
     });
+  });
+
+  // Owner-only 6-Month Development Roadmap & Progress Tracker
+  app.get('/api/admin/roadmap', async (req: Request, res: Response) => {
+    const user = await requireAdmin(req, res);
+    if (!user) return;
+    const store = readStore();
+    const roadmap = sanitizeRoadmapState(store.roadmap);
+    res.json({ ok: true, roadmap });
+  });
+
+  app.put('/api/admin/roadmap', writeLimiter, async (req: Request, res: Response) => {
+    const user = await requireAdmin(req, res);
+    if (!user) return;
+    const body = (req.body ?? {}) as { roadmap?: unknown };
+    if (!body.roadmap || typeof body.roadmap !== 'object') {
+      res.status(400).json({ error: 'Valid roadmap payload is required.' });
+      return;
+    }
+    const store = readStore();
+    const nextRoadmap = sanitizeRoadmapState(body.roadmap, new Date().toISOString());
+    nextRoadmap.updatedAt = new Date().toISOString();
+    store.roadmap = nextRoadmap;
+    writeStore(store);
+    res.json({ ok: true, roadmap: nextRoadmap });
   });
 
   // Register 3D customization manifest, authoritative print pricing, PNG/PDF/SVG/CMYK TIFF production engine, AR QR, and AI try-on queue routes

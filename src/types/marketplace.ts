@@ -41,18 +41,9 @@ export type MarketplaceCategoryId =
   | 'mens-clothing'
   | 'womens-clothing'
   | 'kids-clothing'
-  | 'shoes'
   | 'sportswear'
   | 'basketball'
   | 'football'
-  | 'accessories'
-  | 'bags'
-  | 'watches'
-  | 'electronics'
-  | 'gaming'
-  | 'home-living'
-  | 'beauty'
-  | 'lifestyle'
   | 'new-arrivals';
 
 export interface MarketplaceCategoryMeta {
@@ -63,18 +54,9 @@ export interface MarketplaceCategoryMeta {
   subcategories: string[];
   accentHex: string;
   imageKey?:
-    | 'footwear'
-    | 'electronics'
-    | 'watches'
-    | 'home'
     | 'hero'
     | 'studio'
-    | 'kidsHoodie'
-    | 'kidsBackpack'
-    | 'beauty'
-    | 'accessories'
-    | 'gaming'
-    | 'lifestyle';
+    | 'kidsHoodie';
   previewGarment?: GarmentType;
 }
 

@@ -15,7 +15,7 @@ interface LocalizedPair {
 }
 
 export const GARMENT_LABEL_LOCALIZATION: Record<GarmentType, LocalizedPair> = {
-  // Tops (16)
+  // Tops (14)
   tshirt: { ar: 'تيشيرت كلاسيكي', ckb: 'تی‌شێرتی کلاسیک' },
   oversized_tshirt: { ar: 'تيشيرت أوفرسايز', ckb: 'تی‌شێرتی ئۆڤەرسایز' },
   slim_tshirt: { ar: 'تيشيرت بقصّة ضيقة', ckb: 'تی‌شێرتی سلیم فیت' },
@@ -25,14 +25,12 @@ export const GARMENT_LABEL_LOCALIZATION: Record<GarmentType, LocalizedPair> = {
   oversized_hoodie: { ar: 'هودي أوفرسايز', ckb: 'هوودی ئۆڤەرسایز' },
   zip_hoodie: { ar: 'هودي بسحّاب', ckb: 'هوودی زنجیردار' },
   sweatshirt: { ar: 'سويتشيرت', ckb: 'سویتشێرت' },
-  sweater: { ar: 'كنزة صوفية', ckb: 'بلووزی خوری' },
-  cardigan: { ar: 'كارديغان', ckb: 'کاردیگان' },
   tank_top: { ar: 'تانك توب بدون أكمام', ckb: 'تانک تۆپ بێقۆڵ' },
   crop_top: { ar: 'كروب توب', ckb: 'کرۆپ تۆپ' },
   shirt: { ar: 'قميص بأزرار', ckb: 'کراس دوگمەدار' },
   dress_shirt: { ar: 'قميص رسمي', ckb: 'کراسی فەرمی' },
   flannel_shirt: { ar: 'قميص فلانيل', ckb: 'کراسی فلانێل' },
-  // Jackets & Outerwear (10)
+  // Jackets & Outerwear (9)
   denim_jacket: { ar: 'جاكيت جينز', ckb: 'چاکەتی جینز' },
   leather_jacket: { ar: 'جاكيت جلد', ckb: 'چاکەتی چەرم' },
   bomber_jacket: { ar: 'جاكيت بومبر', ckb: 'چاکەتی بۆمبەر' },
@@ -40,10 +38,9 @@ export const GARMENT_LABEL_LOCALIZATION: Record<GarmentType, LocalizedPair> = {
   windbreaker: { ar: 'جاكيت مقاوم للرياح', ckb: 'چاکەتی دژەبا' },
   varsity_jacket: { ar: 'جاكيت فارستي جامعي', ckb: 'چاکەتی ڤارسیتی' },
   blazer: { ar: 'بليزر رسمي', ckb: 'بلەیزەری فەرمی' },
-  overcoat: { ar: 'معطف طويل', ckb: 'پاڵتۆی درێژ' },
-  raincoat: { ar: 'معطف مطر', ckb: 'بارانی دژەباران' },
   vest: { ar: 'صدرية مبطنة', ckb: 'هێلەگی زستانە' },
-  // Pants & Bottoms (15)
+  fleece: { ar: 'جاكيت فليس دافئ', ckb: 'چاکەتی فلیس' },
+  // Pants & Bottoms (13)
   jeans: { ar: 'بنطال جينز', ckb: 'پانتۆڵی جینز' },
   baggy_jeans: { ar: 'جينز واسع', ckb: 'جینزی فش' },
   skinny_jeans: { ar: 'جينز ضيق', ckb: 'جینزی تەسک' },
@@ -54,39 +51,20 @@ export const GARMENT_LABEL_LOCALIZATION: Record<GarmentType, LocalizedPair> = {
   track_pants: { ar: 'بنطال تراك رياضي', ckb: 'پانتۆڵی وەرزشی' },
   pant: { ar: 'بنطال كلاسيكي', ckb: 'پانتۆڵی کلاسیک' },
   chinos: { ar: 'بنطال تشينو', ckb: 'پانتۆڵی چینۆ' },
-  leggings: { ar: 'ليغينغز رياضي', ckb: 'لێگینگی وەرزشی' },
   shorts: { ar: 'شورت كاجوال', ckb: 'شۆرتی ڕۆژانە' },
   basketball_shorts: { ar: 'شورت كرة سلة', ckb: 'شۆرتی باسکە' },
-  sports_shorts: { ar: 'شورت رياضي', ckb: 'شۆرتی وەرزشی' },
   skirt: { ar: 'تنورة بطيّات', ckb: 'تەنوورەی چینداری' },
-  // Sportswear (9)
+  // Sportswear (7)
   basketball_jersey: { ar: 'قميص كرة سلة', ckb: 'تی‌شێرتی باسکە' },
   football_jersey: { ar: 'قميص كرة قدم', ckb: 'تی‌شێرتی تۆپی پێ' },
-  soccer_jersey: { ar: 'قميص مباريات كرة قدم', ckb: 'تی‌شێرتی یاری تۆپی پێ' },
   training_shirt: { ar: 'قميص تدريب رياضي', ckb: 'تی‌شێرتی ڕاهێنان' },
   sports_tracksuit: { ar: 'بدلة رياضية كاملة', ckb: 'تراک سووتی وەرزشی' },
   compression_shirt: { ar: 'قميص ضاغط رياضي', ckb: 'تی‌شێرتی کۆمپرێشن' },
   athletic_shorts: { ar: 'شورت تمرين رياضي', ckb: 'شۆرتی ڕاهێنان' },
-  sports_leggings: { ar: 'ليغينغز تدريب', ckb: 'لێگینگی ڕاهێنان' },
   jacket: { ar: 'جاكيت تراك رياضي', ckb: 'چاکەتی وەرزشی' },
-  // Accessories (8)
-  baseball_cap: { ar: 'قبعة بيسبول', ckb: 'کڵاوی بەیسبۆڵ' },
-  bucket_hat: { ar: 'قبعة باكت', ckb: 'کڵاوی بەکێت' },
-  beanie: { ar: 'قبعة شتوية صوف', ckb: 'کڵاوی زستانە' },
-  socks: { ar: 'جوارب قطنية', ckb: 'گۆرەوی لۆکە' },
-  scarf: { ar: 'وشاح شتوي', ckb: 'ملپێچی زستانە' },
-  gloves: { ar: 'قفازات شتوية', ckb: 'دەستکێشی زستانە' },
+  // Bags (2)
   backpack: { ar: 'حقيبة ظهر', ckb: 'جانتای پشت' },
   gym_bag: { ar: 'حقيبة نادي رياضي', ckb: 'جانتای جیم' },
-  // Sleepwear & Underwear (5)
-  pajama_set: { ar: 'طقم بيجاما', ckb: 'سێتی بیجامە' },
-  sleep_shirt: { ar: 'قميص نوم مريح', ckb: 'کراسی خەو' },
-  bathrobe: { ar: 'روب حمام قطني', ckb: 'ڕۆبی گەرماو' },
-  underwear: { ar: 'ملابس داخلية', ckb: 'جلی ژێرەوە' },
-  boxers: { ar: 'بوكسر قطني', ckb: 'بۆکسەری لۆکە' },
-  // Legacy / Dresses (2)
-  fleece: { ar: 'جاكيت فليس دافئ', ckb: 'چاکەتی فلیس' },
-  dress: { ar: 'فستان أنيق', ckb: 'عەزی شیک' },
 };
 
 export const KIDS_PRODUCT_LOCALIZATION: Record<
@@ -113,10 +91,6 @@ export const KIDS_PRODUCT_LOCALIZATION: Record<
     ar: { title: 'جاكيت شتوي منفوخ للأطفال', subtitle: 'معطف شتوي مبطن ومقاوم للماء بقبعة' },
     ckb: { title: 'چاکەتی پافەری زستانەی منداڵان', subtitle: 'چاکەتی گەرم و دژەئاو بە کڵاوەوە' },
   },
-  kids_running_sneakers: {
-    ar: { title: 'حذاء رياضي خفيف للأطفال', subtitle: 'حذاء شبكي مريح بنعل مبطن خفيف' },
-    ckb: { title: 'پێڵاوی وەرزشی سووکی منداڵان', subtitle: 'پێڵاوی هەواگۆڕکێ بە بنی نەرم' },
-  },
   kids_tech_joggers: {
     ar: { title: 'بنطال جوغر تيك فليس للأطفال', subtitle: 'بنطال مريح بقصّة ضيقة وشريط جانبي' },
     ckb: { title: 'پانتۆڵی جۆگەری فلیس بۆ منداڵان', subtitle: 'پانتۆڵی وەرزشی نەرم بە هێڵی لاوەکی' },
@@ -124,14 +98,6 @@ export const KIDS_PRODUCT_LOCALIZATION: Record<
   kids_denim_overalls: {
     ar: { title: 'أوفرول جينز مرن للأطفال', subtitle: 'أوفرول عملي بمشابك فضية قابلة للتعديل' },
     ckb: { title: 'ئۆڤەرۆڵی جینزی منداڵان', subtitle: 'جینزی پتەو بە قوفڵی زیوی' },
-  },
-  kids_school_backpack: {
-    ar: { title: 'حقيبة مدرسية مريحة للأطفال', subtitle: 'حقيبة ظهر مقاومة للماء بأحزمة مبطنة' },
-    ckb: { title: 'جانتای قوتابخانەی منداڵان', subtitle: 'جانتای دژەئاو بە قایشی نەرم' },
-  },
-  kids_beanie_mittens: {
-    ar: { title: 'طقم قبعة وقفازات شتوية للأطفال', subtitle: 'قبعة محبوكة دافئة مع قفازات متناسقة' },
-    ckb: { title: 'سێتی کڵاو و دەستکێشی زستانەی منداڵان', subtitle: 'کڵاوی گەرم و دەستکێشی هاوشێوە' },
   },
 };
 
@@ -178,18 +144,6 @@ export const CATEGORY_LOCALIZATION: Record<
       description: 'جلوبەرگی بەهێزی منداڵان، جانتای قوتابخانە، پێڵاو و سێتی وەرزشی.',
     },
   },
-  shoes: {
-    ar: {
-      label: 'أحذية',
-      shortLabel: 'أحذية',
-      description: 'أحذية جري وأحذية رياضية وكاجوال مريحة للاستخدام اليومي.',
-    },
-    ckb: {
-      label: 'پێڵاو',
-      shortLabel: 'پێڵاو',
-      description: 'پێڵاوی ڕاکردن و وەرزشی و ڕۆژانەی مۆدێرن.',
-    },
-  },
   sportswear: {
     ar: {
       label: 'ملابس رياضية',
@@ -226,102 +180,6 @@ export const CATEGORY_LOCALIZATION: Record<
       description: 'تی‌شێرتی تۆپی پێ بە دیزاینی ناو و ژمارە و یانە.',
     },
   },
-  accessories: {
-    ar: {
-      label: 'إكسسوارات',
-      shortLabel: 'إكسسوارات',
-      description: 'قبعات، أطقم شتوية، جوارب وإكسسوارات يومية مميزة.',
-    },
-    ckb: {
-      label: 'ئیکسسوارات',
-      shortLabel: 'ئیکسسوارات',
-      description: 'کڵاو، سێتی زستانە، گۆرەوی و پێداویستی ڕۆژانە.',
-    },
-  },
-  bags: {
-    ar: {
-      label: 'حقائب',
-      shortLabel: 'حقائب',
-      description: 'حقائب ظهر يومية ومدرسية وحقائب نادي رياضي.',
-    },
-    ckb: {
-      label: 'جانتا',
-      shortLabel: 'جانتا',
-      description: 'جانتای پشت، جانتای قوتابخانە و جانتای جیم.',
-    },
-  },
-  watches: {
-    ar: {
-      label: 'ساعات',
-      shortLabel: 'ساعات',
-      description: 'ساعات كلاسيكية وذكية بتصاميم عصرية.',
-    },
-    ckb: {
-      label: 'کاتژمێر',
-      shortLabel: 'کاتژمێر',
-      description: 'کاتژمێری کلاسیک و زیرەک بە دیزاینی مۆدێرن.',
-    },
-  },
-  electronics: {
-    ar: {
-      label: 'إلكترونيات',
-      shortLabel: 'إلكترونيات',
-      description: 'سماعات لاسلكية وإكسسوارات شحن وأجهزة ذكية.',
-    },
-    ckb: {
-      label: 'ئەلیکترۆنیات',
-      shortLabel: 'ئەلیکترۆنی',
-      description: 'بیستۆکی بێ‌وایەر و پێداویستی شەحن و ئامێری زیرەک.',
-    },
-  },
-  gaming: {
-    ar: {
-      label: 'ألعاب الفيديو',
-      shortLabel: 'ألعاب',
-      description: 'ملحقات ألعاب وسماعات ومستلزمات مكتب اللعب.',
-    },
-    ckb: {
-      label: 'گەیمینگ',
-      shortLabel: 'یاری',
-      description: 'پێداویستی یاری و بیستۆک و کەلوپەلی مێزی گەیمینگ.',
-    },
-  },
-  'home-living': {
-    ar: {
-      label: 'المنزل والمعيشة',
-      shortLabel: 'المنزل',
-      description: 'قطع ديكور وإضاءة ومنسوجات منزلية عصرية.',
-    },
-    ckb: {
-      label: 'ماڵ و ژیان',
-      shortLabel: 'ماڵەوە',
-      description: 'ڕووناکی، دیکۆر و کەلوپەلی مۆدێرنی ماڵەوە.',
-    },
-  },
-  beauty: {
-    ar: {
-      label: 'الجمال والعناية',
-      shortLabel: 'الجمال',
-      description: 'منتجات العناية بالبشرة والعطور والأدوات اليومية.',
-    },
-    ckb: {
-      label: 'جوانی و چاودێری',
-      shortLabel: 'جوانی',
-      description: 'بەرهەمەکانی چاودێری پێست و بۆن و پێداویستی.',
-    },
-  },
-  lifestyle: {
-    ar: {
-      label: 'أسلوب الحياة',
-      shortLabel: 'لايف ستايل',
-      description: 'ملابس نوم مريحة ومستلزمات السفر والاستخدام اليومي.',
-    },
-    ckb: {
-      label: 'شێوازی ژیان',
-      shortLabel: 'لایفستایل',
-      description: 'جلی خەوی ئاسوودە و پێداویستی گەشت و ڕۆژانە.',
-    },
-  },
   'new-arrivals': {
     ar: {
       label: 'وصل حديثاً',
@@ -354,9 +212,7 @@ export const GARMENT_CATEGORY_LOCALIZATION: Record<GarmentCategory, { en: string
   outerwear: { en: 'Outerwear', ar: 'جاكيتات ومعاطف', ckb: 'چاکەت و پاڵتۆ' },
   bottoms: { en: 'Bottoms', ar: 'بناطيل وشورتات', ckb: 'پانتۆڵ و شۆرت' },
   sportswear: { en: 'Sportswear', ar: 'رياضي', ckb: 'وەرزشی' },
-  accessories: { en: 'Accessories', ar: 'إكسسوارات', ckb: 'ئیکسسوارات' },
-  sleepwear: { en: 'Sleepwear', ar: 'ملابس نوم', ckb: 'جلی خەو' },
-  dresses: { en: 'Dresses', ar: 'فساتين', ckb: 'عەزی' },
+  accessories: { en: 'Bags', ar: 'حقائب', ckb: 'جانتا' },
 };
 
 export const SIDE_LABEL_LOCALIZATION: Record<DesignSide, { en: string; ar: string; ckb: string }> = {
@@ -419,6 +275,7 @@ export const SUBCATEGORY_LOCALIZATION: Record<string, LocalizedPair> = {
   'tailored shirts': { ar: 'قمصان مفصّلة', ckb: 'کراسەکان' },
   knitwear: { ar: 'ملابس محبوكة', ckb: 'بلووز و خوری' },
   'dresses & skirts': { ar: 'فساتين وتنانير', ckb: 'عەزی و تەنوورە' },
+  skirts: { ar: 'تنانير', ckb: 'تەنوورە' },
   lounge: { ar: 'ملابس منزلية', ckb: 'جلی ئاسوودە' },
   'youth tees': { ar: 'تيشيرتات أطفال', ckb: 'تی‌شێرتی منداڵان' },
   hoodies: { ar: 'هوديز', ckb: 'هوودی' },

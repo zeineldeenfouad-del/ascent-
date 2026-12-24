@@ -4,7 +4,7 @@ import type { ShopRouteState } from './shopRouter';
 export type CategorySortBy = 'relevance' | 'price_asc' | 'price_desc' | 'newest' | 'rating';
 export type SearchSortBy = 'relevance' | 'newest' | 'price_asc' | 'price_desc' | 'popularity';
 export type RisingSortBy = 'popularity' | 'price_asc' | 'price_desc' | 'rating';
-export type TrendingSegment = 'all' | 'clothing' | 'electronics' | 'accessories' | 'sports' | 'home';
+export type TrendingSegment = 'all' | 'clothing' | 'sports';
 export type FavoritesSortBy = 'rating' | 'purchases' | 'price_asc' | 'price_desc';
 
 export interface CategoryFilterState {

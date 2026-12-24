@@ -18,8 +18,8 @@ export interface Landmark {
 
 type Kind = 'top' | 'bottom' | 'skirt' | 'set' | 'hat' | 'scarf';
 
-const HATS: readonly GarmentType[] = ['baseball_cap', 'bucket_hat', 'beanie'];
-const SETS: readonly GarmentType[] = ['sports_tracksuit', 'pajama_set'];
+const HATS: readonly GarmentType[] = [];
+const SETS: readonly GarmentType[] = ['sports_tracksuit'];
 const BOTTOMS: readonly GarmentType[] = [
   'jeans',
   'straight_jeans',
@@ -31,17 +31,12 @@ const BOTTOMS: readonly GarmentType[] = [
   'joggers',
   'sweatpants',
   'track_pants',
-  'leggings',
-  'sports_leggings',
   'shorts',
   'basketball_shorts',
-  'sports_shorts',
   'athletic_shorts',
-  'underwear',
-  'boxers',
 ];
 /** Held or worn where the camera can't follow them. */
-const UNSUPPORTED: readonly GarmentType[] = ['socks', 'gloves', 'backpack', 'gym_bag'];
+const UNSUPPORTED: readonly GarmentType[] = ['backpack', 'gym_bag'];
 
 export function canWearInAr(garment: GarmentType): boolean {
   return !UNSUPPORTED.includes(garment);
@@ -52,7 +47,7 @@ function kindOf(garment: GarmentType): Kind {
   if (SETS.includes(garment)) return 'set';
   if (BOTTOMS.includes(garment)) return 'bottom';
   if (garment === 'skirt') return 'skirt';
-  return garment === 'scarf' ? 'scarf' : 'top';
+  return 'top';
 }
 
 /** What the wearer has to show the camera. */
@@ -292,11 +287,8 @@ export function solveBodyPose(
 }
 
 /** How each hat sits: its width against the ears, and the height of its rim above the eyes. */
-const HAT_FIT: Partial<Record<GarmentType, { width: number; rim: number; lift: number }>> = {
-  baseball_cap: { width: 1.2, rim: -0.3, lift: 0.3 },
-  bucket_hat: { width: 1.2, rim: -0.22, lift: 0.3 },
-  beanie: { width: 1.2, rim: -0.45, lift: 0.16 },
-};
+const DEFAULT_HAT_FIT = { width: 1.2, rim: -0.35, lift: 0.25 };
+const HAT_FIT: Partial<Record<GarmentType, { width: number; rim: number; lift: number }>> = {};
 
 export function solveHeadPose(
   landmarks: Landmark[],
@@ -316,7 +308,7 @@ export function solveHeadPose(
   forward.z = Math.max(forward.z, across.length() * 0.35);
   forward.addScaledVector(right, -forward.dot(right)).normalize();
   const up = forward.clone().cross(right);
-  const { width: ease, rim, lift } = HAT_FIT[garment] ?? HAT_FIT.beanie!;
+  const { width: ease, rim, lift } = HAT_FIT[garment] ?? DEFAULT_HAT_FIT;
   const scale = across.length() * ease * fit;
   const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, forward));
   const seat = ears.clone();

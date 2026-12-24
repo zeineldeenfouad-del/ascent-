@@ -45,23 +45,11 @@ const BLANK_FRONT_BACK_SPECS: Partial<Record<GarmentType, FrontBackPairSpec>> = 
     nativeHex: '#1F2A40',
     imageUrl: '/studio-photos/puffer_jacket_fb.jpg',
   },
-  soccer_jersey: {
-    front: { x0: 0.015, y0: 0.03, x1: 0.485, y1: 0.97 },
-    back: { x0: 0.515, y0: 0.03, x1: 0.985, y1: 0.97 },
-    nativeHex: '#ECEEF2',
-    imageUrl: '/studio-photos/soccer_jersey_fb.jpg',
-  },
   football_jersey: {
     front: { x0: 0.015, y0: 0.03, x1: 0.485, y1: 0.97 },
     back: { x0: 0.515, y0: 0.03, x1: 0.985, y1: 0.97 },
     nativeHex: '#ECEEF2',
     imageUrl: '/studio-photos/soccer_jersey_fb.jpg',
-  },
-  dress: {
-    front: { x0: 0.015, y0: 0.02, x1: 0.485, y1: 0.98 },
-    back: { x0: 0.515, y0: 0.02, x1: 0.985, y1: 0.98 },
-    nativeHex: '#1A1B1F',
-    imageUrl: '/studio-photos/dress_fb.jpg',
   },
   skirt: {
     front: { x0: 0.015, y0: 0.02, x1: 0.485, y1: 0.98 },
@@ -129,36 +117,6 @@ const BLANK_FRONT_BACK_SPECS: Partial<Record<GarmentType, FrontBackPairSpec>> = 
     front: { x0: 0.514, y0: 0.66, x1: 0.579, y1: 0.836 },
     back: { x0: 0.579, y0: 0.66, x1: 0.642, y1: 0.836 },
     nativeHex: '#808792',
-  },
-  overcoat: {
-    front: { x0: 0.644, y0: 0.66, x1: 0.72, y1: 0.836 },
-    back: { x0: 0.72, y0: 0.66, x1: 0.785, y1: 0.836 },
-    nativeHex: '#15161A',
-  },
-  sweater: {
-    front: { x0: 0.786, y0: 0.66, x1: 0.892, y1: 0.836 },
-    back: { x0: 0.892, y0: 0.66, x1: 0.996, y1: 0.836 },
-    nativeHex: '#C9BCA6',
-  },
-  beanie: {
-    front: { x0: 0.008, y0: 0.844, x1: 0.102, y1: 0.992 },
-    back: { x0: 0.106, y0: 0.844, x1: 0.198, y1: 0.992 },
-    nativeHex: '#15161A',
-  },
-  baseball_cap: {
-    front: { x0: 0.212, y0: 0.844, x1: 0.326, y1: 0.992 },
-    back: { x0: 0.332, y0: 0.844, x1: 0.436, y1: 0.992 },
-    nativeHex: '#15161A',
-  },
-  scarf: {
-    front: { x0: 0.448, y0: 0.844, x1: 0.542, y1: 0.992 },
-    back: { x0: 0.544, y0: 0.844, x1: 0.634, y1: 0.992 },
-    nativeHex: '#15161A',
-  },
-  socks: {
-    front: { x0: 0.656, y0: 0.844, x1: 0.734, y1: 0.992 },
-    back: { x0: 0.734, y0: 0.844, x1: 0.808, y1: 0.992 },
-    nativeHex: '#F3F2EC',
   },
   backpack: {
     front: { x0: 0.826, y0: 0.844, x1: 0.91, y1: 0.992 },
@@ -402,7 +360,7 @@ function resolveFallbackPhotoGarment(garment: GarmentType, surfaceMode?: string)
     case 'ripstop':
       return 'puffer_jacket';
     case 'poly_drape':
-      return 'dress';
+      return 'football_jersey';
     case 'knit_rib':
     case 'wool':
       return 'skirt';
@@ -459,7 +417,7 @@ export function getFrontBackPhotoFabricCanvas(
   const ix0 = isSleeve ? (side === 'left_sleeve' ? 0.14 : 0.72) : 0.28;
   const ix1 = isSleeve ? (side === 'left_sleeve' ? 0.28 : 0.86) : 0.72;
   const iy0 = isSleeve ? 0.34 : resolvedGarment === 'skirt' ? 0.22 : 0.28;
-  const iy1 = isSleeve ? 0.76 : resolvedGarment === 'dress' ? 0.82 : 0.84;
+  const iy1 = isSleeve ? 0.76 : 0.84;
 
   const sx = Math.round(bx + bw * ix0);
   const sy = Math.round(by + bh * iy0);

@@ -1,16 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { initializeApp } from 'firebase/app';
 import {
   Bytes,
   connectFirestoreEmulator,
   doc,
   getDoc,
   getFirestore,
+  initializeApp,
   runTransaction,
   setLogLevel,
   writeBatch,
-} from 'firebase/firestore/lite';
+} from './vendor/firestore-lite.mjs';
 import { RevisionConflict, type CloudBackend, type StoreManifest } from './cloudStore.ts';
 
 /**

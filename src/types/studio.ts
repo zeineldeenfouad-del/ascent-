@@ -3,7 +3,7 @@ import { EXTENDED_GARMENT_CATALOG } from './extendedGarments.ts';
 export type Gender = 'male' | 'female';
 
 export type GarmentType =
-  // Tops (16)
+  // Tops (14)
   | 'tshirt'
   | 'oversized_tshirt'
   | 'slim_tshirt'
@@ -13,14 +13,12 @@ export type GarmentType =
   | 'oversized_hoodie'
   | 'zip_hoodie'
   | 'sweatshirt'
-  | 'sweater'
-  | 'cardigan'
   | 'tank_top'
   | 'crop_top'
   | 'shirt'
   | 'dress_shirt'
   | 'flannel_shirt'
-  // Jackets & Outerwear (10)
+  // Jackets & Outerwear (9)
   | 'denim_jacket'
   | 'leather_jacket'
   | 'bomber_jacket'
@@ -28,10 +26,9 @@ export type GarmentType =
   | 'windbreaker'
   | 'varsity_jacket'
   | 'blazer'
-  | 'overcoat'
-  | 'raincoat'
   | 'vest'
-  // Pants & Bottoms (15)
+  | 'fleece'
+  // Pants & Bottoms (13)
   | 'jeans'
   | 'baggy_jeans'
   | 'skinny_jeans'
@@ -42,39 +39,61 @@ export type GarmentType =
   | 'track_pants'
   | 'pant'
   | 'chinos'
-  | 'leggings'
   | 'shorts'
   | 'basketball_shorts'
-  | 'sports_shorts'
   | 'skirt'
-  // Sportswear (9)
+  // Sportswear (7)
   | 'basketball_jersey'
   | 'football_jersey'
-  | 'soccer_jersey'
   | 'training_shirt'
   | 'sports_tracksuit'
   | 'compression_shirt'
   | 'athletic_shorts'
-  | 'sports_leggings'
   | 'jacket'
-  // Accessories (8)
-  | 'baseball_cap'
-  | 'bucket_hat'
-  | 'beanie'
-  | 'socks'
-  | 'scarf'
-  | 'gloves'
+  // Bags (2)
   | 'backpack'
-  | 'gym_bag'
-  // Sleepwear & Underwear (5)
-  | 'pajama_set'
-  | 'sleep_shirt'
-  | 'bathrobe'
-  | 'underwear'
-  | 'boxers'
-  // Legacy preserved (1)
-  | 'fleece'
-  | 'dress';
+  | 'gym_bag';
+
+export const MERGED_GARMENT_ALIASES: Readonly<Record<string, GarmentType>> = {
+  soccer_jersey: 'football_jersey',
+  sports_shorts: 'athletic_shorts',
+};
+
+export const DISCONTINUED_GARMENT_LABELS: Readonly<Record<string, string>> = {
+  pajama_set: 'Pajama Set',
+  sleep_shirt: 'Sleep Shirt',
+  bathrobe: 'Bathrobe',
+  underwear: 'Underwear',
+  boxers: 'Boxers',
+  overcoat: 'Wool Overcoat',
+  raincoat: 'Raincoat',
+  dress: 'Tailored Dress',
+  cardigan: 'Knit Cardigan',
+  sweater: 'Knit Sweater',
+  scarf: 'Scarf',
+  gloves: 'Gloves',
+  socks: 'Socks',
+  leggings: 'Leggings',
+  sports_leggings: 'Sports Leggings',
+  baseball_cap: 'Baseball Cap',
+  bucket_hat: 'Bucket Hat',
+  beanie: 'Beanie',
+  soccer_jersey: 'Football Jersey',
+  sports_shorts: 'Athletic Shorts',
+};
+
+export const DISCONTINUED_PRODUCT_IDS: ReadonlySet<string> = new Set([
+  ...Object.keys(DISCONTINUED_GARMENT_LABELS).map((id) => `ascent_${id}`),
+  'kids_beanie_mittens',
+  'kids_running_sneakers',
+  'kids_school_backpack',
+]);
+
+export function resolveLegacyGarmentType(id: string | undefined): GarmentType | null {
+  if (!id) return null;
+  const aliased = MERGED_GARMENT_ALIASES[id] ?? id;
+  return VALID_GARMENT_TYPES.includes(aliased as GarmentType) ? (aliased as GarmentType) : null;
+}
 
 export type GarmentCategory =
   | 'all'
@@ -82,9 +101,7 @@ export type GarmentCategory =
   | 'outerwear'
   | 'bottoms'
   | 'sportswear'
-  | 'accessories'
-  | 'sleepwear'
-  | 'dresses';
+  | 'accessories';
 
 export type GarmentColor = 'black' | 'white';
 
@@ -544,7 +561,7 @@ export const SIZE_MEASUREMENTS: SizeMeasurementRow[] = [
 ];
 
 export const VALID_GARMENT_TYPES: GarmentType[] = [
-  // Tops (16)
+  // Tops (14)
   'tshirt',
   'oversized_tshirt',
   'slim_tshirt',
@@ -554,14 +571,12 @@ export const VALID_GARMENT_TYPES: GarmentType[] = [
   'oversized_hoodie',
   'zip_hoodie',
   'sweatshirt',
-  'sweater',
-  'cardigan',
   'tank_top',
   'crop_top',
   'shirt',
   'dress_shirt',
   'flannel_shirt',
-  // Jackets & Outerwear (11 incl. preserved fleece)
+  // Jackets & Outerwear (9)
   'denim_jacket',
   'leather_jacket',
   'bomber_jacket',
@@ -569,11 +584,9 @@ export const VALID_GARMENT_TYPES: GarmentType[] = [
   'windbreaker',
   'varsity_jacket',
   'blazer',
-  'overcoat',
-  'raincoat',
   'vest',
   'fleece',
-  // Pants & Bottoms (15)
+  // Pants & Bottoms (13)
   'jeans',
   'baggy_jeans',
   'skinny_jeans',
@@ -584,52 +597,29 @@ export const VALID_GARMENT_TYPES: GarmentType[] = [
   'track_pants',
   'pant',
   'chinos',
-  'leggings',
   'shorts',
   'basketball_shorts',
-  'sports_shorts',
   'skirt',
-  // Sportswear (9)
+  // Sportswear (7)
   'basketball_jersey',
   'football_jersey',
-  'soccer_jersey',
   'training_shirt',
   'sports_tracksuit',
   'compression_shirt',
   'athletic_shorts',
-  'sports_leggings',
   'jacket',
-  // Accessories (8)
-  'baseball_cap',
-  'bucket_hat',
-  'beanie',
-  'socks',
-  'scarf',
-  'gloves',
+  // Bags (2)
   'backpack',
   'gym_bag',
-  // Sleepwear & Underwear (5)
-  'pajama_set',
-  'sleep_shirt',
-  'bathrobe',
-  'underwear',
-  'boxers',
-  // Dresses (1)
-  'dress',
 ];
 
 export const JERSEY_ONLY_GARMENTS: ReadonlyArray<GarmentType> = [
   'football_jersey',
   'basketball_jersey',
-  'soccer_jersey',
 ];
 
 export function isJerseyOnlyGarment(garment: GarmentType): boolean {
-  return (
-    garment === 'football_jersey' ||
-    garment === 'basketball_jersey' ||
-    garment === 'soccer_jersey'
-  );
+  return garment === 'football_jersey' || garment === 'basketball_jersey';
 }
 
 export function isJerseyKitKind(kind: LayerKind | undefined): boolean {
@@ -775,21 +765,6 @@ export const GARMENT_CATALOG: GarmentMeta[] = [
     printableSides: ['front', 'back', 'left_sleeve', 'right_sleeve'],
     badge: 'Crew Fleece',
   },
-  {
-    id: 'sweater',
-    label: 'Knit Sweater',
-    subtitle: 'Heavy Rib Crewneck Knit',
-    fabricSpec: '520 GSM Merino-Wool Rib Knit · Sleeve Zones',
-    description:
-      'Lofty 520 GSM merino-wool blend knitwear constructed with tactile vertical ribbing, reinforced shoulder linking, and a plush hand-feel that layers effortlessly under coats.',
-    fitGuide: 'Relaxed classic knit fit that settles naturally across the shoulders.',
-    price: 36,
-    category: 'tops',
-    availableSizes: APPAREL_SIZES,
-    supportsHumanBody: true,
-    printableSides: ['front', 'back', 'left_sleeve', 'right_sleeve'],
-    badge: 'Merino Wool',
-  },
 
   // --- OUTERWEAR (8) ---
   {
@@ -882,36 +857,6 @@ export const GARMENT_CATALOG: GarmentMeta[] = [
     printableSides: ['front', 'back', 'left_sleeve', 'right_sleeve'],
     badge: 'Sherpa Fleece',
   },
-  {
-    id: 'cardigan',
-    label: 'Knit Cardigan',
-    subtitle: 'V-Neck 4-Button Knit Cardigan',
-    fabricSpec: '500 GSM Merino-Rib Knit · 4-Button Placket',
-    description:
-      'Plush 500 GSM merino-ribbed knit cardigan framed by a deep ribbed V-neckline, four horn-style front buttons, and structured rib cuffs for effortless studio layering.',
-    fitGuide: 'Relaxed knit drape across shoulders with ribbed waist trim.',
-    price: 38,
-    category: 'tops',
-    availableSizes: APPAREL_SIZES,
-    supportsHumanBody: true,
-    printableSides: ['front', 'back', 'left_sleeve', 'right_sleeve'],
-    badge: '4-Button Knit',
-  },
-  {
-    id: 'overcoat',
-    label: 'Wool Overcoat',
-    subtitle: 'Long-Line Lapel Trench Coat',
-    fabricSpec: '600 GSM Tailored Melton Wool · Notched Lapel',
-    description:
-      'Full-length tailored overcoat sculpted in 600 GSM melton wool with crisp notched lapels, structured shoulder pads, and a sweeping straight drape engineered for statement evening styling.',
-    fitGuide: 'Tailored long-line cut designed to clear knitwear and blazers.',
-    price: 74,
-    category: 'outerwear',
-    availableSizes: APPAREL_SIZES,
-    supportsHumanBody: true,
-    printableSides: ['front', 'back'],
-    badge: 'Melton Wool',
-  },
 
   // --- BOTTOMS (6) ---
   {
@@ -1003,22 +948,7 @@ export const GARMENT_CATALOG: GarmentMeta[] = [
     printableSides: ['front', 'back'],
   },
 
-  // --- DRESSES & SKIRTS (2) ---
-  {
-    id: 'dress',
-    label: 'Tailored Dress',
-    subtitle: 'Sculpted Bodice & Pleated A-Line',
-    fabricSpec: 'Matte Crepe Polyester Blend · Fluid Drape',
-    description:
-      'Sculpted atelier dress pairing a contoured bodice with a flowing pleated A-line skirt in matte crepe blend that moves gracefully while displaying crisp front or back motifs.',
-    fitGuide: 'Fitted bodice transitioning into a flared A-line drape.',
-    price: 42,
-    category: 'dresses',
-    availableSizes: APPAREL_SIZES,
-    supportsHumanBody: true,
-    printableSides: ['front', 'back'],
-    badge: 'A-Line Drape',
-  },
+  // --- SKIRTS (1) ---
   {
     id: 'skirt',
     label: 'Pleated Skirt',

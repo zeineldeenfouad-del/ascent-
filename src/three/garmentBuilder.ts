@@ -302,7 +302,6 @@ type TorsoGarmentType =
   | 'tank_top'
   | 'football_jersey'
   | 'basketball_jersey'
-  | 'soccer_jersey'
   | 'training_shirt'
   | 'compression_shirt'
   | 'polo'
@@ -322,12 +321,8 @@ type TorsoGarmentType =
   | 'varsity_jacket'
   | 'puffer_jacket'
   | 'blazer'
-  | 'raincoat'
   | 'vest'
-  | 'sweater'
-  | 'fleece'
-  | 'cardigan'
-  | 'overcoat';
+  | 'fleece';
 
 function getTopTorsoProfiles(garment: TorsoGarmentType): LoftProfile[] {
   const scaleProfiles = (list: LoftProfile[]): LoftProfile[] => list;
@@ -482,53 +477,43 @@ function getTopTorsoProfiles(garment: TorsoGarmentType): LoftProfile[] {
     garment === 'windbreaker' ||
     garment === 'varsity_jacket' ||
     garment === 'blazer' ||
-    garment === 'raincoat' ||
-    garment === 'fleece' ||
-    garment === 'cardigan' ||
-    garment === 'overcoat';
+    garment === 'fleece';
   const isBoxy =
     garment === 'tshirt' ||
     garment === 'oversized_tshirt' ||
-    isHeavyOuter ||
-    garment === 'sweater';
+    isHeavyOuter;
   const widthMul =
     garment === 'oversized_hoodie'
       ? 1.2
       : garment === 'oversized_tshirt'
         ? 1.15
-        : garment === 'overcoat' || garment === 'raincoat'
+        : garment === 'varsity_jacket' || garment === 'bomber_jacket'
           ? 1.13
-          : garment === 'varsity_jacket' || garment === 'bomber_jacket'
-            ? 1.13
-            : garment === 'jacket' ||
-                garment === 'denim_jacket' ||
-                garment === 'leather_jacket' ||
-                garment === 'windbreaker' ||
-                garment === 'blazer'
-              ? 1.11
-              : garment === 'hoodie' || garment === 'zip_hoodie' || garment === 'fleece'
-                ? 1.1
-                : garment === 'sweatshirt'
-                  ? 1.08
-                  : garment === 'cardigan'
-                    ? 1.07
-                    : garment === 'sweater'
-                      ? 1.06
-                      : garment === 'tshirt'
-                        ? 1.05
-                        : garment === 'football_jersey' || garment === 'soccer_jersey'
-                          ? 1.04
-                          : garment === 'training_shirt'
-                            ? 1.02
-                            : garment === 'basketball_jersey'
-                              ? 0.96
-                              : garment === 'tank_top'
-                                ? 0.94
-                                : garment === 'slim_tshirt'
-                                  ? 0.95
-                                  : garment === 'compression_shirt'
-                                    ? 0.91
-                                    : 1.0;
+          : garment === 'jacket' ||
+              garment === 'denim_jacket' ||
+              garment === 'leather_jacket' ||
+              garment === 'windbreaker' ||
+              garment === 'blazer'
+            ? 1.11
+            : garment === 'hoodie' || garment === 'zip_hoodie' || garment === 'fleece'
+              ? 1.1
+              : garment === 'sweatshirt'
+                ? 1.08
+                : garment === 'tshirt'
+                  ? 1.05
+                  : garment === 'football_jersey'
+                    ? 1.04
+                    : garment === 'training_shirt'
+                      ? 1.02
+                      : garment === 'basketball_jersey'
+                        ? 0.96
+                        : garment === 'tank_top'
+                          ? 0.94
+                          : garment === 'slim_tshirt'
+                            ? 0.95
+                            : garment === 'compression_shirt'
+                              ? 0.91
+                              : 1.0;
   const shTaper =
     garment === 'tank_top'
       ? 0.58
@@ -547,55 +532,20 @@ function getTopTorsoProfiles(garment: TorsoGarmentType): LoftProfile[] {
             garment === 'varsity_jacket' ||
             garment === 'hoodie' ||
             garment === 'zip_hoodie' ||
-            garment === 'blazer' ||
-            garment === 'raincoat' ||
-            garment === 'overcoat'
+            garment === 'blazer'
           ? 1.14
           : garment === 'oversized_tshirt'
             ? 1.12
             : garment === 'sweatshirt'
               ? 1.11
-              : garment === 'cardigan'
-                ? 1.1
-                : garment === 'fleece' || garment === 'sweater'
-                  ? 1.09
-                  : garment === 'compression_shirt'
-                    ? 0.94
-                    : garment === 'slim_tshirt'
-                      ? 0.96
-                      : 1.0;
+              : garment === 'fleece'
+                ? 1.09
+                : garment === 'compression_shirt'
+                  ? 0.94
+                  : garment === 'slim_tshirt'
+                    ? 0.96
+                    : 1.0;
   const hemCurve = isBoxy ? 0.01 : 0.015;
-
-  if (garment === 'overcoat' || garment === 'raincoat') {
-    return scaleProfiles([
-      { y: -1.34, rx: 0.63 * widthMul, rz: 0.31 * depthMul, foldAmp: 0.024, hemCurve: 0.01 },
-      { y: -1.08, rx: 0.6 * widthMul, rz: 0.29 * depthMul, foldAmp: 0.02 },
-      { y: -0.78, rx: 0.57 * widthMul, rz: 0.28 * depthMul, foldAmp: 0.016 },
-      { y: -0.45, rx: 0.55 * widthMul, rz: 0.27 * depthMul, foldAmp: 0.011 },
-      { y: -0.15, rx: 0.56 * widthMul, rz: 0.27 * depthMul, zOffset: 0.008, foldAmp: 0.008 },
-      { y: 0.12, rx: 0.59 * widthMul, rz: 0.29 * depthMul, zOffset: 0.012, foldAmp: 0.005 },
-      { y: 0.36, rx: 0.62 * widthMul, rz: 0.29 * depthMul, zOffset: 0.014, foldAmp: 0.003 },
-      { y: 0.54, rx: 0.6 * widthMul, rz: 0.25 * depthMul, foldAmp: 0.002, shoulderDrop: 0.04 },
-      {
-        y: 0.68,
-        rx: 0.48 * widthMul,
-        rz: 0.21 * depthMul,
-        foldAmp: 0.001,
-        frontNeckDip: 0.072,
-        backNeckRise: 0.02,
-        shoulderDrop: 0.052,
-      },
-      {
-        y: 0.78,
-        rx: 0.23,
-        rz: 0.165,
-        foldAmp: 0,
-        frontNeckDip: 0.095,
-        backNeckRise: 0.038,
-        shoulderDrop: 0.024,
-      },
-    ]);
-  }
 
   const isCroppedJacket =
     garment === 'denim_jacket' || garment === 'leather_jacket' || garment === 'bomber_jacket';
@@ -624,7 +574,7 @@ function getTopTorsoProfiles(garment: TorsoGarmentType): LoftProfile[] {
       rz: 0.29 * depthMul,
       zOffset: 0.014,
       foldAmp: 0.004,
-      frontNeckDip: garment === 'cardigan' || garment === 'blazer' ? 0.02 : 0,
+      frontNeckDip: garment === 'blazer' ? 0.02 : 0,
     },
     {
       y: 0.52,
@@ -632,7 +582,7 @@ function getTopTorsoProfiles(garment: TorsoGarmentType): LoftProfile[] {
       rz: 0.25 * depthMul,
       foldAmp: 0.002,
       frontNeckDip:
-        garment === 'cardigan' || garment === 'blazer'
+        garment === 'blazer'
           ? 0.16
           : garment === 'basketball_jersey' || garment === 'tank_top'
             ? 0.035
@@ -648,7 +598,7 @@ function getTopTorsoProfiles(garment: TorsoGarmentType): LoftProfile[] {
       rz: 0.2 * depthMul,
       foldAmp: 0.001,
       frontNeckDip:
-        garment === 'cardigan' || garment === 'blazer'
+        garment === 'blazer'
           ? 0.27
           : garment === 'tank_top'
             ? 0.14
@@ -665,13 +615,13 @@ function getTopTorsoProfiles(garment: TorsoGarmentType): LoftProfile[] {
       rz: 0.16,
       foldAmp: 0,
       frontNeckDip:
-        garment === 'cardigan' || garment === 'blazer'
+        garment === 'blazer'
           ? 0.355
           : garment === 'tank_top'
             ? 0.245
             : garment === 'basketball_jersey'
               ? 0.22
-              : garment === 'football_jersey' || garment === 'soccer_jersey'
+              : garment === 'football_jersey'
                 ? 0.155
                 : garment === 'jacket' ||
                     garment === 'denim_jacket' ||
@@ -728,7 +678,6 @@ export function buildGarmentModel(
     garment === 'polo' ||
     garment === 'football_jersey' ||
     garment === 'basketball_jersey' ||
-    garment === 'soccer_jersey' ||
     garment === 'training_shirt' ||
     garment === 'compression_shirt';
   const isDenim =
@@ -738,17 +687,11 @@ export function buildGarmentModel(
     garment === 'straight_jeans' ||
     garment === 'denim_jacket';
   const isCargoTwill = garment === 'cargo_pants' || garment === 'chinos';
-  const isPolyDrape =
-    garment === 'dress' ||
-    garment === 'skirt' ||
-    garment === 'leggings' ||
-    garment === 'sports_leggings' ||
-    garment === 'sleep_shirt';
+  const isPolyDrape = garment === 'skirt';
   const isShellCoat =
     garment === 'puffer_jacket' ||
     garment === 'bomber_jacket' ||
     garment === 'windbreaker' ||
-    garment === 'raincoat' ||
     garment === 'vest' ||
     garment === 'backpack' ||
     garment === 'gym_bag';
@@ -757,19 +700,11 @@ export function buildGarmentModel(
     garment === 'track_pants' ||
     garment === 'sports_tracksuit' ||
     garment === 'athletic_shorts' ||
-    garment === 'basketball_shorts' ||
-    garment === 'sports_shorts';
+    garment === 'basketball_shorts';
   const isMeltonWool =
-    garment === 'overcoat' ||
     garment === 'varsity_jacket' ||
-    garment === 'blazer' ||
-    garment === 'scarf';
-  const isRibbedKnit =
-    garment === 'tank_top' ||
-    garment === 'cardigan' ||
-    garment === 'beanie' ||
-    garment === 'socks' ||
-    garment === 'gloves';
+    garment === 'blazer';
+  const isRibbedKnit = garment === 'tank_top';
   const isHeavyKnit =
     garment === 'hoodie' ||
     garment === 'oversized_hoodie' ||
@@ -779,11 +714,7 @@ export function buildGarmentModel(
     garment === 'shorts' ||
     garment === 'joggers' ||
     garment === 'sweatpants' ||
-    garment === 'sweater' ||
-    garment === 'cardigan' ||
-    garment === 'fleece' ||
-    garment === 'bathrobe' ||
-    garment === 'pajama_set';
+    garment === 'fleece';
 
   const bodyTrimNormal = isLeatherBody
     ? leatherNormalMap
@@ -1012,15 +943,7 @@ export function buildGarmentModel(
   materialsToDispose.push(metalHardwareMat);
 
   const buttonMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(
-      garment === 'cardigan'
-        ? color === 'black'
-          ? '#4D5263'
-          : '#DFD9CE'
-        : color === 'black'
-          ? '#303440'
-          : '#F4F1EA',
-    ),
+    color: new THREE.Color(color === 'black' ? '#303440' : '#F4F1EA'),
     roughness: 0.22,
     metalness: 0.12,
     clearcoat: 0.72,
@@ -1469,7 +1392,6 @@ export function buildGarmentModel(
     garment === 'tank_top' ||
     garment === 'football_jersey' ||
     garment === 'basketball_jersey' ||
-    garment === 'soccer_jersey' ||
     garment === 'training_shirt' ||
     garment === 'compression_shirt' ||
     garment === 'polo' ||
@@ -1489,12 +1411,8 @@ export function buildGarmentModel(
     garment === 'varsity_jacket' ||
     garment === 'puffer_jacket' ||
     garment === 'blazer' ||
-    garment === 'raincoat' ||
     garment === 'vest' ||
-    garment === 'sweater' ||
-    garment === 'fleece' ||
-    garment === 'cardigan' ||
-    garment === 'overcoat'
+    garment === 'fleece'
   ) {
     const shScale = 1.0;
     const yScale = 1.0;
@@ -1504,9 +1422,7 @@ export function buildGarmentModel(
     const halfW =
       (garment === 'puffer_jacket' || garment === 'oversized_hoodie'
         ? 0.65
-        : garment === 'overcoat' ||
-            garment === 'raincoat' ||
-            garment === 'jacket' ||
+        : garment === 'jacket' ||
             garment === 'denim_jacket' ||
             garment === 'leather_jacket' ||
             garment === 'bomber_jacket' ||
@@ -1517,7 +1433,7 @@ export function buildGarmentModel(
             garment === 'zip_hoodie' ||
             garment === 'oversized_tshirt'
           ? 0.62
-          : garment === 'sweatshirt' || garment === 'cardigan'
+          : garment === 'sweatshirt'
             ? 0.6
             : garment === 'shirt' ||
                 garment === 'dress_shirt' ||
@@ -1528,35 +1444,30 @@ export function buildGarmentModel(
                 ? 0.53
                 : 0.56) * shScale;
     const yMin =
-      (garment === 'overcoat' || garment === 'raincoat'
-        ? -1.24
-        : garment === 'crop_top'
-          ? -0.32
-          : garment === 'blazer'
-            ? -0.94
-            : garment === 'hoodie' ||
-                garment === 'oversized_hoodie' ||
-                garment === 'zip_hoodie' ||
-                garment === 'sweatshirt' ||
-                garment === 'jacket' ||
-                garment === 'denim_jacket' ||
-                garment === 'leather_jacket' ||
-                garment === 'bomber_jacket' ||
-                garment === 'windbreaker' ||
-                garment === 'varsity_jacket' ||
-                garment === 'puffer_jacket' ||
-                garment === 'vest' ||
-                garment === 'cardigan' ||
-                garment === 'fleece'
-              ? -0.78
-              : -0.75) * yScale;
+      (garment === 'crop_top'
+        ? -0.32
+        : garment === 'blazer'
+          ? -0.94
+          : garment === 'hoodie' ||
+              garment === 'oversized_hoodie' ||
+              garment === 'zip_hoodie' ||
+              garment === 'sweatshirt' ||
+              garment === 'jacket' ||
+              garment === 'denim_jacket' ||
+              garment === 'leather_jacket' ||
+              garment === 'bomber_jacket' ||
+              garment === 'windbreaker' ||
+              garment === 'varsity_jacket' ||
+              garment === 'puffer_jacket' ||
+              garment === 'vest' ||
+              garment === 'fleece'
+            ? -0.78
+            : -0.75) * yScale;
     const yMax = 0.64 * yScale;
 
     const collarStyle: 'round' | 'v_neck' =
       garment === 'basketball_jersey' ||
       garment === 'football_jersey' ||
-      garment === 'soccer_jersey' ||
-      garment === 'cardigan' ||
       garment === 'blazer'
         ? 'v_neck'
         : 'round';
@@ -1663,8 +1574,6 @@ export function buildGarmentModel(
       garment === 'jacket' ||
       garment === 'bomber_jacket' ||
       garment === 'varsity_jacket' ||
-      garment === 'sweater' ||
-      garment === 'cardigan' ||
       garment === 'fleece';
     const hemPts: THREE.Vector3[] = [];
     for (let i = 0; i < 40; i++) {
@@ -1716,7 +1625,6 @@ export function buildGarmentModel(
       topProfile.backNeckRise ?? 0.03,
       isShirtStyle ||
         garment === 'polo' ||
-        garment === 'cardigan' ||
         garment === 'denim_jacket' ||
         garment === 'leather_jacket' ||
         garment === 'blazer',
@@ -1730,27 +1638,25 @@ export function buildGarmentModel(
           ? 0.62
           : garment === 'oversized_tshirt'
             ? 0.60
-            : garment === 'overcoat' || garment === 'raincoat'
-              ? 0.60
-              : garment === 'varsity_jacket' || garment === 'bomber_jacket'
-                ? 0.59
-                : garment === 'jacket' ||
-                    garment === 'denim_jacket' ||
-                    garment === 'leather_jacket' ||
-                    garment === 'windbreaker' ||
-                    garment === 'blazer' ||
-                    garment === 'hoodie' ||
-                    garment === 'zip_hoodie'
-                  ? 0.58
-                  : garment === 'sweatshirt' || garment === 'cardigan'
-                    ? 0.57
-                    : isShirtStyle || garment === 'polo'
-                      ? 0.555
-                      : garment === 'compression_shirt'
-                        ? 0.51
-                        : garment === 'slim_tshirt'
-                          ? 0.525
-                          : 0.55) * shScale;
+            : garment === 'varsity_jacket' || garment === 'bomber_jacket'
+              ? 0.59
+              : garment === 'jacket' ||
+                  garment === 'denim_jacket' ||
+                  garment === 'leather_jacket' ||
+                  garment === 'windbreaker' ||
+                  garment === 'blazer' ||
+                  garment === 'hoodie' ||
+                  garment === 'zip_hoodie'
+                ? 0.58
+                : garment === 'sweatshirt'
+                  ? 0.57
+                  : isShirtStyle || garment === 'polo'
+                    ? 0.555
+                    : garment === 'compression_shirt'
+                      ? 0.51
+                      : garment === 'slim_tshirt'
+                        ? 0.525
+                        : 0.55) * shScale;
     const shoulderY = 0.52 * yScale;
     const sleeveMode: 'short' | 'boxy_short' | 'long' =
       garment === 'oversized_tshirt'
@@ -1760,7 +1666,6 @@ export function buildGarmentModel(
             garment === 'crop_top' ||
             garment === 'polo' ||
             garment === 'football_jersey' ||
-            garment === 'soccer_jersey' ||
             garment === 'training_shirt'
           ? 'short'
           : 'long';
@@ -1769,9 +1674,7 @@ export function buildGarmentModel(
         ? 1.24
         : garment === 'oversized_hoodie' || garment === 'bomber_jacket'
           ? 1.18
-          : garment === 'overcoat' ||
-              garment === 'raincoat' ||
-              garment === 'jacket' ||
+          : garment === 'jacket' ||
               garment === 'denim_jacket' ||
               garment === 'leather_jacket' ||
               garment === 'windbreaker' ||
@@ -1782,7 +1685,7 @@ export function buildGarmentModel(
             ? 1.12
             : garment === 'sweatshirt' || garment === 'oversized_tshirt'
               ? 1.1
-              : garment === 'fleece' || garment === 'sweater' || garment === 'cardigan'
+              : garment === 'fleece'
                 ? 1.08
                 : garment === 'compression_shirt'
                   ? 0.88
@@ -1791,7 +1694,6 @@ export function buildGarmentModel(
                     : isShirtStyle ||
                         garment === 'polo' ||
                         garment === 'football_jersey' ||
-                        garment === 'soccer_jersey' ||
                         garment === 'training_shirt'
                       ? 0.96
                       : 1.0;
@@ -1812,10 +1714,7 @@ export function buildGarmentModel(
       garment === 'jacket' ||
       garment === 'bomber_jacket' ||
       garment === 'windbreaker' ||
-      garment === 'raincoat' ||
       garment === 'puffer_jacket' ||
-      garment === 'sweater' ||
-      garment === 'cardigan' ||
       garment === 'fleece' ||
       garment === 'training_shirt' ||
       garment === 'compression_shirt';
@@ -1828,7 +1727,6 @@ export function buildGarmentModel(
         sleeveBulk,
         garment === 'polo' ||
           garment === 'football_jersey' ||
-          garment === 'soccer_jersey' ||
           garment === 'hoodie' ||
           garment === 'oversized_hoodie' ||
           garment === 'zip_hoodie' ||
@@ -1839,8 +1737,6 @@ export function buildGarmentModel(
           garment === 'windbreaker' ||
           garment === 'varsity_jacket' ||
           garment === 'puffer_jacket' ||
-          garment === 'sweater' ||
-          garment === 'cardigan' ||
           garment === 'fleece',
         printableSleeves,
         isShirtStyle || garment === 'denim_jacket' || garment === 'leather_jacket' || garment === 'blazer',
@@ -2282,7 +2178,7 @@ export function buildGarmentModel(
       });
     }
 
-    if (garment === 'football_jersey' || garment === 'soccer_jersey' || garment === 'training_shirt') {
+    if (garment === 'football_jersey' || garment === 'training_shirt') {
       // Sculpted athletic raglan shoulder panels (blank, zero branding)
       ([-1, 1] as const).forEach((side) => {
         const panelCurve = new THREE.CatmullRomCurve3([
@@ -2638,12 +2534,10 @@ export function buildGarmentModel(
       garment === 'puffer_jacket' ||
       garment === 'bomber_jacket' ||
       garment === 'windbreaker' ||
-      garment === 'raincoat' ||
       garment === 'vest'
     ) {
       const isBaffle = garment === 'puffer_jacket' || garment === 'vest';
-      const isLongShell = garment === 'raincoat';
-      const collarH = isBaffle ? 0.16 : garment === 'windbreaker' || isLongShell ? 0.14 : 0.11;
+      const collarH = isBaffle ? 0.16 : garment === 'windbreaker' ? 0.14 : 0.11;
       const bomberCollarGeo = new THREE.CylinderGeometry(
         topProfile.rx * 0.98,
         topProfile.rx * 1.07,
@@ -2654,18 +2548,18 @@ export function buildGarmentModel(
       );
       const bomberCollar = new THREE.Mesh(
         bomberCollarGeo,
-        isBaffle || isLongShell || garment === 'windbreaker' ? bodyTrimMat : contrastRibMat,
+        isBaffle || garment === 'windbreaker' ? bodyTrimMat : contrastRibMat,
       );
       bomberCollar.position.set(0, topProfile.y + (isBaffle ? 0.055 : 0.03), 0);
       bomberCollar.scale.set(1, 1, topProfile.rz / topProfile.rx);
       torsoRigPivot.add(bomberCollar);
       geometriesToDispose.push(bomberCollarGeo);
 
-      const zipZ = isBaffle ? 0.415 : isLongShell ? 0.352 : 0.348;
-      const zipH = isLongShell ? 1.98 : 1.54;
-      const zipY = isLongShell ? -0.31 : -0.09;
+      const zipZ = isBaffle ? 0.415 : 0.348;
+      const zipH = 1.54;
+      const zipY = -0.09;
 
-      if (isBaffle || isLongShell || garment === 'windbreaker') {
+      if (isBaffle || garment === 'windbreaker') {
         const placketGeo = new THREE.BoxGeometry(0.068, zipH, 0.022);
         const placket = new THREE.Mesh(placketGeo, bodyTrimMat);
         placket.position.set(0, zipY, zipZ - 0.014);
@@ -2703,7 +2597,7 @@ export function buildGarmentModel(
         geometriesToDispose.push(utilZipGeo);
       }
 
-      if (garment === 'puffer_jacket' || garment === 'windbreaker' || garment === 'raincoat') {
+      if (garment === 'puffer_jacket' || garment === 'windbreaker') {
         // Structured sculpted hood framing behind & above stand collar
         const pufferHoodGeo = new THREE.SphereGeometry(
           0.34,
@@ -2795,77 +2689,6 @@ export function buildGarmentModel(
           });
         });
       }
-    }
-
-    if (garment === 'cardigan') {
-      // Sculpted V-neck ribbed shawl trims (wrapping cleanly over back collar + down to placket), vertical front placket, and 4 horn buttons matching [3,3]
-      const sampleCardiChestZ = (targetY: number): number => {
-        for (let idx = 0; idx < profiles.length - 1; idx++) {
-          const p0 = profiles[idx];
-          const p1 = profiles[idx + 1];
-          if (targetY <= p1.y || idx === profiles.length - 2) {
-            const t = THREE.MathUtils.clamp((targetY - p0.y) / (p1.y - p0.y || 1), 0, 1);
-            return THREE.MathUtils.lerp(p0.rz, p1.rz, t) + THREE.MathUtils.lerp(p0.zOffset ?? 0, p1.zOffset ?? 0, t);
-          }
-        }
-        return 0.31;
-      };
-
-      const vJoinY = 0.39;
-      const vJoinZ = sampleCardiChestZ(vJoinY) + 0.016;
-      const shawlBackCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.22, topProfile.y - 0.01, 0.01),
-        new THREE.Vector3(-0.16, topProfile.y + 0.025, -0.145),
-        new THREE.Vector3(0, topProfile.y + 0.036, -0.178),
-        new THREE.Vector3(0.16, topProfile.y + 0.025, -0.145),
-        new THREE.Vector3(0.22, topProfile.y - 0.01, 0.01),
-      ]);
-      const shawlBackGeo = new THREE.TubeGeometry(shawlBackCurve, 28, 0.024, 10, false);
-      const shawlBack = new THREE.Mesh(shawlBackGeo, contrastRibMat);
-      torsoRigPivot.add(shawlBack);
-      geometriesToDispose.push(shawlBackGeo);
-
-      ([-1, 1] as const).forEach((side) => {
-        const vTrimCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(side * 0.22, topProfile.y - 0.01, 0.01),
-          new THREE.Vector3(side * 0.145, 0.61, 0.21),
-          new THREE.Vector3(side * 0.055, vJoinY + 0.09, vJoinZ - 0.008),
-          new THREE.Vector3(0, vJoinY, vJoinZ),
-        ]);
-        const vTrimGeo = new THREE.TubeGeometry(vTrimCurve, 18, 0.024, 10, false);
-        const vTrim = new THREE.Mesh(vTrimGeo, contrastRibMat);
-        vTrim.castShadow = true;
-        torsoRigPivot.add(vTrim);
-        geometriesToDispose.push(vTrimGeo);
-      });
-
-      const cardiPlacketPts: THREE.Vector3[] = [];
-      for (let i = 0; i <= 18; i++) {
-        const py = THREE.MathUtils.lerp(-0.90, vJoinY, i / 18);
-        cardiPlacketPts.push(new THREE.Vector3(0, py, sampleCardiChestZ(py) + 0.012));
-      }
-      const cardiPlacketGeo = new THREE.TubeGeometry(
-        new THREE.CatmullRomCurve3(cardiPlacketPts),
-        20,
-        0.027,
-        10,
-        false,
-      );
-      const cardiPlacket = new THREE.Mesh(cardiPlacketGeo, contrastRibMat);
-      cardiPlacket.scale.set(1.42, 1, 0.42);
-      cardiPlacket.castShadow = true;
-      torsoRigPivot.add(cardiPlacket);
-      geometriesToDispose.push(cardiPlacketGeo);
-
-      const cardiBtnGeo = new THREE.CylinderGeometry(0.024, 0.024, 0.012, 18);
-      geometriesToDispose.push(cardiBtnGeo);
-      [0.27, -0.02, -0.32, -0.62].forEach((by) => {
-        const btn = new THREE.Mesh(cardiBtnGeo, buttonMat);
-        btn.position.set(0, by, sampleCardiChestZ(by) + 0.027);
-        btn.rotation.x = Math.PI / 2;
-        btn.castShadow = true;
-        torsoRigPivot.add(btn);
-      });
     }
 
     if (garment === 'fleece') {
@@ -3078,15 +2901,14 @@ export function buildGarmentModel(
       geometriesToDispose.push(buckleGeo);
     }
 
-    if (garment === 'overcoat' || garment === 'blazer') {
+    if (garment === 'blazer') {
       // Wide tailored notched wool lapels + horn buttons + blazer flap hip pockets
-      const isBlazer = garment === 'blazer';
       ([-1, 1] as const).forEach((side) => {
         const lapelShape = new THREE.Shape();
         lapelShape.moveTo(0, 0);
-        lapelShape.lineTo(side * (isBlazer ? 0.19 : 0.22), -0.06);
-        lapelShape.lineTo(side * 0.16, isBlazer ? -0.44 : -0.52);
-        lapelShape.lineTo(side * 0.01, isBlazer ? -0.54 : -0.62);
+        lapelShape.lineTo(side * 0.19, -0.06);
+        lapelShape.lineTo(side * 0.16, -0.44);
+        lapelShape.lineTo(side * 0.01, -0.54);
         lapelShape.closePath();
 
         const lapelGeo = new THREE.ExtrudeGeometry(lapelShape, {
@@ -3104,142 +2926,32 @@ export function buildGarmentModel(
         torsoRigPivot.add(lapel);
         geometriesToDispose.push(lapelGeo);
 
-        if (isBlazer) {
-          const flapGeo = new THREE.BoxGeometry(0.24, 0.058, 0.022);
-          const flap = new THREE.Mesh(flapGeo, bodyTrimMat);
-          flap.position.set(side * 0.28, -0.56, 0.312);
-          flap.rotation.y = side * 0.22;
-          torsoRigPivot.add(flap);
-          geometriesToDispose.push(flapGeo);
-        }
+        const flapGeo = new THREE.BoxGeometry(0.24, 0.058, 0.022);
+        const flap = new THREE.Mesh(flapGeo, bodyTrimMat);
+        flap.position.set(side * 0.28, -0.56, 0.312);
+        flap.rotation.y = side * 0.22;
+        torsoRigPivot.add(flap);
+        geometriesToDispose.push(flapGeo);
       });
 
       const coatBtnGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.014, 18);
       geometriesToDispose.push(coatBtnGeo);
-      if (isBlazer) {
-        [-0.08, -0.34].forEach((by) => {
-          const btn = new THREE.Mesh(coatBtnGeo, buttonMat);
-          btn.position.set(0, by, 0.338);
-          btn.rotation.x = Math.PI / 2;
-          torsoRigPivot.add(btn);
-        });
-        // Tailored back center vent seam
-        const ventGeo = new THREE.BoxGeometry(0.014, 0.34, 0.018);
-        const vent = new THREE.Mesh(ventGeo, deepShadowMat);
-        vent.position.set(0, -0.84, -0.3);
-        torsoRigPivot.add(vent);
-        geometriesToDispose.push(ventGeo);
-      } else {
-        [-0.1, 0.1].forEach((bx) => {
-          ([
-            [0.08, 0.348],
-            [-0.24, 0.322],
-            [-0.56, 0.324],
-          ] as const).forEach(([by, bz]) => {
-            const btn = new THREE.Mesh(coatBtnGeo, buttonMat);
-            btn.position.set(bx, by, bz);
-            btn.rotation.x = Math.PI / 2;
-            torsoRigPivot.add(btn);
-          });
-        });
-      }
+      [-0.08, -0.34].forEach((by) => {
+        const btn = new THREE.Mesh(coatBtnGeo, buttonMat);
+        btn.position.set(0, by, 0.338);
+        btn.rotation.x = Math.PI / 2;
+        torsoRigPivot.add(btn);
+      });
+      // Tailored back center vent seam
+      const ventGeo = new THREE.BoxGeometry(0.014, 0.34, 0.018);
+      const vent = new THREE.Mesh(ventGeo, deepShadowMat);
+      vent.position.set(0, -0.84, -0.3);
+      torsoRigPivot.add(vent);
+      geometriesToDispose.push(ventGeo);
     }
 
     group.scale.setScalar(sizeScale);
-    group.position.y = garment === 'overcoat' || garment === 'raincoat' ? 0.14 : garment === 'crop_top' ? -0.1 : 0.02;
-  } else if (garment === 'dress') {
-    // --- SCULPTED PLEATED A-LINE DRESS ---
-    const shScale = 1.0;
-    const yScale = 1.0;
-
-    const dressProfiles: LoftProfile[] = [
-      { y: -1.36 * yScale, rx: 0.86, rz: 0.44, foldAmp: 0.044, hemCurve: 0.014 },
-      { y: -1.04 * yScale, rx: 0.77, rz: 0.39, foldAmp: 0.038 },
-      { y: -0.72 * yScale, rx: 0.67, rz: 0.34, foldAmp: 0.028 },
-      { y: -0.40 * yScale, rx: 0.56, rz: 0.285, foldAmp: 0.018 },
-      { y: -0.14 * yScale, rx: 0.44, rz: 0.225, foldAmp: 0.008 }, // Defined waist cinch
-      { y: 0.12 * yScale, rx: 0.495 * shScale, rz: 0.265, zOffset: 0.012, foldAmp: 0.004 },
-      { y: 0.36 * yScale, rx: 0.535 * shScale, rz: 0.265, zOffset: 0.014, foldAmp: 0.002 },
-      { y: 0.52 * yScale, rx: 0.52 * shScale, rz: 0.23, foldAmp: 0.001, shoulderDrop: 0.042 },
-      {
-        y: 0.67 * yScale,
-        rx: 0.415 * shScale,
-        rz: 0.19,
-        frontNeckDip: 0.088,
-        backNeckRise: 0.016,
-        shoulderDrop: 0.05,
-      },
-      {
-        y: 0.76 * yScale,
-        rx: 0.215,
-        rz: 0.155,
-        frontNeckDip: 0.145,
-        backNeckRise: 0.032,
-        shoulderDrop: 0.022,
-      },
-    ];
-
-    const { frontMesh, backMesh } = createFrontBackLoftPair(
-      dressProfiles,
-      { halfW: 0.88, yMin: -1.34 * yScale, yMax: 0.64 * yScale },
-      frontMaterial,
-      backMaterial,
-      54,
-      10,
-      0.94,
-    );
-    torsoRigPivot.add(frontMesh, backMesh);
-    frontPrintMeshes.push(frontMesh);
-    backPrintMeshes.push(backMesh);
-    geometriesToDispose.push(frontMesh.geometry, backMesh.geometry);
-
-    const topProfile = dressProfiles[dressProfiles.length - 1];
-    addHollowNeckInterior(
-      topProfile.y,
-      topProfile.rx,
-      topProfile.rz,
-      topProfile.frontNeckDip ?? 0.14,
-      topProfile.backNeckRise ?? 0.03,
-      false,
-    );
-
-    // Waist seam belt piping
-    const waistSeamGeo = new THREE.TorusGeometry(0.445, 0.014, 10, 44);
-    const waistSeam = new THREE.Mesh(waistSeamGeo, seamPipingMat);
-    waistSeam.position.set(0, -0.14 * yScale, 0);
-    waistSeam.rotation.x = Math.PI / 2;
-    waistSeam.scale.set(1, 0.51, 1);
-    torsoRigPivot.add(waistSeam);
-    geometriesToDispose.push(waistSeamGeo);
-
-    // Skirt inner hem shadow lining
-    const skirtInnerGeo = new THREE.CylinderGeometry(0.75, 0.84, 0.34, 40, 1, true);
-    const skirtInner = new THREE.Mesh(skirtInnerGeo, innerLiningMat);
-    skirtInner.position.set(0, -1.18 * yScale, 0);
-    skirtInner.scale.set(1, 1, 0.51);
-    torsoRigPivot.add(skirtInner);
-    geometriesToDispose.push(skirtInnerGeo);
-
-    const skirtCapGeo = new THREE.CircleGeometry(0.74, 34);
-    const skirtCap = new THREE.Mesh(skirtCapGeo, deepShadowMat);
-    skirtCap.position.set(0, -1.01 * yScale, 0);
-    skirtCap.rotation.x = Math.PI / 2;
-    skirtCap.scale.set(1, 0.51, 1);
-    torsoRigPivot.add(skirtCap);
-    geometriesToDispose.push(skirtCapGeo);
-
-    addTailoredSleeves(
-      0.51 * shScale,
-      0.52 * yScale,
-      'short',
-      0.88,
-      false,
-      true,
-      false,
-    );
-
-    group.scale.setScalar(sizeScale);
-    group.position.y = 0.22;
+    group.position.y = garment === 'crop_top' ? -0.1 : 0.02;
   } else if (garment === 'skirt') {
     // --- HIGH-WAIST KNIFE-PLEATED A-LINE SKIRT ---
     const skirtProfiles: LoftProfile[] = [
@@ -3304,7 +3016,6 @@ export function buildGarmentModel(
     garment === 'pant' ||
     garment === 'shorts' ||
     garment === 'basketball_shorts' ||
-    garment === 'sports_shorts' ||
     garment === 'athletic_shorts' ||
     garment === 'jeans' ||
     garment === 'baggy_jeans' ||
@@ -3314,14 +3025,11 @@ export function buildGarmentModel(
     garment === 'chinos' ||
     garment === 'joggers' ||
     garment === 'track_pants' ||
-    garment === 'sweatpants' ||
-    garment === 'leggings' ||
-    garment === 'sports_leggings'
+    garment === 'sweatpants'
   ) {
     const isShorts =
       garment === 'shorts' ||
       garment === 'basketball_shorts' ||
-      garment === 'sports_shorts' ||
       garment === 'athletic_shorts';
     const isJeans =
       garment === 'jeans' ||
@@ -3331,11 +3039,10 @@ export function buildGarmentModel(
     const isCargo = garment === 'cargo_pants';
     const isJoggers = garment === 'joggers' || garment === 'track_pants';
     const isSweatpants = garment === 'sweatpants';
-    const isLeggings = garment === 'leggings' || garment === 'sports_leggings';
     const isChinos = garment === 'chinos';
     const isBasketballShorts = garment === 'basketball_shorts';
     const isBaggy = garment === 'baggy_jeans';
-    const isSkinny = garment === 'skinny_jeans' || isLeggings;
+    const isSkinny = garment === 'skinny_jeans';
     const hipW = 0.5;
     const hipZ = 0.27;
     const legRx = isBasketballShorts
@@ -3353,10 +3060,10 @@ export function buildGarmentModel(
                 : 0.22;
 
     const waistProfiles: LoftProfile[] = [
-      { y: -0.18, rx: isLeggings ? 0.45 : 0.5, rz: isLeggings ? 0.24 : 0.27, foldAmp: 0.01 },
-      { y: 0.06, rx: isLeggings ? 0.46 : 0.51, rz: isLeggings ? 0.24 : 0.27, foldAmp: 0.008 },
-      { y: 0.3, rx: isLeggings ? 0.43 : 0.49, rz: isLeggings ? 0.23 : 0.26, foldAmp: 0.005 },
-      { y: isLeggings ? 0.52 : 0.44, rx: isLeggings ? 0.4 : 0.47, rz: isLeggings ? 0.215 : 0.25, foldAmp: 0.002 },
+      { y: -0.18, rx: 0.5, rz: 0.27, foldAmp: 0.01 },
+      { y: 0.06, rx: 0.51, rz: 0.27, foldAmp: 0.008 },
+      { y: 0.3, rx: 0.49, rz: 0.26, foldAmp: 0.005 },
+      { y: 0.44, rx: 0.47, rz: 0.25, foldAmp: 0.002 },
     ];
 
     const waistBuilder = createFrontBackLoftPair(
@@ -3506,18 +3213,16 @@ export function buildGarmentModel(
 
       const endRad = isBasketballShorts
         ? 0.242
-        : garment === 'sports_shorts' || garment === 'athletic_shorts'
+        : garment === 'athletic_shorts'
           ? 0.225
           : isShorts
             ? 0.215
             : isBaggy
               ? 0.248
-              : isLeggings
-                ? 0.095
-                : garment === 'skinny_jeans'
-                  ? 0.118
-                  : garment === 'straight_jeans'
-                    ? 0.19
+              : garment === 'skinny_jeans'
+                ? 0.118
+                : garment === 'straight_jeans'
+                  ? 0.19
                     : isJoggers
                       ? 0.122
                       : isSweatpants
@@ -3533,7 +3238,7 @@ export function buildGarmentModel(
         bodyTrimMat,
         isShorts ? 14 : 24,
         26,
-        isSweatpants || isJeans ? 0.012 : isLeggings ? 0.004 : 0.008,
+        isSweatpants || isJeans ? 0.012 : 0.008,
       );
       legPivot.add(leg);
       geometriesToDispose.push(leg.geometry);

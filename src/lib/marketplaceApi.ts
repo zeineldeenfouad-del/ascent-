@@ -22,6 +22,7 @@ import type {
   WishlistCollection,
 } from '../types/marketplace';
 import type { EvaluatedActiveEvent, StoreEventConfig } from './events';
+import type { RoadmapState } from './roadmap';
 import type { MarketplaceOrderMeta } from '../../server/marketplaceStore';
 
 function getBrowserDeviceId(): string {
@@ -1403,4 +1404,26 @@ export async function deleteAccountDataApi(): Promise<void> {
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(data.error || 'Could not delete account records.');
   }
+}
+
+export async function fetchAdminRoadmapApi(): Promise<RoadmapState> {
+  const res = await fetch('/api/admin/roadmap', { headers: await getHeaders(false) });
+  const data = (await res.json().catch(() => ({}))) as { roadmap?: RoadmapState; error?: string };
+  if (!res.ok || !data.roadmap) {
+    throw new Error(data.error || 'Could not load development roadmap.');
+  }
+  return data.roadmap;
+}
+
+export async function saveAdminRoadmapApi(roadmap: RoadmapState): Promise<RoadmapState> {
+  const res = await fetch('/api/admin/roadmap', {
+    method: 'PUT',
+    headers: await getHeaders(true),
+    body: JSON.stringify({ roadmap }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { roadmap?: RoadmapState; error?: string };
+  if (!res.ok || !data.roadmap) {
+    throw new Error(data.error || 'Could not save development roadmap.');
+  }
+  return data.roadmap;
 }

@@ -12,9 +12,21 @@ import {
   buildDefaultGarmentManifests,
   type GarmentAssetManifest,
 } from '../src/lib/garmentManifest.ts';
+import {
+  createDefaultRoadmap,
+  sanitizeRoadmapState,
+  type RoadmapState,
+} from '../src/lib/roadmap.ts';
 import type { GeneratedArtifactMeta } from './productionEngine.ts';
 import type { PrintTechniqueId } from '../src/lib/printTechniques.ts';
-import type { DesignSide, GarmentSize, GarmentType } from '../src/types/studio.ts';
+import {
+  DISCONTINUED_PRODUCT_IDS,
+  MERGED_GARMENT_ALIASES,
+  VALID_GARMENT_TYPES,
+  type DesignSide,
+  type GarmentSize,
+  type GarmentType,
+} from '../src/types/studio.ts';
 
 export interface ProductionJobRecord {
   id: string;
@@ -141,6 +153,8 @@ export interface AscentStoreData {
   tryOnJobs: TryOnJobRecord[];
   /** AI requests on the given Baghdad day, for the daily limit in aiLimits.ts. */
   aiUsage: { day: string; count: number };
+  /** Owner-only 6-month development roadmap & progress tracker. */
+  roadmap: RoadmapState;
 }
 
 export const DEFAULT_LANGUAGES: LanguageConfig[] = [
@@ -193,12 +207,25 @@ export function createDefaultStore(): AscentStoreData {
     productionJobs: [],
     tryOnJobs: [],
     aiUsage: { day: '', count: 0 },
+    roadmap: createDefaultRoadmap(),
   };
 }
 
 export function hydrateStore(parsed: Partial<AscentStoreData>): AscentStoreData {
   const base = createDefaultStore();
-  const rawProducts = Array.isArray(parsed.products) ? parsed.products : [];
+  const allowedCategoryIds = new Set([
+    'mens-clothing',
+    'womens-clothing',
+    'kids-clothing',
+    'sportswear',
+    'basketball',
+    'football',
+    'new-arrivals',
+  ]);
+  const activeGarmentSet = new Set<string>(VALID_GARMENT_TYPES);
+  const rawProducts = Array.isArray(parsed.products)
+    ? parsed.products.filter((p) => p && !DISCONTINUED_PRODUCT_IDS.has(p.id))
+    : [];
   const mergedProducts = [...rawProducts];
   const existingIds = new Set(rawProducts.map((p) => p.id));
   const defaultsById = new Map(base.products.map((p) => [p.id, p]));
@@ -218,11 +245,23 @@ export function hydrateStore(parsed: Partial<AscentStoreData>): AscentStoreData 
             isJerseyKitOnly: def.isJerseyKitOnly,
           }
         : {};
+    const filteredCategories = Array.isArray(p.categories)
+      ? p.categories.filter((c) => allowedCategoryIds.has(c))
+      : [];
+    const safeCategories =
+      filteredCategories.length > 0 ? filteredCategories : (def?.categories ?? ['mens-clothing']);
     return {
       ...p,
       ...upgradedKids,
+      categories: safeCategories,
       stats: { ...emptyProductStats(), ...(p.stats ?? {}) },
     };
+  });
+
+  // Preserve every customer saved look; remap merged garment aliases (soccer_jersey / sports_shorts).
+  const normalizedLooks = (Array.isArray(parsed.looks) ? parsed.looks : []).map((look) => {
+    const remapped = MERGED_GARMENT_ALIASES[look.garment as string];
+    return remapped ? { ...look, garment: remapped } : look;
   });
 
   // Strictly enforce only EN, AR, CKB
@@ -240,7 +279,7 @@ export function hydrateStore(parsed: Partial<AscentStoreData>): AscentStoreData 
   return {
     orders: Array.isArray(parsed.orders) ? parsed.orders : [],
     orderMeta: parsed.orderMeta && typeof parsed.orderMeta === 'object' ? parsed.orderMeta : {},
-    looks: Array.isArray(parsed.looks) ? parsed.looks : [],
+    looks: normalizedLooks,
     messages: Array.isArray(parsed.messages) ? parsed.messages : [],
     products: normalizedProducts,
     reviews: Array.isArray(parsed.reviews) ? parsed.reviews : [],
@@ -278,13 +317,16 @@ export function hydrateStore(parsed: Partial<AscentStoreData>): AscentStoreData 
         ? parsed.adminSecurity!.recentLogins
         : [],
     },
-    garmentManifests:
-      Array.isArray(parsed.garmentManifests) && parsed.garmentManifests.length > 0
-        ? parsed.garmentManifests
-        : base.garmentManifests,
+    garmentManifests: (() => {
+      const saved = Array.isArray(parsed.garmentManifests)
+        ? parsed.garmentManifests.filter((m) => m && activeGarmentSet.has(m.garmentType))
+        : [];
+      return saved.length > 0 ? saved : base.garmentManifests;
+    })(),
     productionJobs: Array.isArray(parsed.productionJobs) ? parsed.productionJobs : [],
     tryOnJobs: Array.isArray(parsed.tryOnJobs) ? parsed.tryOnJobs : [],
     aiUsage: { ...base.aiUsage, ...(parsed.aiUsage ?? {}) },
+    roadmap: sanitizeRoadmapState(parsed.roadmap),
   };
 }
 

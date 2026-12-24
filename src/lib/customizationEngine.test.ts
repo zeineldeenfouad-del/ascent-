@@ -20,9 +20,9 @@ import {
 import { sanitizeSvgPayload } from '../../server/svgSanitizer.ts';
 import { generateProductionBundle } from '../../server/productionEngine.ts';
 
-test('garment manifests cover all 65 catalog items and core categories with strict validation', () => {
+test('garment manifests cover all 45 catalog items and core categories with strict validation', () => {
   const manifests = buildDefaultGarmentManifests();
-  assert.equal(manifests.length, 65);
+  assert.equal(manifests.length, 45);
   for (const core of CORE_MANIFEST_GARMENT_TYPES) {
     assert.ok(manifests.some((m) => m.garmentType === core), `missing core manifest ${core}`);
   }

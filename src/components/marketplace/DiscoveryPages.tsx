@@ -243,10 +243,7 @@ export function TrendingNowPage({
   const segmentCategories: Record<typeof segment, MarketplaceCategoryId[]> = {
     all: [],
     clothing: ['mens-clothing', 'womens-clothing', 'kids-clothing'],
-    electronics: ['electronics', 'gaming'],
-    accessories: ['accessories', 'watches', 'bags'],
-    sports: ['sportswear', 'basketball', 'football', 'shoes'],
-    home: ['home-living', 'lifestyle', 'beauty'],
+    sports: ['sportswear', 'basketball', 'football'],
   };
 
   const filtered = useMemo(() => {
@@ -374,9 +371,6 @@ export function TrendingNowPage({
           { id: 'all', label: t.allCategories },
           { id: 'clothing', label: locale === 'ar' ? 'ملابس رائجة' : locale === 'ckb' ? 'جلوبەرگ' : 'Trending Clothing' },
           { id: 'sports', label: locale === 'ar' ? 'رياضة وأطقم' : locale === 'ckb' ? 'وەرزشی' : 'Trending Sports' },
-          { id: 'accessories', label: locale === 'ar' ? 'إكسسوارات وحقائب' : locale === 'ckb' ? 'ئیکسسوارات' : 'Accessories & Watches' },
-          { id: 'electronics', label: locale === 'ar' ? 'إلكترونيات' : locale === 'ckb' ? 'ئەلیکترۆنیات' : 'Electronics & Gaming' },
-          { id: 'home', label: locale === 'ar' ? 'المنزل ولايف ستايل' : locale === 'ckb' ? 'ماڵ و ژیان' : 'Home & Lifestyle' },
         ].map((seg) => (
           <button
             key={seg.id}
@@ -577,19 +571,21 @@ export function CategoriesPage({
         </h1>
         <p className="mt-1 text-[13.5px] text-[#64748B] dark:text-[#A7B0D6]">
           {locale === 'ar'
-            ? 'تصفح جميع الأقسام الـ 16 من الملابس والأطقم الرياضية والأحذية والإكسسوارات.'
+            ? `تصفح جميع الأقسام الـ ${MARKETPLACE_CATEGORIES.filter((cat) => products.some((p) => p.status === 'active' && p.categories.includes(cat.id))).length} من الملابس والأطقم الرياضية.`
             : locale === 'ckb'
-              ? 'هەموو ١٦ بەشەکە ببینە لە جلوبەرگ، سێتی وەرزشی، پێڵاو و ئیکسسوارات.'
-              : 'Browse all 16 international departments across fashion, sports kits, electronics, home, and lifestyle.'}
+              ? `هەموو ${MARKETPLACE_CATEGORIES.filter((cat) => products.some((p) => p.status === 'active' && p.categories.includes(cat.id))).length} بەشەکە ببینە لە جلوبەرگ و سێتی وەرزشی.`
+              : `Browse all ${MARKETPLACE_CATEGORIES.filter((cat) => products.some((p) => p.status === 'active' && p.categories.includes(cat.id))).length} active apparel departments across clothing, sportswear, and kids kits.`}
         </p>
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
-        {MARKETPLACE_CATEGORIES.map((cat) => {
+        {MARKETPLACE_CATEGORIES.map((cat) => ({
+          cat,
+          count: products.filter((p) => p.status === 'active' && p.categories.includes(cat.id)).length,
+        }))
+          .filter((entry) => entry.count > 0)
+          .map(({ cat, count }) => {
           const locCat = localizeCategory(cat, locale);
-          const count = products.filter(
-            (p) => p.status === 'active' && p.categories.includes(cat.id),
-          ).length;
           return (
             <button
               key={cat.id}

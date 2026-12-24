@@ -194,22 +194,26 @@ test('owner TOTP 2FA, recovery codes, and device sanitization work accurately', 
   assert.equal(sanitizeDeviceId(''), 'dev_browser_default');
 });
 
-test('kids catalog enables 3D customization on apparel while keeping sneakers non-customizable', () => {
+test('kids catalog keeps 7 customizable official apparel items and excludes removed kids items', () => {
   const kids = buildKidsCatalog();
-  assert.equal(kids.length, 10);
+  assert.equal(kids.length, 7);
 
   const ids = new Set(kids.map((k) => k.id));
-  assert.equal(ids.size, 10);
+  assert.equal(ids.size, 7);
 
   const customizable = kids.filter((k) => k.isCustomizable);
-  assert.equal(customizable.length, 9);
+  assert.equal(customizable.length, 7);
   for (const item of customizable) {
     assert.ok(item.garmentType, `${item.id} must have a mapped garmentType`);
   }
 
-  const sneakers = kids.find((k) => k.id === 'kids_running_sneakers');
-  assert.ok(sneakers);
-  assert.equal(sneakers.isCustomizable, false);
+  for (const removed of [
+    'kids_beanie_mittens',
+    'kids_running_sneakers',
+    'kids_school_backpack',
+  ]) {
+    assert.equal(ids.has(removed), false, `Removed kids item ${removed} still present`);
+  }
 });
 
 test('all 22 events have unique existing banner files and mergeEventConfigs keeps owner edits and custom events', () => {

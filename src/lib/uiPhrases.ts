@@ -73,7 +73,7 @@ export const UI_PHRASES = {
   'R Side': ['يمين', 'لای ڕاست'],
   'Left Sleeve': ['الكم الأيسر', 'قۆڵی چەپ'],
   'Right Sleeve': ['الكم الأيمن', 'قۆڵی ڕاست'],
-  'Browse all 65 blank 3D garments with Front & Back views': ['تصفح 65 قطعة ثلاثية الأبعاد من الأمام والخلف', 'هەموو 65 جلەکە بە 3D لە پێش و پشتەوە ببینە'],
+  'Browse all 45 blank 3D garments with Front & Back views': ['تصفح 45 قطعة ثلاثية الأبعاد من الأمام والخلف', 'هەموو 45 جلەکە بە 3D لە پێش و پشتەوە ببینە'],
   'Catalog': ['الكتالوج', 'کەتەلۆگ'],
   'Preview Front & Back of your customized 3D garment side by side': ['شاهد أمام وخلف قطعتك جنباً إلى جنب', 'پێش و پشتی جلەکەت لە تەنیشت یەک ببینە'],
   'Front & Back': ['الأمام والخلف', 'پێش و پشت'],

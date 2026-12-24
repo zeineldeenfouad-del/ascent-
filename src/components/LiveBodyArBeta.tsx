@@ -24,9 +24,12 @@ interface PoseLandmarkerLike {
 const POSE_MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
 
+const MEDIAPIPE_WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm';
+
 async function loadPoseLandmarker(): Promise<PoseLandmarkerLike> {
   const vision = await import('@mediapipe/tasks-vision');
-  const fileset = await vision.FilesetResolver.forVisionTasks('/mediapipe-wasm');
+  const wasmBase = import.meta.env.DEV ? '/mediapipe-wasm' : MEDIAPIPE_WASM_URL;
+  const fileset = await vision.FilesetResolver.forVisionTasks(wasmBase);
   return vision.PoseLandmarker.createFromOptions(fileset, {
     baseOptions: { modelAssetPath: POSE_MODEL_URL },
     runningMode: 'VIDEO',

@@ -56,8 +56,6 @@ function stepSpringAxis(
 
 export function getGarmentFlexibility(garment: GarmentType): number {
   switch (garment) {
-    case 'dress':
-      return 1.04;
     case 'skirt':
       return 1.02;
     case 'tshirt':
@@ -74,9 +72,7 @@ export function getGarmentFlexibility(garment: GarmentType): number {
     case 'zip_hoodie':
     case 'sweatshirt':
       return 0.84;
-    case 'sweater':
     case 'fleece':
-    case 'cardigan':
     case 'joggers':
     case 'sweatpants':
       return 0.82;
@@ -89,7 +85,6 @@ export function getGarmentFlexibility(garment: GarmentType): number {
       return 0.74;
     case 'jacket':
     case 'varsity_jacket':
-    case 'overcoat':
     case 'jeans':
       return 0.68;
     case 'puffer_jacket':
@@ -101,8 +96,6 @@ export function getGarmentFlexibility(garment: GarmentType): number {
 
 export function getFabricStiffness(garment: GarmentType): number {
   switch (garment) {
-    case 'dress':
-      return 0.28;
     case 'skirt':
       return 0.30;
     case 'tshirt':
@@ -124,9 +117,6 @@ export function getFabricStiffness(garment: GarmentType): number {
     case 'pant':
     case 'shorts':
       return 0.52;
-    case 'cardigan':
-      return 0.52;
-    case 'sweater':
     case 'fleece':
       return 0.54;
     case 'cargo_pants':
@@ -135,7 +125,6 @@ export function getFabricStiffness(garment: GarmentType): number {
       return 0.62;
     case 'jacket':
     case 'varsity_jacket':
-    case 'overcoat':
     case 'jeans':
       return 0.68;
     case 'puffer_jacket':
