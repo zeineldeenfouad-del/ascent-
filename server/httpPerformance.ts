@@ -107,7 +107,8 @@ export function createCompressionMiddleware(minBytes = 1024) {
       res.writeHead = origWriteHead;
 
       const status = pendingStatusCode ?? res.statusCode;
-      if (status === 204 || status === 304 || status < 200) {
+      // 206 answers carry byte ranges of the original file, so they must not be compressed.
+      if (status === 204 || status === 206 || status === 304 || status < 200) {
         if (pendingStatusCode !== null) {
           origWriteHead(pendingStatusCode, pendingStatusMessage);
         }
@@ -170,7 +171,15 @@ export function createCompressionMiddleware(minBytes = 1024) {
           : zlib.createGzip({ level: 6 });
 
       stream.on('data', (compressedChunk: Buffer) => {
-        origWrite(compressedChunk);
+        if (!origWrite(compressedChunk)) stream?.pause();
+      });
+      res.on('drain', () => {
+        stream?.resume();
+      });
+      // Files are piped into res, and the pipe waits for 'drain' on res after a full
+      // write. Without this, every file larger than the compressor's buffer hangs.
+      stream.on('drain', () => {
+        res.emit('drain');
       });
       stream.on('end', () => {
         origEnd();

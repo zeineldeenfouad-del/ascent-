@@ -1,7 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import zlib from 'node:zlib';
 import {
   createCompressionMiddleware,
@@ -116,6 +120,43 @@ describe('HTTP compression and static caching (UX 1.6)', () => {
       assert.equal(imgRes.body.length, 2048);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('delivers large files from disk completely, and leaves byte ranges uncompressed', { timeout: 20_000 }, async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ascent-http-'));
+    const content = `// ${randomBytes(750_000).toString('base64')}`;
+    fs.writeFileSync(path.join(dir, 'big.js'), content);
+    const app = express();
+    app.use(createCompressionMiddleware());
+    app.use(express.static(dir));
+    const server = await new Promise<http.Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const addr = server.address();
+      assert.ok(addr && typeof addr === 'object');
+      const signal = AbortSignal.timeout(10_000);
+      for (const encoding of ['br', 'gzip']) {
+        const res: globalThis.Response = await fetch(`http://127.0.0.1:${addr.port}/big.js`, {
+          headers: { 'Accept-Encoding': encoding },
+          signal,
+        });
+        assert.equal(res.headers.get('content-encoding'), encoding);
+        assert.ok((await res.text()) === content, `${encoding} body should match the file`);
+      }
+
+      const range = await requestRaw(addr.port, '/big.js', {
+        'Accept-Encoding': 'gzip, br',
+        Range: 'bytes=0-4999',
+      });
+      assert.equal(range.status, 206);
+      assert.equal(range.headers['content-encoding'], undefined);
+      assert.equal(range.body.toString('utf8'), content.slice(0, 5000));
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });
