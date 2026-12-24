@@ -179,3 +179,42 @@ test('summarizeCourierCodLedger aggregates totals per courier and excludes cance
   assert.equal(summary.couriers[1].uncollectedUsd, 80);
   assert.equal(summary.couriers[1].owedToShopUsd, 0);
 });
+
+test('refunded orders stop counting as cash to collect, and partial refunds only reduce it', () => {
+  const refund = (refundAmountUsd: number) =>
+    makeMeta({
+      marketplaceStatus: 'delivered',
+      returnRequest: { type: 'return', reason: 'Too small', requestedAt: 1, status: 'refunded', refundAmountUsd },
+    });
+  const order = makeOrder({ totalAmount: 100 });
+
+  assert.equal(summarizeCourierCodLedger([order], { [order.id]: refund(100) }).totalOrders, 0);
+
+  const partial = summarizeCourierCodLedger([order], { [order.id]: refund(30) });
+  assert.equal(partial.totalExpectedUsd, 70);
+  assert.equal(partial.totalUncollectedUsd, 70);
+
+  // Cash the courier already took is still owed to the shop after a full refund.
+  const collected = recordCourierCodUpdate(order, refund(100), { collectedUsd: 100 }, 'owner@ascent.shop');
+  const ledger = summarizeCourierCodLedger([order], { [order.id]: collected });
+  assert.equal(ledger.totalOwedToShopUsd, 100);
+  assert.equal(ledger.totalUncollectedUsd, 0);
+});
+
+test('cash taken before a cancellation stays in the ledger until the courier hands it over', () => {
+  const order = makeOrder({ totalAmount: 100 });
+  const collected = recordCourierCodUpdate(order, makeMeta(), { collectedUsd: 40 }, 'owner@ascent.shop');
+  const cancelled = { ...collected, marketplaceStatus: 'cancelled' as const };
+
+  const ledger = summarizeCourierCodLedger([order], { [order.id]: cancelled });
+  assert.equal(ledger.totalOwedToShopUsd, 40);
+  assert.equal(ledger.totalUncollectedUsd, 0);
+
+  assert.throws(
+    () => recordCourierCodUpdate(order, cancelled, { collectedUsd: 50 }, 'owner@ascent.shop'),
+    /cancelled/i,
+  );
+  const settled = recordCourierCodUpdate(order, cancelled, { settledUsd: 40 }, 'owner@ascent.shop');
+  assert.equal(settled.paymentState, 'pending_cod');
+  assert.equal(summarizeCourierCodLedger([order], { [order.id]: settled }).totalOwedToShopUsd, 0);
+});

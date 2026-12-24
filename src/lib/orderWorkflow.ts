@@ -353,3 +353,105 @@ export function reviewProductionJob<
     updatedAt: now,
   };
 }
+
+type ReviewableJob = {
+  id: string;
+  orderId?: string;
+  artworkReview?: MarketplaceOrderMeta['artworkReview'];
+  qualityCheck?: MarketplaceOrderMeta['qualityCheck'];
+};
+
+/**
+ * The print jobs that belong to an order. The list saved with the order wins, because anyone can
+ * generate a print file that names an order.
+ */
+export function jobsForOrder<T extends ReviewableJob>(
+  order: { id: string; productionJobIds?: string[] },
+  jobs: T[],
+): T[] {
+  if (order.productionJobIds?.length) {
+    const ids = new Set(order.productionJobIds);
+    return jobs.filter((j) => ids.has(j.id));
+  }
+  return jobs.filter((j) => j.orderId === order.id);
+}
+
+/**
+ * Sets the order's artwork and quality status from all of its print jobs: one rejected or failed
+ * job holds the whole order, and it is only approved or passed when every job is.
+ */
+export function syncOrderReviewFromJobs(params: {
+  meta: MarketplaceOrderMeta;
+  jobs: ReviewableJob[];
+  actorEmail: string;
+  now?: number;
+}): MarketplaceOrderMeta {
+  const { jobs, actorEmail, now } = params;
+  let meta = params.meta;
+  if (jobs.length === 0) return meta;
+
+  const rejected = jobs.find((j) => j.artworkReview?.status === 'rejected');
+  if (rejected) {
+    const note = rejected.artworkReview?.note || 'Artwork needs changes.';
+    if (meta.artworkReview?.status !== 'rejected' || meta.artworkReview.note !== note) {
+      meta = reviewOrderArtwork({ meta, status: 'rejected', note, actorEmail, now });
+    }
+  } else if (jobs.every((j) => j.artworkReview?.status === 'approved')) {
+    if (meta.artworkReview?.status !== 'approved') {
+      meta = reviewOrderArtwork({ meta, status: 'approved', actorEmail, now });
+    }
+  } else {
+    meta = { ...meta, artworkReview: { status: 'pending' } };
+  }
+
+  const failed = jobs.find((j) => j.qualityCheck?.status === 'failed');
+  if (failed) {
+    const note = failed.qualityCheck?.note || 'Quality check failed.';
+    if (meta.qualityCheck?.status !== 'failed' || meta.qualityCheck.note !== note) {
+      meta = recordOrderQualityCheck({ meta, status: 'failed', note, actorEmail, now });
+    }
+  } else if (jobs.every((j) => j.qualityCheck?.status === 'passed')) {
+    if (meta.qualityCheck?.status !== 'passed') {
+      meta = recordOrderQualityCheck({ meta, status: 'passed', actorEmail, now });
+    }
+  } else {
+    meta = { ...meta, qualityCheck: { status: 'pending' } };
+  }
+  return meta;
+}
+
+const PACKED_OR_LATER: MarketplaceOrderStatus[] = ['packed', 'shipped', 'out_for_delivery', 'delivered'];
+
+/**
+ * Blocks an order from being packed, shipped or delivered until its artwork is approved and its
+ * quality check passed. Orders that were already packed can carry on.
+ */
+export function assertReadyForStatus(params: {
+  order: { id: string; itemsSummary?: string; productionJobIds?: string[] };
+  meta: MarketplaceOrderMeta;
+  jobs: ReviewableJob[];
+  nextStatus: MarketplaceOrderStatus;
+}): void {
+  const { order, meta, nextStatus } = params;
+  if (!PACKED_OR_LATER.includes(nextStatus)) return;
+  const current = meta.marketplaceStatus;
+  if (PACKED_OR_LATER.includes(current)) return;
+  if (
+    current === 'return_requested' &&
+    (meta.timeline ?? []).some((t) => PACKED_OR_LATER.includes(t.status))
+  ) {
+    return;
+  }
+
+  const jobs = jobsForOrder(order, params.jobs);
+  assertReadyForPacking(
+    meta,
+    jobs.length > 0 || (order.itemsSummary ?? '').toLowerCase().includes('custom '),
+  );
+  if (jobs.some((j) => j.artworkReview?.status !== 'approved')) {
+    throw new Error('Approve the artwork of every custom item before marking this order as packed.');
+  }
+  if (jobs.some((j) => j.qualityCheck?.status !== 'passed')) {
+    throw new Error('Pass the quality check of every custom item before marking this order as packed.');
+  }
+}

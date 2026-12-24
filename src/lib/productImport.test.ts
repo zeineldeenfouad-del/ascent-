@@ -92,3 +92,13 @@ test('SAMPLE_PRODUCT_IMPORT_CSV parses cleanly with zero errors', () => {
   assert.equal(result.errors.length, 0);
   assert.equal(result.createdCount, 2);
 });
+
+test('products imported without a code never share one, even across separate files', () => {
+  const first = applyProductImport([], parseProductImportContent('title,price\nA,10\n', 'csv'));
+  const second = applyProductImport(
+    first.products,
+    parseProductImportContent('title,price,sku\nB,12,\nC,13,ASC-IMP-0002\n', 'csv'),
+  );
+  assert.equal(second.createdCount, 2);
+  assert.equal(new Set(second.products.map((p) => p.sku)).size, 3);
+});

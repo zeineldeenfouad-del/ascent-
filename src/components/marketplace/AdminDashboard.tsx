@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Bell,
@@ -80,6 +80,7 @@ import {
   moderateOrReportReviewApi,
   replyTicketApi,
   saveAdminCouponApi,
+  fetchAdminOrdersApi,
   updateAdminOrderCodCollectionApi,
   updateAdminOrderFulfillmentApi,
   updateAdminOrderProductionApi,
@@ -176,6 +177,8 @@ interface AdminDashboardProps {
   onGoogleSignIn: (opts?: { loginHint?: string }) => Promise<{ ok: boolean; error?: string; account?: UserAccount }>;
   onSignOut: () => Promise<void>;
   onVerifiedOwner?: (verifiedEmail: string) => void;
+  /** Orders fetched with the owner passcode, which App.tsx can't load through a customer sign-in. */
+  onOwnerOrdersLoaded?: (orders: OrderRecord[], meta: Record<string, MarketplaceOrderMeta>) => void;
   onEventsChanged?: () => void;
   onToast: (msg: string) => void;
 }
@@ -232,6 +235,7 @@ export function AdminDashboard({
   onGoogleSignIn,
   onSignOut,
   onVerifiedOwner,
+  onOwnerOrdersLoaded,
   onEventsChanged,
   onToast,
 }: AdminDashboardProps) {
@@ -414,17 +418,22 @@ export function AdminDashboard({
     };
   }, [authorized, account?.uid, account?.email, account?.emailVerified]);
 
+  const onOwnerOrdersLoadedRef = useRef(onOwnerOrdersLoaded);
+  onOwnerOrdersLoadedRef.current = onOwnerOrdersLoaded;
+
   const loadAllAdminData = useCallback(async () => {
     if (sessionState !== 'verified') return;
     setLoading(true);
     setError(null);
     try {
-      const [ov, prods, custs, tks] = await Promise.all([
+      const [ov, prods, custs, tks, ownerOrders] = await Promise.all([
         fetchAdminOverviewApi(),
         fetchAdminProductsApi().catch(() => storefrontProducts),
         fetchAdminCustomersApi().catch(() => []),
         fetchTicketsApi().catch(() => []),
+        hasOwnerPasscodeToken() ? fetchAdminOrdersApi() : Promise.resolve(null),
       ]);
+      if (ownerOrders) onOwnerOrdersLoadedRef.current?.(ownerOrders.orders, ownerOrders.orderMeta);
       setOverview(ov);
       setAdminProducts(prods);
       setCustomers(custs);
@@ -1014,6 +1023,24 @@ export function AdminDashboard({
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    const amounts = [
+      shippingUsd,
+      freeShipThreshold,
+      designPriceSmall,
+      designPriceMedium,
+      designPriceLarge,
+      designPriceXlarge,
+      namePriceSmall,
+      namePriceMedium,
+      namePriceLarge,
+      bulkPct25,
+      bulkPct100,
+      bulkPct250,
+    ];
+    if (amounts.some((v) => !v.trim() || !(Number(v) >= 0))) {
+      onToast('Settings not saved: fill in every price and discount box. Enter 0 if you mean free or no discount.');
+      return;
+    }
     setSavingSettings(true);
     try {
       const updated = await updateAdminSettingsApi({
@@ -1374,6 +1401,7 @@ export function AdminDashboard({
                     void logoutAdminPasscodeApi().then(() => {
                       setPasscodeOwner(null);
                       setSessionState('required');
+                      onOwnerOrdersLoaded?.([], {});
                       onToast('Owner Panel locked.');
                     });
                   }}
@@ -2499,7 +2527,9 @@ export function AdminDashboard({
                   </div>
 
                   {/* Courier COD Cash Collection & Settlement */}
-                  {isCodOrder(o) && meta?.marketplaceStatus !== 'cancelled' && (() => {
+                  {isCodOrder(o) &&
+                    (meta?.marketplaceStatus !== 'cancelled' || (meta.codCollection?.collectedUsd ?? 0) > 0) &&
+                    (() => {
                     const effectiveCod = getEffectiveCodRecord(o, meta);
                     const codDraft = codDrafts[o.id] ?? {
                       courierName: effectiveCod.courierName,
@@ -2560,8 +2590,8 @@ export function AdminDashboard({
                               disabled={savingCodOrderId === o.id}
                               onClick={() =>
                                 void handleSaveOrderCod(o, {
-                                  collectedUsd: effectiveCod.expectedUsd,
-                                  settledUsd: effectiveCod.expectedUsd,
+                                  collectedUsd: Math.max(effectiveCod.expectedUsd, effectiveCod.collectedUsd),
+                                  settledUsd: Math.max(effectiveCod.expectedUsd, effectiveCod.collectedUsd),
                                 })
                               }
                               className="h-7 rounded-md bg-emerald-600 px-2 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
@@ -2582,7 +2612,7 @@ export function AdminDashboard({
                           <input
                             type="number"
                             min={0}
-                            max={effectiveCod.expectedUsd}
+                            max={meta?.marketplaceStatus === 'cancelled' ? effectiveCod.expectedUsd : o.totalAmount}
                             step="0.01"
                             value={codDraft.collectedUsd}
                             onChange={(e) => setCodDraft({ collectedUsd: e.target.value })}
@@ -2593,7 +2623,7 @@ export function AdminDashboard({
                           <input
                             type="number"
                             min={0}
-                            max={effectiveCod.expectedUsd}
+                            max={meta?.marketplaceStatus === 'cancelled' ? effectiveCod.expectedUsd : o.totalAmount}
                             step="0.01"
                             value={codDraft.settledUsd}
                             onChange={(e) => setCodDraft({ settledUsd: e.target.value })}

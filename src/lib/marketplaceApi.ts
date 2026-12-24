@@ -1,3 +1,4 @@
+import type { OrderRecord } from '../types/studio';
 import { auth, getCurrentIdToken } from './firebase';
 import type {
   AdminBroadcastLog,
@@ -586,6 +587,19 @@ export async function fetchOrderMetaMapApi(): Promise<Record<string, Marketplace
   if (!res.ok) return {};
   const data = (await res.json()) as { meta?: Record<string, MarketplaceOrderMeta> };
   return data.meta ?? {};
+}
+
+export async function fetchAdminOrdersApi(): Promise<{
+  orders: OrderRecord[];
+  orderMeta: Record<string, MarketplaceOrderMeta>;
+}> {
+  const res = await fetch('/api/admin/orders', { headers: await getHeaders(false) });
+  if (!res.ok) throw new Error('Could not load orders.');
+  const data = (await res.json()) as {
+    orders?: OrderRecord[];
+    orderMeta?: Record<string, MarketplaceOrderMeta>;
+  };
+  return { orders: data.orders ?? [], orderMeta: data.orderMeta ?? {} };
 }
 
 export async function updateMarketplaceOrderStatusApi(

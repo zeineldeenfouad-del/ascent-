@@ -1849,6 +1849,10 @@ export default function App() {
             onOrderMetaUpdated={(meta) =>
               setOrderMetaMap((prev) => ({ ...prev, [meta.orderId]: meta }))
             }
+            onOwnerOrdersLoaded={(nextOrders, nextMeta) => {
+              setAllCustomerOrders(nextOrders);
+              setOrderMetaMap((prev) => ({ ...prev, ...nextMeta }));
+            }}
             onOpenAuth={() => setSecondaryView('welcome_auth')}
             onLogin={(email, password, remember) =>
               handleSignIn(email, password, remember, { stayOnAdmin: true })

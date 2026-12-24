@@ -358,6 +358,20 @@ export function applyProductImport(
   let createdCount = 0;
   let updatedCount = 0;
   let seq = 0;
+  // Products without a code get the next free one, so two files never produce the same code.
+  const takenSkus = new Set(indexBySku.keys());
+  for (const row of rows) {
+    if (typeof row.sku === 'string' && row.sku.trim()) takenSkus.add(row.sku.trim().toLowerCase());
+  }
+  let autoSku = 0;
+  const nextAutoSku = (): string => {
+    let sku: string;
+    do {
+      autoSku += 1;
+      sku = `ASC-IMP-${String(autoSku).padStart(4, '0')}`;
+    } while (takenSkus.has(sku.toLowerCase()));
+    return sku;
+  };
 
   for (const row of rows) {
     const idTrim = typeof row.id === 'string' ? row.id.trim() : '';
@@ -526,7 +540,7 @@ export function applyProductImport(
           ? idTrim
           : `imp_${now.toString(36)}_${seq}`;
       const newSku =
-        skuTrim.slice(0, 48) || `ASC-IMP-${String(seq).padStart(4, '0')}`;
+        skuTrim.slice(0, 48) || nextAutoSku();
       const primaryCategory: MarketplaceCategoryId = resolvedCategory ?? 'mens-clothing';
       const nextStock = parsedStock ?? 25;
       const nextPreviousPrice =

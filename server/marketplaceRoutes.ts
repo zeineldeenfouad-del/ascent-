@@ -35,7 +35,7 @@ import {
 } from '../src/lib/productImport.ts';
 import { resolveBulkPricingTiers, resolveCustomizationPricing } from '../src/lib/pricing.ts';
 import {
-  assertReadyForPacking,
+  assertReadyForStatus,
   decideReturnOrCancelRequest,
   recordOrderQualityCheck,
   reviewOrderArtwork,
@@ -230,6 +230,17 @@ export function registerMarketplaceRoutes({
     return { uid: entry.uid, email: entry.email, emailVerified: true };
   };
 
+  /** For routes shared with customers: the owner's passcode session counts as the owner, unless its device was revoked. */
+  const verifyOwnerOrBearer = async (req: Request): Promise<VerifiedUser | null> => {
+    const owner = resolveOwnerPasscodeSession(req);
+    if (!owner) return verifyBearer(req);
+    const { requireTrustedDevice, trustedDevices } = readStore().adminSecurity;
+    const deviceId = sanitizeDeviceId(req.headers['x-ascent-device-id']);
+    const revoked =
+      requireTrustedDevice && trustedDevices.some((d) => d.id === deviceId && d.status === 'revoked');
+    return revoked ? null : owner;
+  };
+
   // Public store settings, active coupons, live FX rate, active event, & enabled languages
   app.get('/api/settings/public', (_req: Request, res: Response) => {
     const store = readStore();
@@ -295,7 +306,7 @@ export function registerMarketplaceRoutes({
 
   // Create product (Admin only — buy-only storefront)
   app.post('/api/products', writeLimiter, async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
+    const user = await verifyOwnerOrBearer(req);
     if (!user) {
       res.status(401).json({ error: 'Authentication required.' });
       return;
@@ -395,7 +406,7 @@ export function registerMarketplaceRoutes({
 
   // Update product (Owner seller or Admin)
   app.patch('/api/products/:id', writeLimiter, async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
+    const user = await verifyOwnerOrBearer(req);
     if (!user) {
       res.status(401).json({ error: 'Authentication required.' });
       return;
@@ -453,7 +464,7 @@ export function registerMarketplaceRoutes({
   });
 
   app.delete('/api/products/:id', writeLimiter, async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
+    const user = await verifyOwnerOrBearer(req);
     if (!user) {
       res.status(401).json({ error: 'Authentication required.' });
       return;
@@ -856,7 +867,7 @@ export function registerMarketplaceRoutes({
   });
 
   app.patch('/api/reviews/:id', writeLimiter, async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
+    const user = await verifyOwnerOrBearer(req);
     const store = readStore();
     const idx = store.reviews.findIndex((r) => r.id === req.params.id);
     if (idx === -1) {
@@ -990,7 +1001,7 @@ export function registerMarketplaceRoutes({
 
   // Sellers & Approval Workflow
   app.get('/api/sellers', async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
+    const user = await verifyOwnerOrBearer(req);
     if (!user) {
       res.status(401).json({ error: 'Authentication required.' });
       return;
@@ -1011,11 +1022,8 @@ export function registerMarketplaceRoutes({
   });
 
   app.patch('/api/sellers/:id/status', writeLimiter, async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
-    if (!isAdminUser(user)) {
-      res.status(403).json({ error: 'Administrator authorization required.' });
-      return;
-    }
+    const user = await requireAdmin(req, res);
+    if (!user) return;
     const status = String((req.body as { status?: string } | undefined)?.status ?? '') as SellerProfile['status'];
     if (!['pending', 'approved', 'rejected', 'suspended'].includes(status)) {
       res.status(400).json({ error: 'Invalid seller status.' });
@@ -1053,7 +1061,7 @@ export function registerMarketplaceRoutes({
 
   // Promotions (clearly labeled Sponsored)
   app.get('/api/promotions', async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
+    const user = await verifyOwnerOrBearer(req);
     const store = readStore();
     if (isAdminUser(user)) {
       res.json({ ok: true, promotions: store.promotions });
@@ -1073,7 +1081,7 @@ export function registerMarketplaceRoutes({
   });
 
   app.post('/api/promotions', writeLimiter, async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
+    const user = await verifyOwnerOrBearer(req);
     if (!user) {
       res.status(401).json({ error: 'Authentication required.' });
       return;
@@ -1117,11 +1125,8 @@ export function registerMarketplaceRoutes({
   });
 
   app.patch('/api/promotions/:id', writeLimiter, async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
-    if (!isAdminUser(user)) {
-      res.status(403).json({ error: 'Administrator authorization required.' });
-      return;
-    }
+    const user = await requireAdmin(req, res);
+    if (!user) return;
     const store = readStore();
     const idx = store.promotions.findIndex((p) => p.id === req.params.id);
     if (idx === -1) {
@@ -1154,7 +1159,7 @@ export function registerMarketplaceRoutes({
 
   // Support Tickets
   app.get('/api/tickets', async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
+    const user = await verifyOwnerOrBearer(req);
     if (!user) {
       res.status(401).json({ error: 'Sign in to view support tickets.' });
       return;
@@ -1207,7 +1212,7 @@ export function registerMarketplaceRoutes({
   });
 
   app.patch('/api/tickets/:id', writeLimiter, async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
+    const user = await verifyOwnerOrBearer(req);
     if (!user) {
       res.status(401).json({ error: 'Authentication required.' });
       return;
@@ -1301,7 +1306,7 @@ export function registerMarketplaceRoutes({
 
   // Order metadata & return/cancel workflow
   app.get('/api/orders/meta', async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
+    const user = await verifyOwnerOrBearer(req);
     if (!user) {
       res.json({ ok: true, meta: {} });
       return;
@@ -1429,11 +1434,8 @@ export function registerMarketplaceRoutes({
 
   // Admin Overview, Settings, Coupons
   app.get('/api/admin/overview', async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
-    if (!isAdminUser(user)) {
-      res.status(403).json({ error: 'Administrator authorization required.' });
-      return;
-    }
+    const user = await requireAdmin(req, res);
+    if (!user) return;
     const store = readStore();
     const totalRevenueUsd = store.orders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
     const totalViews = store.analyticsEvents.filter((e) => e.type === 'view').length;
@@ -1939,11 +1941,8 @@ export function registerMarketplaceRoutes({
   });
 
   app.patch('/api/admin/settings', writeLimiter, async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
-    if (!isAdminUser(user)) {
-      res.status(403).json({ error: 'Administrator authorization required.' });
-      return;
-    }
+    const user = await requireAdmin(req, res);
+    if (!user) return;
     const store = readStore();
     const body = (req.body ?? {}) as Partial<typeof store.settings>;
     store.settings = {
@@ -2007,11 +2006,8 @@ export function registerMarketplaceRoutes({
   });
 
   app.post('/api/admin/coupons', writeLimiter, async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
-    if (!isAdminUser(user)) {
-      res.status(403).json({ error: 'Administrator authorization required.' });
-      return;
-    }
+    const user = await requireAdmin(req, res);
+    if (!user) return;
     const validation = validateCouponPayload((req.body ?? {}) as Partial<CouponSpec>);
     if (!validation.ok) {
       res.status(400).json({ error: validation.error });
@@ -2038,11 +2034,8 @@ export function registerMarketplaceRoutes({
   });
 
   app.delete('/api/admin/coupons/:code', writeLimiter, async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
-    if (!isAdminUser(user)) {
-      res.status(403).json({ error: 'Administrator authorization required.' });
-      return;
-    }
+    const user = await requireAdmin(req, res);
+    if (!user) return;
     const code = String(req.params.code ?? '').trim().toUpperCase();
     const store = readStore();
     const exists = store.coupons.some((c) => c.code.toUpperCase() === code);
@@ -2056,13 +2049,22 @@ export function registerMarketplaceRoutes({
     res.json({ ok: true, coupons: store.coupons });
   });
 
+  // Admin: every order with its status details, for the Owner Panel
+  app.get('/api/admin/orders', async (req: Request, res: Response) => {
+    const user = await requireAdmin(req, res);
+    if (!user) return;
+    const store = readStore();
+    res.json({
+      ok: true,
+      orders: [...store.orders].sort((a, b) => b.createdAt - a.createdAt),
+      orderMeta: store.orderMeta,
+    });
+  });
+
   // Admin: Update order status, tracking number, carrier, estimated delivery
   app.patch('/api/admin/orders/:id', writeLimiter, async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
-    if (!isAdminUser(user)) {
-      res.status(403).json({ error: 'Administrator authorization required.' });
-      return;
-    }
+    const user = await requireAdmin(req, res);
+    if (!user) return;
     const orderId = String(req.params.id ?? '');
     const store = readStore();
     const order = store.orders.find((o) => o.id === orderId);
@@ -2090,21 +2092,16 @@ export function registerMarketplaceRoutes({
         body.status === 'return_requested');
     if (validStatus && body.status) {
       const prevStatus = meta.marketplaceStatus;
-      if (body.status === 'packed' && prevStatus !== 'packed') {
-        const hasCustomArtwork =
-          store.productionJobs.some((j) => j.orderId === orderId) ||
-          (order.itemsSummary ?? '').toLowerCase().includes('custom ');
-        try {
-          assertReadyForPacking(meta, hasCustomArtwork);
-        } catch (err) {
-          res.status(400).json({
-            error:
-              err instanceof Error
-                ? err.message
-                : 'Complete artwork approval and quality check before packing.',
-          });
-          return;
-        }
+      try {
+        assertReadyForStatus({ order, meta, jobs: store.productionJobs, nextStatus: body.status });
+      } catch (err) {
+        res.status(400).json({
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Complete artwork approval and quality check before packing.',
+        });
+        return;
       }
       if (body.status === 'cancelled' && !meta.stockRestored && order.stockAllocations?.length) {
         store.products = adjustProductStock(store.products, order.stockAllocations, 'restore');
@@ -2169,11 +2166,8 @@ export function registerMarketplaceRoutes({
 
   // Admin: Decide a customer's cancellation or return request (approve, decline, or refund)
   app.patch('/api/admin/orders/:id/return-decision', writeLimiter, async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
-    if (!isAdminUser(user)) {
-      res.status(403).json({ error: 'Administrator authorization required.' });
-      return;
-    }
+    const user = await requireAdmin(req, res);
+    if (!user) return;
     const orderId = String(req.params.id ?? '');
     const store = readStore();
     const order = store.orders.find((o) => o.id === orderId);
@@ -2249,11 +2243,8 @@ export function registerMarketplaceRoutes({
 
   // Admin: Record artwork approval/rejection and pre-packing quality check on an order
   app.patch('/api/admin/orders/:id/production', writeLimiter, async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
-    if (!isAdminUser(user)) {
-      res.status(403).json({ error: 'Administrator authorization required.' });
-      return;
-    }
+    const user = await requireAdmin(req, res);
+    if (!user) return;
     const orderId = String(req.params.id ?? '');
     const store = readStore();
     const order = store.orders.find((o) => o.id === orderId);
@@ -2358,22 +2349,16 @@ export function registerMarketplaceRoutes({
 
   // Admin: Courier COD Cash Ledger summary
   app.get('/api/admin/cod-ledger', async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
-    if (!isAdminUser(user)) {
-      res.status(403).json({ error: 'Administrator authorization required.' });
-      return;
-    }
+    const user = await requireAdmin(req, res);
+    if (!user) return;
     const store = readStore();
     res.json({ ok: true, ledger: summarizeCourierCodLedger(store.orders, store.orderMeta) });
   });
 
   // Admin: Record cash collected by courier and cash remitted/settled to shop for a COD order
   app.patch('/api/admin/orders/:id/cod-collection', writeLimiter, async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
-    if (!isAdminUser(user)) {
-      res.status(403).json({ error: 'Administrator authorization required.' });
-      return;
-    }
+    const user = await requireAdmin(req, res);
+    if (!user) return;
     const orderId = String(req.params.id ?? '');
     const store = readStore();
     const order = store.orders.find((o) => o.id === orderId);
@@ -2432,11 +2417,8 @@ export function registerMarketplaceRoutes({
 
   // Admin: Customer directory derived from real orders
   app.get('/api/admin/customers', async (req: Request, res: Response) => {
-    const user = await verifyBearer(req);
-    if (!isAdminUser(user)) {
-      res.status(403).json({ error: 'Administrator authorization required.' });
-      return;
-    }
+    const user = await requireAdmin(req, res);
+    if (!user) return;
     const store = readStore();
     const byEmail = new Map<
       string,

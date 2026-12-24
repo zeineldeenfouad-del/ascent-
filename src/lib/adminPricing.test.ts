@@ -8,7 +8,7 @@ import {
   generateCsv,
   validateCouponPayload,
 } from './adminPricing.ts';
-import { applyPromoDiscount, validateAndRecomputeCartOrder } from './pricing.ts';
+import { applyPromoDiscount, resolveCustomizationPricing, validateAndRecomputeCartOrder } from './pricing.ts';
 import type { CouponSpec, MarketplaceProduct } from '../types/marketplace.ts';
 
 test('applyDirectClothDiscount handles none, percent, and sale_price safely', () => {
@@ -211,4 +211,16 @@ test('applyPromoDiscount and validateAndRecomputeCartOrder respect live coupons 
   assert.equal(order.discountAmount, 10);
   assert.equal(order.totalAmount, 50);
   assert.equal(order.promoCode, 'OWNER10');
+});
+
+test('an empty design or name price falls back to the default instead of becoming free', () => {
+  const blank = '' as unknown as number;
+  const pricing = resolveCustomizationPricing({
+    designTierPrices: { small: blank, medium: null as unknown as number, large: 0 },
+    nameTierPrices: { small: blank },
+  });
+  assert.equal(pricing.designTierPrices.small, 2);
+  assert.equal(pricing.designTierPrices.medium, 4);
+  assert.equal(pricing.designTierPrices.large, 0);
+  assert.equal(pricing.nameTierPrices.small, 2);
 });

@@ -123,6 +123,8 @@ export const NAME_TIER_PRICES: Record<NameSizeTier, number> = {
 };
 
 function sanitizeTierPrice(raw: unknown, fallback: number): number {
+  // An empty box means "not set", never free.
+  if (raw === null || raw === undefined || (typeof raw === 'string' && !raw.trim())) return fallback;
   const n = Number(raw);
   if (!Number.isFinite(n) || n < 0) return fallback;
   return Math.round(Math.min(500, n) * 100) / 100;

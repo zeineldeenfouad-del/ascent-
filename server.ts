@@ -71,6 +71,7 @@ import {
   type MarketplaceOrderStatus,
 } from './src/types/marketplace.ts';
 import { ORDER_STATUS_LABELS, ORDER_STATUS_SEQUENCE } from './src/lib/marketplace.ts';
+import { assertReadyForStatus } from './src/lib/orderWorkflow.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -855,7 +856,6 @@ async function startServer() {
       res.status(404).json({ error: 'Order not found.' });
       return;
     }
-    store.orders[idx] = { ...store.orders[idx], status: legacyStatus };
     const mpStatus: MarketplaceOrderStatus = isMarketplaceStatus
       ? (rawStatus as MarketplaceOrderStatus)
       : legacyStatus === 'shipped'
@@ -872,6 +872,21 @@ async function startServer() {
           ? ('pending_cod' as const)
           : ('pending_provider_verification' as const),
     };
+    try {
+      assertReadyForStatus({
+        order: store.orders[idx],
+        // A brand new record above already carries the requested status.
+        meta: store.orderMeta[orderId] ?? { ...meta, marketplaceStatus: 'order_placed' },
+        jobs: store.productionJobs,
+        nextStatus: mpStatus,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Complete the quality check before packing.',
+      });
+      return;
+    }
+    store.orders[idx] = { ...store.orders[idx], status: legacyStatus };
     const prevStatus = meta.marketplaceStatus;
     if (mpStatus === 'cancelled' && !meta.stockRestored && store.orders[idx].stockAllocations?.length) {
       store.products = adjustProductStock(store.products, store.orders[idx].stockAllocations, 'restore');

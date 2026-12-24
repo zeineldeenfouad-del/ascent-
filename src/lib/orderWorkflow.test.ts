@@ -4,6 +4,9 @@ import { createDefaultStore, type MarketplaceOrderMeta } from '../../server/mark
 import { adjustProductStock } from './orderPricing.ts';
 import {
   assertReadyForPacking,
+  assertReadyForStatus,
+  jobsForOrder,
+  syncOrderReviewFromJobs,
   decideReturnOrCancelRequest,
   recordOrderQualityCheck,
   reviewOrderArtwork,
@@ -220,4 +223,62 @@ test('artwork rejection and failed quality check require notes and gate packing'
   assert.equal(job.artworkReview?.status, 'approved');
   assert.equal(job.qualityCheck?.status, 'passed');
   assert.equal(job.updatedAt, 6000);
+});
+
+test('an order cannot skip packing checks by going straight to shipped or delivered', () => {
+  const order = { id: 'ord_gate', itemsSummary: '1x Classic Tee' };
+  const meta: MarketplaceOrderMeta = {
+    orderId: 'ord_gate',
+    marketplaceStatus: 'processing',
+    paymentState: 'pending_cod',
+    timeline: [],
+  };
+  for (const nextStatus of ['packed', 'shipped', 'out_for_delivery', 'delivered'] as const) {
+    assert.throws(() => assertReadyForStatus({ order, meta, jobs: [], nextStatus }), /quality check/);
+  }
+  assert.doesNotThrow(() => assertReadyForStatus({ order, meta, jobs: [], nextStatus: 'cancelled' }));
+  assert.throws(() =>
+    assertReadyForStatus({
+      order,
+      meta: { ...meta, marketplaceStatus: 'return_requested' },
+      jobs: [],
+      nextStatus: 'delivered',
+    }),
+  );
+  // Orders that were already packed carry on.
+  assert.doesNotThrow(() =>
+    assertReadyForStatus({ order, meta: { ...meta, marketplaceStatus: 'packed' }, jobs: [], nextStatus: 'shipped' }),
+  );
+});
+
+test('one rejected custom item holds the whole order until every item is approved and passed', () => {
+  const order = { id: 'ord_multi', productionJobIds: ['a', 'b'] };
+  const base: MarketplaceOrderMeta = {
+    orderId: 'ord_multi',
+    marketplaceStatus: 'processing',
+    paymentState: 'pending_cod',
+    timeline: [],
+  };
+  const job = (id: string, art?: 'approved' | 'rejected', qc?: 'passed' | 'failed') => ({
+    id,
+    orderId: 'ord_multi',
+    ...(art ? { artworkReview: { status: art, note: art === 'rejected' ? 'Blurry' : undefined } } : {}),
+    ...(qc ? { qualityCheck: { status: qc } } : {}),
+  });
+  const sync = (jobs: ReturnType<typeof job>[], meta = base) =>
+    syncOrderReviewFromJobs({ meta, jobs: jobsForOrder(order, jobs), actorEmail: 'staff@example.com' });
+
+  const mixed = [job('a', 'rejected'), job('b', 'approved', 'passed')];
+  const held = sync(mixed);
+  assert.equal(held.artworkReview?.status, 'rejected');
+  assert.equal(held.artworkReview?.note, 'Blurry');
+  assert.equal(held.qualityCheck?.status, 'pending');
+  assert.throws(() => assertReadyForStatus({ order, meta: held, jobs: mixed, nextStatus: 'packed' }));
+
+  const done = [job('a', 'approved', 'passed'), job('b', 'approved', 'passed')];
+  // A stray job that only names the order doesn't count.
+  const ready = sync([...done, job('stray', 'rejected')], held);
+  assert.equal(ready.artworkReview?.status, 'approved');
+  assert.equal(ready.qualityCheck?.status, 'passed');
+  assert.doesNotThrow(() => assertReadyForStatus({ order, meta: ready, jobs: done, nextStatus: 'packed' }));
 });

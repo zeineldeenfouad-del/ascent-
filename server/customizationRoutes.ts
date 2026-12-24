@@ -21,9 +21,9 @@ import { validate3dModelBuffer } from '../src/lib/productAssets.ts';
 import type { DesignSide, GarmentSize, GarmentType } from '../src/types/studio.ts';
 import { ORDER_STATUS_LABELS } from '../src/lib/marketplace.ts';
 import {
-  recordOrderQualityCheck,
-  reviewOrderArtwork,
+  jobsForOrder,
   reviewProductionJob,
+  syncOrderReviewFromJobs,
 } from '../src/lib/orderWorkflow.ts';
 import {
   appendAuditLog,
@@ -792,37 +792,25 @@ export function registerCustomizationRoutes({
     store.productionJobs[idx] = updatedJob;
 
     // Sync to linked order metadata when present
-    if (updatedJob.orderId) {
-      const linkedOrder = store.orders.find((o) => o.id === updatedJob.orderId);
-      let meta: MarketplaceOrderMeta = store.orderMeta[updatedJob.orderId] ?? {
+    const linkedOrder = store.orders.find((o) => o.id === updatedJob.orderId);
+    if (updatedJob.orderId && linkedOrder) {
+      const meta: MarketplaceOrderMeta = store.orderMeta[updatedJob.orderId] ?? {
         orderId: updatedJob.orderId,
         marketplaceStatus: 'order_placed',
         timeline: [
           {
             status: 'order_placed',
             label: ORDER_STATUS_LABELS.order_placed,
-            timestamp: linkedOrder?.createdAt ?? Date.now(),
+            timestamp: linkedOrder.createdAt,
           },
         ],
-        paymentState: linkedOrder?.paymentMethod === 'cash_whatsapp' ? 'pending_cod' : 'confirmed',
+        paymentState: linkedOrder.paymentMethod === 'cash_whatsapp' ? 'pending_cod' : 'confirmed',
       };
-      if (body.artworkStatus) {
-        meta = reviewOrderArtwork({
-          meta,
-          status: body.artworkStatus,
-          note: body.artworkNote,
-          actorEmail: admin.email,
-        });
-      }
-      if (body.qcStatus) {
-        meta = recordOrderQualityCheck({
-          meta,
-          status: body.qcStatus,
-          note: body.qcNote,
-          actorEmail: admin.email,
-        });
-      }
-      store.orderMeta[updatedJob.orderId] = meta;
+      store.orderMeta[updatedJob.orderId] = syncOrderReviewFromJobs({
+        meta,
+        jobs: jobsForOrder(linkedOrder, store.productionJobs),
+        actorEmail: admin.email,
+      });
     }
 
     const parts: string[] = [];
