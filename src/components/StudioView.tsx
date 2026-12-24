@@ -13,11 +13,14 @@ import {
   ArrowRight,
   ArrowUp,
   Bookmark,
+  BookOpen,
   Box,
   CheckCircle2,
   ChevronDown,
   Columns2,
   Copy,
+  CreditCard,
+  Crosshair,
   Download,
   Eraser,
   ExternalLink,
@@ -26,6 +29,8 @@ import {
   FlipHorizontal2,
   Grid2x2,
   Info,
+  LayoutGrid,
+  Magnet,
   Maximize2,
   MessageCircle,
   Minimize2,
@@ -33,6 +38,7 @@ import {
   Moon,
   Move,
   Palette,
+  Pencil,
   Plus,
   Printer,
   Redo2,
@@ -46,6 +52,7 @@ import {
   SlidersHorizontal,
   Smartphone,
   Sparkles,
+  Store,
   Sun,
   Tag,
   Trash2,
@@ -284,9 +291,7 @@ export function StudioView({
   const [undoStack, setUndoStack] = useState<PlacedDesign[][]>([]);
   const [redoStack, setRedoStack] = useState<PlacedDesign[][]>([]);
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>(null);
-  const [clothInfoOpen, setClothInfoOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 640 : true,
-  );
+  const [clothInfoOpen, setClothInfoOpen] = useState(false);
   const [expandDesigns, setExpandDesigns] = useState(false);
   const [collectionFilter, setCollectionFilter] = useState<DesignCollection>('all');
   const [category, setCategory] = useState<DesignCategory>('all');
@@ -1429,14 +1434,15 @@ export function StudioView({
           Ascent Shop
         </button>
 
-        <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-[#A7B0D6]">
+        <nav className="hidden md:flex items-center gap-3 lg:gap-4 text-sm font-medium text-[#A7B0D6]">
           {!isJerseyKitOnly && (
             <button
               type="button"
               onClick={onOpenCatalog}
-              className="hover:text-[#C084FC] transition-colors whitespace-nowrap shrink-0 cursor-pointer text-[#F3F1FF]"
+              className="hover:text-[#C084FC] transition-colors whitespace-nowrap shrink-0 cursor-pointer text-[#F3F1FF] inline-flex items-center gap-1.5 min-h-[38px] px-2.5 rounded-lg hover:bg-[#121A44]"
             >
-              {t.studioOpenCatalog}
+              <Store className="w-4 h-4 text-[#C084FC] shrink-0" />
+              <span>{t.studioOpenCatalog}</span>
             </button>
           )}
 
@@ -1444,9 +1450,16 @@ export function StudioView({
             <button
               type="button"
               onClick={() => setGarmentMenuOpen((v) => !v)}
-              className="hover:text-[#F3F1FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="hover:text-[#F3F1FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 min-h-[38px] px-2.5 rounded-lg hover:bg-[#121A44]"
             >
-              {localizeGarmentLabel(config.garment, locale, activeGarmentMeta.label)} ({money(activeLivePrice)})
+              <GarmentSilhouetteIcon
+                garment={config.garment}
+                className="w-4 h-4 text-[#60A5FA] shrink-0"
+              />
+              <span>
+                {localizeGarmentLabel(config.garment, locale, activeGarmentMeta.label)} ({money(activeLivePrice)})
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 text-[#A7B0D6] shrink-0" />
             </button>
             {garmentMenuOpen && (
               <div className="absolute start-0 top-full mt-2 w-64 max-h-[65vh] overflow-y-auto bg-[#0B1130] border border-[#232E66] rounded-xl shadow-2xl p-1.5 z-50">
@@ -1489,21 +1502,25 @@ export function StudioView({
           <button
             type="button"
             onClick={() => onOpenLooksModal(viewportRef.current?.captureSnapshot() || '')}
-            className="hover:text-[#C084FC] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="hover:text-[#C084FC] transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 min-h-[38px] px-2.5 rounded-lg hover:bg-[#121A44]"
           >
-            {t.studioSavedLooks} ({savedLooksCount})
+            <Bookmark className="w-4 h-4 text-[#C084FC] shrink-0" />
+            <span>{t.studioSavedLooks} ({savedLooksCount})</span>
           </button>
 
           <button
             type="button"
             onClick={() => onOpenAccountModal(isAppOwner ? 'owner' : 'orders')}
-            className="hover:text-[#F3F1FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="hover:text-[#F3F1FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 min-h-[38px] px-2.5 rounded-lg hover:bg-[#121A44]"
           >
-            {account
-              ? isAppOwner
-                ? tr('Owner Orders')
-                : account.displayName
-              : t.navAccountShort}
+            <User className="w-4 h-4 text-[#C084FC] shrink-0" />
+            <span>
+              {account
+                ? isAppOwner
+                  ? tr('Owner Orders')
+                  : account.displayName
+                : t.navAccountShort}
+            </span>
           </button>
 
           <button
@@ -1516,9 +1533,10 @@ export function StudioView({
               setConfirmedOrder(null);
               setCartDrawerOpen(true);
             }}
-            className="hover:text-[#F3F1FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="hover:text-[#F3F1FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 min-h-[38px] px-2.5 rounded-lg hover:bg-[#121A44]"
           >
-            {t.cartLabel} ({cartCount})
+            <ShoppingCart className="w-4 h-4 text-[#60A5FA] shrink-0" />
+            <span>{t.cartLabel} ({cartCount})</span>
           </button>
         </nav>
 
@@ -1730,9 +1748,9 @@ export function StudioView({
             type="button"
             onClick={handleAddToCartClick}
             aria-label={addFeedback ? t.studioAddedToCart : `${t.addToCart} · ${money(pricingBreakdown.unitPrice)}`}
-            className="px-2.5 sm:px-4 min-h-[36px] sm:min-h-[40px] text-xs font-semibold bg-[#2563EB] text-white rounded-lg hover:bg-[#1D4ED8] transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1 sm:gap-1.5 shadow-[0_0_24px_rgba(37,99,235,0.45)]"
+            className="px-3.5 sm:px-5 min-h-[42px] sm:min-h-[46px] text-xs sm:text-sm font-bold bg-[#2563EB] text-white rounded-xl hover:bg-[#1D4ED8] transition-all whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 sm:gap-2 shadow-[0_0_28px_rgba(37,99,235,0.55)]"
           >
-            <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+            <ShoppingBag className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" />
             <span className="sm:hidden">
               {addFeedback ? '✓' : currency === 'USD' ? compactMoney(pricingBreakdown.unitPrice) : '+'}
             </span>
@@ -1798,40 +1816,43 @@ export function StudioView({
           </div>
         )}
 
-        {/* Top Overlay Row: Metadata Left + Studio Utilities Right (zero mobile overlap) */}
-        <div className="pointer-events-none absolute top-2.5 inset-x-3 sm:top-4 sm:inset-x-6 z-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <div
-            className={`flex flex-wrap items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs ${
-              lightingMood === 'gallery_daylight' ? 'text-[#312E81]' : 'text-[#A7B0D6]'
-            }`}
-          >
-            <span
-              className={`font-semibold ${
-                lightingMood === 'gallery_daylight' ? 'text-[#0B1130]' : 'text-[#F3F1FF]'
+        {/* Top Overlay: 2 clean non-overlapping rows */}
+        <div className="pointer-events-none absolute top-2.5 inset-x-3 sm:top-3.5 sm:inset-x-6 z-10 flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              className={`flex flex-wrap items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs ${
+                lightingMood === 'gallery_daylight' ? 'text-[#312E81]' : 'text-[#A7B0D6]'
               }`}
             >
-              {garmentName}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="capitalize">
-              {isJerseyKitOnly
-                ? `${toneName} · ${tr('Name · No. · Club/Country Only')}`
-                : `${toneName} (${tr('{n} Prints', { n: colorEditionDesigns.length })})`}
-            </span>
-            <span aria-hidden="true" className="hidden md:inline">
-              ·
-            </span>
-            <span className="hidden md:inline">{SIZE_SPECS[config.size].label}</span>
-            <span aria-hidden="true">·</span>
-            <span
-              className={`font-semibold ${
-                lightingMood === 'gallery_daylight' ? 'text-[#7E22CE]' : 'text-[#C084FC]'
-              }`}
-            >
-              {localizeSideLabel(config.activeSide, locale)} (
-              {tr('{n} layers', { n: config.layers.length })})
-            </span>
-            <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-lg border border-[#232E66] bg-[#0B1130]/90 p-0.5 shadow-md ml-1">
+              <span
+                className={`font-semibold ${
+                  lightingMood === 'gallery_daylight' ? 'text-[#0B1130]' : 'text-[#F3F1FF]'
+                }`}
+              >
+                {garmentName}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="capitalize">
+                {isJerseyKitOnly
+                  ? `${toneName} · ${tr('Name · No. · Club/Country Only')}`
+                  : `${toneName} (${tr('{n} Prints', { n: colorEditionDesigns.length })})`}
+              </span>
+              <span aria-hidden="true" className="hidden md:inline">
+                ·
+              </span>
+              <span className="hidden md:inline">{SIZE_SPECS[config.size].label}</span>
+              <span aria-hidden="true">·</span>
+              <span
+                className={`font-semibold ${
+                  lightingMood === 'gallery_daylight' ? 'text-[#7E22CE]' : 'text-[#C084FC]'
+                }`}
+              >
+                {localizeSideLabel(config.activeSide, locale)} (
+                {tr('{n} layers', { n: config.layers.length })})
+              </span>
+            </div>
+
+            <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-xl border border-[#232E66] bg-[#0B1130]/92 p-0.5 shadow-md shrink-0">
               {(
                 [
                   { id: 'front', label: 'Front' },
@@ -1854,7 +1875,7 @@ export function StudioView({
                         viewportRef.current?.focusPreset(view.id);
                       }
                     }}
-                    className={`rounded-md px-2 py-1 text-[10px] font-bold uppercase tracking-wider transition cursor-pointer ${
+                    className={`rounded-lg px-2.5 sm:px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider whitespace-nowrap shrink-0 transition cursor-pointer ${
                       isActive
                         ? 'bg-[#2563EB] text-white'
                         : 'text-[#CBD5E1] hover:bg-white/10 hover:text-white'
@@ -1867,7 +1888,7 @@ export function StudioView({
             </div>
           </div>
 
-          <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 shrink-0">
+          <div className="pointer-events-auto flex items-center justify-start sm:justify-end gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             {onOpen3DCatalog && (
               <button
                 type="button"
@@ -1878,9 +1899,9 @@ export function StudioView({
                   onOpen3DCatalog();
                 }}
                 title={tr('Browse all 45 blank 3D garments with Front & Back views')}
-                className="px-2.5 min-h-[34px] text-[11px] font-semibold bg-[#2563EB] text-white border border-[#60A5FA]/50 hover:bg-[#1D4ED8] rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-md whitespace-nowrap"
+                className="px-3.5 min-h-[40px] text-xs font-bold bg-[#2563EB] text-white border border-[#60A5FA]/60 hover:bg-[#1D4ED8] rounded-xl inline-flex items-center gap-2 cursor-pointer shadow-lg whitespace-nowrap"
               >
-                <Box className="w-3 h-3" />
+                <Box className="w-4 h-4 shrink-0" />
                 <span>{tr('Catalog')} (45)</span>
               </button>
             )}
@@ -2069,7 +2090,7 @@ export function StudioView({
           <aside
             data-testid="studio-cloth-description"
             onClick={(e) => e.stopPropagation()}
-            className="absolute top-[74px] sm:top-14 left-3 right-3 sm:right-auto sm:left-6 z-20 sm:w-[340px] bg-[#0B1130] border border-[#232E66] rounded-2xl shadow-2xl p-3.5 text-xs text-[#F3F1FF] space-y-2"
+            className="absolute top-[118px] sm:top-[104px] left-3 right-3 sm:right-auto sm:left-6 z-20 sm:w-[340px] bg-[#0B1130] border border-[#232E66] rounded-2xl shadow-2xl p-3.5 text-xs text-[#F3F1FF] space-y-2"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
@@ -2114,7 +2135,7 @@ export function StudioView({
           <div
             role="dialog"
             aria-label={tr('Studio controls')}
-            className="ascent-sheet-in fixed md:absolute left-2 right-2 md:left-1/2 md:right-auto md:-translate-x-1/2 md:w-[min(800px,94vw)] bottom-[66px] sm:bottom-[70px] z-20 bg-[#0B1130] border border-[#232E66] rounded-2xl shadow-2xl overflow-hidden text-[#F3F1FF]"
+            className="ascent-sheet-in fixed md:absolute left-2 right-2 md:left-1/2 md:right-auto md:-translate-x-1/2 md:w-[min(800px,94vw)] bottom-[78px] sm:bottom-[86px] z-20 bg-[#0B1130] border border-[#232E66] rounded-2xl shadow-2xl overflow-hidden text-[#F3F1FF]"
           >
             <div className="px-3.5 py-2 border-b border-[#232E66] flex items-center justify-between gap-2 bg-[#060A1F]">
               <div className="flex items-center gap-2 min-w-0">
@@ -2575,16 +2596,17 @@ export function StudioView({
                       ))}
                     </div>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={handleUndo}
                         disabled={undoStack.length === 0}
                         title={tr('Undo layer change')}
                         aria-label={tr('Undo')}
-                        className="h-7 w-7 flex items-center justify-center rounded-md border border-[#232E66] bg-[#060A1F] text-[#E2DDFF] disabled:opacity-35 hover:border-[#60A5FA] cursor-pointer disabled:cursor-not-allowed"
+                        className="h-9 px-2.5 flex items-center justify-center gap-1 rounded-lg border border-[#232E66] bg-[#060A1F] text-xs font-semibold text-[#E2DDFF] disabled:opacity-35 hover:border-[#60A5FA] cursor-pointer disabled:cursor-not-allowed"
                       >
-                        <Undo2 className="w-3.5 h-3.5" />
+                        <Undo2 className="w-4 h-4" />
+                        <span className="hidden sm:inline">{tr('Undo')}</span>
                       </button>
                       <button
                         type="button"
@@ -2592,9 +2614,10 @@ export function StudioView({
                         disabled={redoStack.length === 0}
                         title={tr('Redo layer change')}
                         aria-label={tr('Redo')}
-                        className="h-7 w-7 flex items-center justify-center rounded-md border border-[#232E66] bg-[#060A1F] text-[#E2DDFF] disabled:opacity-35 hover:border-[#60A5FA] cursor-pointer disabled:cursor-not-allowed"
+                        className="h-9 px-2.5 flex items-center justify-center gap-1 rounded-lg border border-[#232E66] bg-[#060A1F] text-xs font-semibold text-[#E2DDFF] disabled:opacity-35 hover:border-[#60A5FA] cursor-pointer disabled:cursor-not-allowed"
                       >
-                        <Redo2 className="w-3.5 h-3.5" />
+                        <Redo2 className="w-4 h-4" />
+                        <span className="hidden sm:inline">{tr('Redo')}</span>
                       </button>
                       {selectedLayer && (
                         <div className="flex items-center gap-0.5 ml-1 pl-1.5 border-l border-[#232E66]">
@@ -2636,29 +2659,29 @@ export function StudioView({
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center p-0.5 bg-[#060A1F] border border-[#232E66] rounded-lg">
+                    <div className="flex items-center p-0.5 bg-[#060A1F] border border-[#232E66] rounded-xl">
                       <button
                         type="button"
                         onClick={() => setInteractionMode('rotate')}
-                        className={`px-3 min-h-[36px] text-xs font-medium rounded-md inline-flex items-center gap-1.5 cursor-pointer ${
+                        className={`px-3.5 min-h-[40px] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer ${
                           interactionMode === 'rotate'
                             ? 'bg-[#121A44] text-white'
                             : 'text-[#A7B0D6] hover:text-[#F3F1FF]'
                         }`}
                       >
-                        <RotateCw className="w-3.5 h-3.5" />
+                        <RotateCw className="w-4 h-4" />
                         {tr('Rotate 3D')}
                       </button>
                       <button
                         type="button"
                         onClick={() => setInteractionMode('move')}
-                        className={`px-3 min-h-[36px] text-xs font-medium rounded-md inline-flex items-center gap-1.5 cursor-pointer ${
+                        className={`px-3.5 min-h-[40px] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer ${
                           interactionMode === 'move'
                             ? 'bg-[#9333EA] text-white'
                             : 'text-[#A7B0D6] hover:text-[#F3F1FF]'
                         }`}
                       >
-                        <Move className="w-3.5 h-3.5" />
+                        <Move className="w-4 h-4" />
                         {tr('Drag Art')}
                       </button>
                     </div>
@@ -2667,25 +2690,26 @@ export function StudioView({
                       <button
                         type="button"
                         onClick={() => setShowHandles((v) => !v)}
-                        className={`px-2.5 min-h-[36px] text-xs font-medium rounded-lg border inline-flex items-center gap-1.5 cursor-pointer ${
+                        className={`px-3 min-h-[38px] text-xs font-semibold rounded-lg border inline-flex items-center gap-1.5 cursor-pointer ${
                           showHandles
                             ? 'bg-[#121A44] text-[#F3F1FF] border-[#A855F7]/70'
                             : 'bg-[#060A1F] text-[#A7B0D6] border-[#232E66]'
                         }`}
                       >
-                        {showHandles ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                        {showHandles ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
                         {showHandles ? tr('Box On') : tr('Box Off')}
                       </button>
 
                       <button
                         type="button"
                         onClick={() => setAutoSpin((v) => !v)}
-                        className={`px-2.5 min-h-[36px] text-xs font-medium rounded-lg border cursor-pointer ${
+                        className={`px-3 min-h-[38px] text-xs font-semibold rounded-lg border inline-flex items-center gap-1.5 cursor-pointer ${
                           autoSpin
                             ? 'bg-[#9333EA] text-white border-[#A855F7]'
                             : 'bg-[#060A1F] text-[#E2DDFF] border-[#232E66]'
                         }`}
                       >
+                        <Rotate3d className="w-4 h-4" />
                         {autoSpin ? tr('Spinning') : tr('Spin')}
                       </button>
 
@@ -2695,9 +2719,9 @@ export function StudioView({
                           if (!clothPhysicsEnabled) setClothPhysicsEnabled(true);
                           clothPhysics.triggerShake(1.3);
                         }}
-                        className="px-2.5 min-h-[36px] text-xs font-medium text-[#C084FC] bg-[#060A1F] border border-[#232E66] hover:border-[#A855F7] rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                        className="px-3 min-h-[38px] text-xs font-semibold text-[#C084FC] bg-[#060A1F] border border-[#232E66] hover:border-[#A855F7] rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
                       >
-                        <Waves className="w-3.5 h-3.5" />
+                        <Waves className="w-4 h-4" />
                         {tr('Shake')}
                       </button>
 
@@ -2708,18 +2732,18 @@ export function StudioView({
                           viewportRef.current?.resetCamera();
                         }}
                         aria-label={tr('Reset 3D view')}
-                        className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-[#E2DDFF] bg-[#060A1F] border border-[#232E66] rounded-lg cursor-pointer hover:border-[#A855F7]"
+                        className="p-2 min-h-[38px] min-w-[38px] flex items-center justify-center text-[#E2DDFF] bg-[#060A1F] border border-[#232E66] rounded-lg cursor-pointer hover:border-[#A855F7]"
                       >
-                        <RotateCcw className="w-3.5 h-3.5" />
+                        <RotateCcw className="w-4 h-4" />
                       </button>
 
                       <button
                         type="button"
                         onClick={handleExportPng}
                         aria-label={tr('Download PNG')}
-                        className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-[#E2DDFF] bg-[#060A1F] border border-[#232E66] rounded-lg cursor-pointer hover:border-[#A855F7]"
+                        className="p-2 min-h-[38px] min-w-[38px] flex items-center justify-center text-[#E2DDFF] bg-[#060A1F] border border-[#232E66] rounded-lg cursor-pointer hover:border-[#A855F7]"
                       >
-                        <Download className="w-3.5 h-3.5" />
+                        <Download className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
@@ -2887,31 +2911,32 @@ export function StudioView({
                           <button
                             type="button"
                             onClick={() => updateSelectedLayer({ x: 0, y: 0.1, rotation: 0 })}
-                            className="px-2.5 min-h-[34px] text-xs bg-[#060A1F] border border-[#232E66] rounded-lg cursor-pointer hover:border-[#A855F7]"
+                            className="px-3 min-h-[38px] text-xs font-semibold bg-[#060A1F] border border-[#232E66] rounded-lg inline-flex items-center gap-1.5 cursor-pointer hover:border-[#A855F7]"
                           >
+                            <Crosshair className="w-3.5 h-3.5 text-[#C084FC]" />
                             {tr('Center')}
                           </button>
                           <button
                             type="button"
                             onClick={handleDuplicateLayer}
-                            className="px-2.5 min-h-[34px] text-xs bg-[#060A1F] border border-[#232E66] rounded-lg inline-flex items-center gap-1 cursor-pointer hover:border-[#60A5FA]"
+                            className="px-3 min-h-[38px] text-xs font-semibold bg-[#060A1F] border border-[#232E66] rounded-lg inline-flex items-center gap-1.5 cursor-pointer hover:border-[#60A5FA]"
                           >
-                            <Copy className="w-3 h-3 text-[#60A5FA]" />
+                            <Copy className="w-3.5 h-3.5 text-[#60A5FA]" />
                             {tr('Duplicate')}
                           </button>
                           <button
                             type="button"
                             onClick={handleMirrorToOppositeSide}
-                            className="px-2.5 min-h-[34px] text-xs bg-[#060A1F] border border-[#232E66] rounded-lg inline-flex items-center gap-1 cursor-pointer hover:border-[#A855F7]"
+                            className="px-3 min-h-[38px] text-xs font-semibold bg-[#060A1F] border border-[#232E66] rounded-lg inline-flex items-center gap-1.5 cursor-pointer hover:border-[#A855F7]"
                           >
-                            <FlipHorizontal2 className="w-3 h-3" />
+                            <FlipHorizontal2 className="w-3.5 h-3.5 text-[#C084FC]" />
                             {tr('Mirror Side')}
                           </button>
                           <button
                             type="button"
                             onClick={() => handleDeleteLayer(selectedLayer.id)}
                             aria-label={tr('Delete selected design')}
-                            className="px-2.5 min-h-[34px] text-xs font-semibold text-red-400 bg-[#060A1F] border border-[#232E66] rounded-lg cursor-pointer hover:border-red-500 inline-flex items-center gap-1"
+                            className="px-3 min-h-[38px] text-xs font-semibold text-red-400 bg-[#060A1F] border border-[#232E66] rounded-lg cursor-pointer hover:border-red-500 inline-flex items-center gap-1.5"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             {tr('Delete')}
@@ -2963,24 +2988,26 @@ export function StudioView({
                           <button
                             type="button"
                             onClick={() => setSnapToGrid((v) => !v)}
-                            className={`h-8 px-2.5 rounded-lg border text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                            className={`h-9 px-3 rounded-lg border text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                               snapToGrid
                                 ? 'bg-[#2563EB] text-white border-[#60A5FA]'
                                 : 'bg-[#060A1F] text-[#A7B0D6] border-[#232E66] hover:border-[#60A5FA]'
                             }`}
                           >
-                            {tr('Snap')} {snapToGrid ? 'On' : 'Off'}
+                            <Magnet className="w-3.5 h-3.5" />
+                            <span>{tr('Snap')} {snapToGrid ? 'On' : 'Off'}</span>
                           </button>
                           <button
                             type="button"
                             onClick={() => setShowGuides((v) => !v)}
-                            className={`h-8 px-2.5 rounded-lg border text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                            className={`h-9 px-3 rounded-lg border text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                               showGuides
                                 ? 'bg-[#9333EA] text-white border-[#C084FC]'
                                 : 'bg-[#060A1F] text-[#A7B0D6] border-[#232E66] hover:border-[#A855F7]'
                             }`}
                           >
-                            {tr('Guides')}
+                            <LayoutGrid className="w-3.5 h-3.5" />
+                            <span>{tr('Guides')}</span>
                           </button>
                         </div>
                         <div className="text-[10.5px] text-[#94A3B8] tabular-nums truncate">
@@ -3078,7 +3105,7 @@ export function StudioView({
 
         {/* Optional Compact Popular Items Quick-Switch Shelf */}
         {!stripHidden && popularShelfOpen && (
-          <div className="fixed md:absolute left-2 right-2 bottom-[66px] sm:bottom-[68px] z-20 rounded-2xl border border-[#232E66] bg-[#080F2B]/96 p-2.5 shadow-2xl">
+          <div className="fixed md:absolute left-2 right-2 bottom-[78px] sm:bottom-[86px] z-20 rounded-2xl border border-[#232E66] bg-[#080F2B]/96 p-2.5 shadow-2xl">
             <div className="flex items-center justify-between mb-2 px-1">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#93C5FD]">
                 {tr('Popular 3D Items — Quick Switch')}
@@ -3123,8 +3150,8 @@ export function StudioView({
 
         {/* CLEAN BOTTOM STUDIO DOCK */}
         {!stripHidden ? (
-          <div className="fixed md:absolute left-2 right-2 md:left-1/2 md:-translate-x-1/2 md:w-auto bottom-2.5 z-20 flex justify-center pointer-events-none">
-            <div className="pointer-events-auto w-full md:w-auto bg-[#060A1F] border border-[#232E66] rounded-2xl shadow-2xl p-1 flex items-center justify-between md:justify-center gap-1">
+          <div className="fixed md:absolute left-2 right-2 md:left-1/2 md:-translate-x-1/2 md:w-auto bottom-3 z-20 flex justify-center pointer-events-none">
+            <div className="pointer-events-auto w-full md:w-auto bg-[#060A1F] border border-[#232E66] rounded-2xl shadow-2xl p-1.5 flex items-center justify-between md:justify-center gap-1.5">
               <button
                 type="button"
                 data-testid="dock-designs-or-kit"
@@ -3132,14 +3159,14 @@ export function StudioView({
                   setPopularShelfOpen(false);
                   toggleSheet('designs');
                 }}
-                className={`flex-1 md:flex-initial px-2 sm:px-3.5 min-h-[44px] md:min-h-[38px] text-[11px] sm:text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                className={`flex-1 md:flex-initial px-3 sm:px-6 min-h-[52px] sm:min-h-[56px] text-xs sm:text-sm font-bold rounded-xl inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-all ${
                   activeSheet === 'designs'
-                    ? 'bg-[#2563EB] text-white'
-                    : 'text-[#F3F1FF] hover:bg-[#121A44]'
+                    ? 'bg-[#2563EB] text-white shadow-[0_0_24px_rgba(37,99,235,0.5)]'
+                    : 'bg-[#121A44] text-[#F3F1FF] border border-[#3B82F6]/50 hover:bg-[#1E2B6B]'
                 }`}
               >
                 <Palette
-                  className={`w-3.5 h-3.5 shrink-0 ${
+                  className={`w-4 h-4 sm:w-5 sm:h-5 shrink-0 ${
                     activeSheet === 'designs' ? 'text-white' : 'text-[#60A5FA]'
                   }`}
                 />
@@ -3153,17 +3180,17 @@ export function StudioView({
                   setPopularShelfOpen(false);
                   toggleSheet('cloth');
                 }}
-                className={`flex-1 md:flex-initial px-2 sm:px-3.5 min-h-[44px] md:min-h-[38px] text-[11px] sm:text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                className={`flex-1 md:flex-initial px-2.5 sm:px-5 min-h-[50px] sm:min-h-[54px] text-xs sm:text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap cursor-pointer transition-colors ${
                   activeSheet === 'cloth'
-                    ? 'bg-[#2563EB] text-white'
+                    ? 'bg-[#2563EB] text-white shadow-[0_0_20px_rgba(37,99,235,0.4)]'
                     : 'text-[#F3F1FF] hover:bg-[#121A44]'
                 }`}
               >
                 <GarmentSilhouetteIcon
                   garment={config.garment}
-                  className="w-3.5 h-3.5 shrink-0"
+                  className="w-4 h-4 sm:w-5 sm:h-5 shrink-0"
                 />
-                <span className="truncate max-w-[74px] sm:max-w-none">
+                <span className="truncate max-w-[78px] sm:max-w-none">
                   {localizeGarmentLabel(config.garment, locale, activeGarmentMeta.label)}
                 </span>
               </button>
@@ -3172,13 +3199,11 @@ export function StudioView({
                 type="button"
                 onClick={handleCycleSide}
                 title={t.studioPrintSide}
-                className="flex-1 md:flex-initial px-2 sm:px-3.5 min-h-[44px] md:min-h-[38px] text-[11px] sm:text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer text-[#F3F1FF] hover:bg-[#121A44] transition-colors"
+                className="flex-1 md:flex-initial px-2.5 sm:px-5 min-h-[50px] sm:min-h-[54px] text-xs sm:text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap cursor-pointer text-[#F3F1FF] hover:bg-[#121A44] transition-colors"
               >
-                <FlipHorizontal2 className="w-3.5 h-3.5 text-[#C084FC] shrink-0" />
-                <span className="truncate max-w-[68px] sm:max-w-none">
-                  {locale === 'en'
-                    ? localizeSideLabel(config.activeSide, locale)
-                    : localizeSideLabel(config.activeSide, locale)}
+                <FlipHorizontal2 className="w-4 h-4 sm:w-5 sm:h-5 text-[#C084FC] shrink-0" />
+                <span className="truncate max-w-[72px] sm:max-w-none">
+                  {localizeSideLabel(config.activeSide, locale)}
                 </span>
               </button>
 
@@ -3188,14 +3213,14 @@ export function StudioView({
                   setPopularShelfOpen(false);
                   toggleSheet('adjust');
                 }}
-                className={`flex-1 md:flex-initial px-2 sm:px-3.5 min-h-[44px] md:min-h-[38px] text-[11px] sm:text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                className={`flex-1 md:flex-initial px-2.5 sm:px-5 min-h-[50px] sm:min-h-[54px] text-xs sm:text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap cursor-pointer transition-colors ${
                   activeSheet === 'adjust'
-                    ? 'bg-[#2563EB] text-white'
+                    ? 'bg-[#2563EB] text-white shadow-[0_0_20px_rgba(37,99,235,0.4)]'
                     : 'text-[#F3F1FF] hover:bg-[#121A44]'
                 }`}
               >
                 <SlidersHorizontal
-                  className={`w-3.5 h-3.5 shrink-0 ${
+                  className={`w-4 h-4 sm:w-5 sm:h-5 shrink-0 ${
                     activeSheet === 'adjust' ? 'text-white' : 'text-[#60A5FA]'
                   }`}
                 />
@@ -3210,13 +3235,13 @@ export function StudioView({
                   setPopularShelfOpen((v) => !v);
                 }}
                 title={tr('Toggle Popular Items shelf')}
-                className={`hidden sm:inline-flex px-3 min-h-[38px] text-xs font-semibold rounded-xl items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                className={`hidden sm:inline-flex px-4 min-h-[54px] text-xs sm:text-sm font-semibold rounded-xl items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors ${
                   popularShelfOpen
-                    ? 'bg-[#7C3AED] text-white'
+                    ? 'bg-[#7C3AED] text-white shadow-[0_0_20px_rgba(124,58,237,0.4)]'
                     : 'text-[#F3F1FF] hover:bg-[#121A44]'
                 }`}
               >
-                <Grid2x2 className={`w-3.5 h-3.5 ${popularShelfOpen ? 'text-white' : 'text-[#C084FC]'}`} />
+                <Grid2x2 className={`w-4 h-4 sm:w-5 sm:h-5 ${popularShelfOpen ? 'text-white' : 'text-[#C084FC]'}`} />
                 <span>{tr('Popular')}</span>
               </button>
             </div>
@@ -3225,9 +3250,10 @@ export function StudioView({
           <button
             type="button"
             onClick={() => setStripHidden(false)}
-            className="fixed md:absolute left-1/2 -translate-x-1/2 bottom-2.5 z-20 px-4 min-h-[40px] bg-[#0B1130] border border-[#232E66] rounded-xl text-xs font-semibold text-[#F3F1FF] shadow-xl cursor-pointer"
+            className="fixed md:absolute left-1/2 -translate-x-1/2 bottom-3 z-20 px-5 min-h-[48px] bg-[#0B1130] border border-[#3B82F6]/60 hover:bg-[#121A44] rounded-xl text-sm font-bold text-[#F3F1FF] shadow-xl inline-flex items-center gap-2 cursor-pointer"
           >
-            {tr('Show Controls')}
+            <Eye className="w-4 h-4 text-[#60A5FA]" />
+            <span>{tr('Show Controls')}</span>
           </button>
         )}
       </div>
@@ -3866,9 +3892,10 @@ export function StudioView({
                             <button
                               type="button"
                               onClick={() => onRemoveCartItem(item.id)}
-                              className="text-xs text-red-400 hover:underline cursor-pointer"
+                              className="text-xs font-medium text-red-400 hover:text-red-300 inline-flex items-center gap-1 cursor-pointer"
                             >
-                              {tr('Remove')}
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>{tr('Remove')}</span>
                             </button>
                           </div>
                         </div>
@@ -3900,9 +3927,10 @@ export function StudioView({
                       disabled={promoValidating}
                       onClick={() => void handleApplyPromoCode()}
                       data-testid="apply-promo-btn"
-                      className="px-3 py-2 text-xs font-semibold bg-[#121A44] border border-[#A855F7]/60 text-[#F3F1FF] hover:bg-[#9333EA] rounded-lg cursor-pointer disabled:opacity-60"
+                      className="px-3.5 py-2 text-xs font-semibold bg-[#121A44] border border-[#A855F7]/60 text-[#F3F1FF] hover:bg-[#9333EA] rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                     >
-                      {promoValidating ? '...' : tr('Apply')}
+                      <Tag className="w-3.5 h-3.5 text-[#C084FC]" />
+                      <span>{promoValidating ? '...' : tr('Apply')}</span>
                     </button>
                   </div>
                   {promoFeedback && (
@@ -3942,9 +3970,10 @@ export function StudioView({
                     setCheckoutError(null);
                     setCheckoutMode(true);
                   }}
-                  className="w-full py-3 text-sm font-semibold bg-[#9333EA] text-white rounded-lg hover:bg-[#A855F7] cursor-pointer"
+                  className="w-full py-3.5 min-h-[48px] text-sm sm:text-base font-bold bg-[#9333EA] text-white rounded-xl hover:bg-[#A855F7] inline-flex items-center justify-center gap-2 shadow-[0_0_24px_rgba(147,51,234,0.45)] cursor-pointer"
                 >
-                  {t.proceedToCheckout}
+                  <CreditCard className="w-5 h-5" />
+                  <span>{t.proceedToCheckout}</span>
                 </button>
               </div>
             )}
@@ -4021,9 +4050,10 @@ export function StudioView({
                           setDualViewOpen(false);
                           handleSelectSide(viewSide);
                         }}
-                        className="rounded-lg bg-[#2563EB] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#1D4ED8] cursor-pointer"
+                        className="rounded-xl bg-[#2563EB] px-4 py-2 min-h-[38px] text-xs font-bold text-white hover:bg-[#1D4ED8] inline-flex items-center gap-1.5 cursor-pointer"
                       >
-                        {tr('Edit')} {viewSide === 'front' ? tr('Front') : tr('Back')}
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>{tr('Edit')} {viewSide === 'front' ? tr('Front') : tr('Back')}</span>
                       </button>
                     </div>
                   </div>

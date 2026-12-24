@@ -126,6 +126,36 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidUserDesign(data, userId, designId) {
+      return data.keys().hasAll([
+        'id', 'uid', 'name', 'originalFileName', 'mimeType', 'ext',
+        'fileSizeBytes', 'width', 'height', 'storageKey', 'hasThumb',
+        'removeBg', 'bgMode', 'bgTolerance', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'uid', 'name', 'originalFileName', 'mimeType', 'ext',
+        'fileSizeBytes', 'width', 'height', 'storageKey', 'hasThumb',
+        'removeBg', 'bgMode', 'bgTolerance', 'createdAt', 'updatedAt'
+      ])
+      && data.id is string && data.id == designId && isValidId(data.id)
+      && data.uid is string && data.uid == userId && isValidId(data.uid)
+      && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+      && data.originalFileName is string && data.originalFileName.size() >= 1 && data.originalFileName.size() <= 120
+      && data.mimeType in ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+      && data.ext in ['png', 'jpg', 'webp', 'gif']
+      && data.fileSizeBytes is int && data.fileSizeBytes >= 1 && data.fileSizeBytes <= 10485760
+      && data.width is int && data.width >= 1 && data.width <= 20000
+      && data.height is int && data.height >= 1 && data.height <= 20000
+      && data.storageKey is string && data.storageKey.size() >= 5 && data.storageKey.size() <= 140
+      && data.storageKey.matches('^[a-zA-Z0-9_\\-]+\\.(png|jpg|webp|gif)$')
+      && data.hasThumb is bool
+      && data.removeBg is bool
+      && data.bgMode in ['edge', 'white', 'dark']
+      && data.bgTolerance is int && data.bgTolerance >= 10 && data.bgTolerance <= 95
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
     function isValidOrderRecord(data, userId, orderId) {
       return data.keys().hasAll([
         'id', 'uid', 'orderNumber', 'customerName', 'customerEmail', 'phone',
@@ -270,6 +300,36 @@ service cloud.firestore {
           && incoming().createdAt == request.time;
         allow update: if false;
         allow delete: if isValidId(userId) && isValidId(lookId) && isOwner(userId);
+      }
+
+      match /designs/{designId} {
+        allow get: if isValidId(userId) && isValidId(designId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(designId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && isValidUserDesign(incoming(), userId, designId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(designId)
+          && isOwner(userId)
+          && isValidUserDesign(incoming(), userId, designId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'removeBg', 'bgMode', 'bgTolerance', 'updatedAt'])
+          && incoming().id == existing().id
+          && incoming().uid == existing().uid
+          && incoming().originalFileName == existing().originalFileName
+          && incoming().mimeType == existing().mimeType
+          && incoming().ext == existing().ext
+          && incoming().fileSizeBytes == existing().fileSizeBytes
+          && incoming().width == existing().width
+          && incoming().height == existing().height
+          && incoming().storageKey == existing().storageKey
+          && incoming().hasThumb == existing().hasThumb
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(userId) && isValidId(designId) && isOwner(userId);
       }
 
       match /orders/{orderId} {

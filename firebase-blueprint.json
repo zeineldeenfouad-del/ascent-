@@ -173,6 +173,47 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "senderEmail", "senderName", "message", "status", "createdAt"]
+    },
+    "UserDesign": {
+      "title": "UserDesign",
+      "description": "Private customer-owned uploaded artwork metadata stored under the user's account. Binary image bytes stay in authenticated owner-only server storage.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "originalFileName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mimeType": { "type": "string", "enum": ["image/png", "image/jpeg", "image/webp", "image/gif"] },
+        "ext": { "type": "string", "enum": ["png", "jpg", "webp", "gif"] },
+        "fileSizeBytes": { "type": "integer", "minimum": 1, "maximum": 10485760 },
+        "width": { "type": "integer", "minimum": 1, "maximum": 20000 },
+        "height": { "type": "integer", "minimum": 1, "maximum": 20000 },
+        "storageKey": { "type": "string", "minLength": 5, "maxLength": 140, "pattern": "^[a-zA-Z0-9_\\-]+\\.(png|jpg|webp|gif)$" },
+        "hasThumb": { "type": "boolean" },
+        "removeBg": { "type": "boolean" },
+        "bgMode": { "type": "string", "enum": ["edge", "white", "dark"] },
+        "bgTolerance": { "type": "integer", "minimum": 10, "maximum": 95 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "uid",
+        "name",
+        "originalFileName",
+        "mimeType",
+        "ext",
+        "fileSizeBytes",
+        "width",
+        "height",
+        "storageKey",
+        "hasThumb",
+        "removeBg",
+        "bgMode",
+        "bgTolerance",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -191,6 +232,10 @@
     "/users/{userId}/looks/{lookId}": {
       "schema": { "$ref": "#/entities/SavedLook" },
       "description": "Owner-only bookmarked 3D garments in the studio locker."
+    },
+    "/users/{userId}/designs/{designId}": {
+      "schema": { "$ref": "#/entities/UserDesign" },
+      "description": "Owner-only permanent My Designs library metadata. Never publicly readable."
     },
     "/users/{userId}/orders/{orderId}": {
       "schema": { "$ref": "#/entities/OrderRecord" },
