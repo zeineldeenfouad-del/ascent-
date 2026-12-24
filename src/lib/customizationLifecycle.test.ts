@@ -3,7 +3,8 @@ import test from 'node:test';
 import { createDefaultStore, type AscentStoreData } from '../../server/marketplaceStore.ts';
 import { enqueueOrderProductionJobs, runProductionJob } from '../../server/productionQueue.ts';
 import type { OrderRecord } from '../types/studio.ts';
-import { buildCartDesignSignature, validateAndRecomputeCartOrder } from './pricing.ts';
+import { buildCartDesignSignature, priceStudioPiece, validateAndRecomputeCartOrder } from './pricing.ts';
+import { PRINT_TECHNIQUES } from './printTechniques.ts';
 import { isSafeModelFilename, validate3dModelBuffer } from './productAssets.ts';
 
 test('USDZ filename allowlist and ZIP header validation protect manifest uploads', () => {
@@ -190,5 +191,26 @@ test('enqueueOrderProductionJobs and runProductionJob generate all 4 real format
   for (const art of completed.artifacts) {
     assert.ok(art.byteLength > 100);
     assert.equal(art.sha256.length, 64);
+  }
+});
+
+test('the Studio price for one piece is the price checkout charges, for every print technique', () => {
+  const layers = [
+    { id: 'a', designId: 'ascent_01', side: 'front' as const, kind: 'design' as const, x: 0, y: 0.1, scale: 1.1, rotation: 0 },
+    { id: 'b', designId: '', side: 'back' as const, kind: 'custom_name' as const, customText: 'ALI', x: 0, y: 0, scale: 0.7, rotation: 10 },
+  ];
+  const options = {
+    priceOverrides: { hoodie: { price: 33.33 } },
+    customizationPricing: {
+      designTierPrices: { small: 1, medium: 3, large: 7, xlarge: 11 },
+      nameTierPrices: { small: 2, medium: 5, large: 9 },
+    },
+  };
+  for (const printTechnique of [undefined, ...PRINT_TECHNIQUES.map((t) => t.id)]) {
+    const config = { garment: 'hoodie' as const, color: 'black' as const, size: 'L' as const, printTechnique, layers };
+    const studio = priceStudioPiece(config, options);
+    const checkout = validateAndRecomputeCartOrder([{ id: 'x', quantity: 1, config }], undefined, options);
+    assert.equal(studio.unitPrice, checkout.totalAmount, String(printTechnique));
+    assert.equal(studio.printSurchargeUsd > 0, printTechnique !== undefined && printTechnique !== 'dtg');
   }
 });

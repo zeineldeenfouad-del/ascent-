@@ -78,7 +78,7 @@ import {
 import {
   applyPromoDiscount,
   calculateBulkLinePricing,
-  calculateGarmentCustomizationPrice,
+  priceStudioPiece,
   DESIGN_TIER_LABELS,
   DESIGN_TIER_PRICES,
   getLayerPrice,
@@ -470,25 +470,10 @@ export function StudioView({
     [customizationPricing],
   );
 
-  const pricingBreakdown = useMemo(() => {
-    const raw = calculateGarmentCustomizationPrice({
-      garment: config.garment,
-      color: config.color,
-      size: config.size,
-      layers: config.layers,
-      customizationPricing: resolvedCustomPricing,
-    });
-    const ov = priceOverrides?.[config.garment];
-    if (ov && Number.isFinite(ov.price) && ov.price > 0 && ov.price !== raw.basePrice) {
-      const basePrice = Math.round(ov.price * 100) / 100;
-      return {
-        ...raw,
-        basePrice,
-        unitPrice: Math.round((basePrice + raw.customizationTotal) * 100) / 100,
-      };
-    }
-    return raw;
-  }, [config.garment, config.color, config.size, config.layers, priceOverrides, resolvedCustomPricing]);
+  const pricingBreakdown = useMemo(
+    () => priceStudioPiece(config, { priceOverrides, customizationPricing: resolvedCustomPricing }),
+    [config, priceOverrides, resolvedCustomPricing],
+  );
 
   const baseOrderSummary = useMemo(
     () =>
@@ -1606,7 +1591,7 @@ export function StudioView({
                           {tr('Added Designs')} ({pricingBreakdown.designCount})
                         </span>
                         <span className="text-[#F3F1FF]">
-                          +{money(pricingBreakdown.designsTotal)}
+                          +{money(pricingBreakdown.designsTotal - pricingBreakdown.printSurchargeUsd)}
                         </span>
                       </div>
 
@@ -1639,6 +1624,17 @@ export function StudioView({
                       +{money(pricingBreakdown.namesTotal)}
                     </span>
                   </div>
+
+                  {pricingBreakdown.printSurchargeUsd > 0 && (
+                    <div className="flex items-center justify-between text-[#A7B0D6]">
+                      <span className="font-sans">
+                        {tr('Print technique')} ({getPrintTechnique(config.printTechnique).shortLabel})
+                      </span>
+                      <span className="text-[#F3F1FF]">
+                        +{money(pricingBreakdown.printSurchargeUsd)}
+                      </span>
+                    </div>
+                  )}
 
                   {pricingBreakdown.nameCount > 0 && (
                     <div className="pl-2.5 space-y-1 border-l border-[#232E66] text-[10px] text-[#A7B0D6]">
@@ -3742,11 +3738,8 @@ export function StudioView({
                     const gMeta = GARMENT_CATALOG.find((g) => g.id === item.config.garment);
                     const itemBreakdown =
                       item.pricingBreakdown ??
-                      calculateGarmentCustomizationPrice({
-                        garment: item.config.garment,
-                        color: item.config.color,
-                        size: item.config.size,
-                        layers: item.config.layers,
+                      priceStudioPiece(item.config, {
+                        priceOverrides,
                         customizationPricing: resolvedCustomPricing,
                       });
                     return (

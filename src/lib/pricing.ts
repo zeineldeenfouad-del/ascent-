@@ -427,6 +427,69 @@ export function calculateGarmentCustomizationPrice(params: {
   };
 }
 
+/** What the chosen print technique adds to one piece. Standard DTG printing costs nothing extra. */
+export function layersTechniqueSurchargeUsd(params: {
+  garment: GarmentType;
+  size: GarmentSize;
+  layers: PlacedDesign[];
+  technique?: string;
+  quantity?: number;
+}): number {
+  const techniqueId = getPrintTechnique(params.technique).id;
+  if (techniqueId === 'dtg' || params.layers.length === 0) return 0;
+  const zones = defaultPrintZonesForGarment(params.garment);
+  let total = 0;
+  for (const l of params.layers) {
+    const zone = zones.find((z) => z.side === l.side) ?? zones[0];
+    const phys = normalizedToPhysicalPlacement(
+      zone,
+      {
+        x: Number(l.x) || 0,
+        y: Number(l.y) || 0,
+        scale: Number(l.scale) || 0.85,
+        rotation: Number(l.rotation) || 0,
+      },
+      params.size,
+    );
+    total += calculateTechniqueSurchargeUsd(techniqueId, phys.areaMm2, params.quantity ?? 1);
+  }
+  return roundMoney(total);
+}
+
+/** Price of one Studio piece as checkout will charge it: the shop's own garment price plus the print technique. */
+export function priceStudioPiece(
+  config: Pick<StudioConfig, 'garment' | 'color' | 'size' | 'layers' | 'printTechnique'>,
+  options?: {
+    priceOverrides?: Partial<Record<GarmentType, { price: number }>>;
+    customizationPricing?: CustomizationPricingConfig;
+  },
+): GarmentPricingBreakdown & { printSurchargeUsd: number } {
+  const raw = calculateGarmentCustomizationPrice({
+    ...config,
+    customizationPricing: options?.customizationPricing,
+  });
+  const override = options?.priceOverrides?.[config.garment];
+  const basePrice =
+    override && Number.isFinite(override.price) && override.price > 0
+      ? roundMoney(override.price)
+      : raw.basePrice;
+  const printSurchargeUsd = layersTechniqueSurchargeUsd({
+    garment: config.garment,
+    size: config.size,
+    layers: config.layers,
+    technique: config.printTechnique,
+  });
+  const customizationTotal = roundMoney(raw.customizationTotal + printSurchargeUsd);
+  return {
+    ...raw,
+    basePrice,
+    designsTotal: roundMoney(raw.designsTotal + printSurchargeUsd),
+    customizationTotal,
+    unitPrice: roundMoney(basePrice + customizationTotal),
+    printSurchargeUsd,
+  };
+}
+
 export interface RecomputedOrderItem {
   id: string;
   garment: GarmentType;
@@ -699,25 +762,9 @@ export function validateAndRecomputeCartOrder(
     const techniqueId: PrintTechniqueId | undefined = printTechniqueRaw
       ? getPrintTechnique(printTechniqueRaw).id
       : undefined;
-    let printSurchargeUsd = 0;
-    if (techniqueId && techniqueId !== 'dtg' && layers.length > 0) {
-      const zones = defaultPrintZonesForGarment(garment);
-      for (const l of layers) {
-        const zone = zones.find((z) => z.side === l.side) ?? zones[0];
-        const phys = normalizedToPhysicalPlacement(
-          zone,
-          {
-            x: Number(l.x) || 0,
-            y: Number(l.y) || 0,
-            scale: Number(l.scale) || 0.85,
-            rotation: Number(l.rotation) || 0,
-          },
-          size,
-        );
-        printSurchargeUsd += calculateTechniqueSurchargeUsd(techniqueId, phys.areaMm2, quantity);
-      }
-      printSurchargeUsd = roundMoney(printSurchargeUsd);
-    }
+    const printSurchargeUsd = techniqueId
+      ? layersTechniqueSurchargeUsd({ garment, size, layers, technique: techniqueId, quantity })
+      : 0;
 
     const breakdown: GarmentPricingBreakdown =
       effectiveBase !== rawBreakdown.basePrice || printSurchargeUsd > 0

@@ -5,6 +5,7 @@ import type { OrderRecord } from '../types/studio.ts';
 import {
   getEffectiveCodRecord,
   isCodOrder,
+  orderRevenueUsd,
   orderUsdToIqd,
   recordCourierCodUpdate,
   summarizeCourierCodLedger,
@@ -248,4 +249,21 @@ test('dinar totals use the rate each order was placed at, not today\'s rate', ()
   assert.equal(totalsIqd.uncollectedIqd, 67_500 + 16_000);
   assert.equal(couriers.length, 1);
   assert.equal(couriers[0].owedToShopIqd, 70_000);
+});
+
+test('revenue leaves out cancelled orders and whatever was refunded', () => {
+  const order = makeOrder({ totalAmount: 120, lockedUsdToIqdRate: 1500, totalIqdAtOrder: 180_000 });
+  const refund = (refundAmountUsd?: number) =>
+    makeMeta({
+      marketplaceStatus: 'delivered',
+      returnRequest: { type: 'return', reason: 'Too small', status: 'refunded', requestedAt: 1, refundAmountUsd },
+    });
+
+  assert.equal(orderRevenueUsd(order), 120);
+  assert.equal(orderRevenueUsd(order, makeMeta()), 120);
+  assert.equal(orderRevenueUsd(order, makeMeta({ marketplaceStatus: 'cancelled' })), 0);
+  assert.equal(orderRevenueUsd(order, refund(20)), 100);
+  assert.equal(orderRevenueUsd(order, refund()), 0);
+  assert.equal(orderUsdToIqd(order, orderRevenueUsd(order, refund(20))), 150_000);
+  assert.equal(orderUsdToIqd(order, 0), 0);
 });

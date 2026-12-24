@@ -24,6 +24,19 @@ export function orderUsdToIqd(
   );
 }
 
+/** What the shop keeps from an order: nothing once cancelled, and less whatever was refunded. */
+export function orderRevenueUsd(
+  order: Pick<OrderRecord, 'totalAmount'>,
+  meta?: Partial<Pick<MarketplaceOrderMeta, 'marketplaceStatus' | 'returnRequest'>>,
+): number {
+  const totalUsd = Math.max(0, Number(order.totalAmount) || 0);
+  if (meta?.marketplaceStatus === 'cancelled') return 0;
+  if (meta?.returnRequest?.status === 'refunded') {
+    return money(Math.max(0, totalUsd - (meta.returnRequest.refundAmountUsd ?? totalUsd)));
+  }
+  return money(totalUsd);
+}
+
 export function isCodOrder(order: Pick<OrderRecord, 'paymentMethod'>): boolean {
   return order.paymentMethod === 'cash_whatsapp';
 }

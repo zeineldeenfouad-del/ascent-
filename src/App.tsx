@@ -72,7 +72,6 @@ import {
 } from './lib/i18n';
 import type { EvaluatedActiveEvent } from './lib/events';
 import {
-  calculateTechniqueSurchargeUsd,
   getPrintTechnique,
   type PrintTechniqueId,
 } from './lib/printTechniques';
@@ -94,7 +93,7 @@ import {
   updateWishlistApi,
 } from './lib/marketplaceApi';
 import { buildGarmentPriceOverrides } from './lib/adminPricing';
-import { calculateGarmentCustomizationPrice, MAX_ITEM_QUANTITY, scaleToSizeTier } from './lib/pricing';
+import { MAX_ITEM_QUANTITY, priceStudioPiece, scaleToSizeTier } from './lib/pricing';
 import {
   isAuthorizedAdminEmail,
   type CountryCode,
@@ -279,12 +278,7 @@ function migrateLegacyCartItem(item: CartItem): CartItem {
     };
   }
 
-  const breakdown = calculateGarmentCustomizationPrice({
-    garment: nextConfig.garment,
-    color: nextConfig.color,
-    size: nextConfig.size,
-    layers: nextConfig.layers,
-  });
+  const { printSurchargeUsd, ...breakdown } = priceStudioPiece(nextConfig);
 
   return {
     ...item,
@@ -294,6 +288,7 @@ function migrateLegacyCartItem(item: CartItem): CartItem {
     designsTotal: breakdown.designsTotal,
     namesTotal: breakdown.namesTotal,
     customizationTotal: breakdown.customizationTotal,
+    printSurchargeUsd,
     pricingBreakdown: breakdown,
   };
 }
@@ -1247,40 +1242,11 @@ export default function App() {
       'left_sleeve',
       'right_sleeve',
     ]);
-    const rawBreakdown = calculateGarmentCustomizationPrice({
-      garment: studioConfig.garment,
-      color: studioConfig.color,
-      size: studioConfig.size,
-      layers: studioConfig.layers,
+    const techniqueId: PrintTechniqueId = getPrintTechnique(studioConfig.printTechnique).id;
+    const { printSurchargeUsd, ...breakdown } = priceStudioPiece(studioConfig, {
+      priceOverrides: garmentPriceOverrides,
       customizationPricing: settings.customizationPricing,
     });
-    const techniqueId: PrintTechniqueId = getPrintTechnique(studioConfig.printTechnique).id;
-    let printSurchargeUsd = 0;
-    if (techniqueId !== 'dtg' && studioConfig.layers.length > 0) {
-      const zones = defaultPrintZonesForGarment(studioConfig.garment);
-      for (const l of studioConfig.layers) {
-        const zone = zones.find((z) => z.side === l.side) ?? zones[0];
-        const phys = normalizedToPhysicalPlacement(
-          zone,
-          { x: l.x, y: l.y, scale: l.scale, rotation: l.rotation },
-          studioConfig.size,
-        );
-        printSurchargeUsd += calculateTechniqueSurchargeUsd(techniqueId, phys.areaMm2, 1);
-      }
-      printSurchargeUsd = Math.round(printSurchargeUsd * 100) / 100;
-    }
-    const liveOverride = garmentPriceOverrides[studioConfig.garment];
-    const effectiveBase =
-      liveOverride && Number.isFinite(liveOverride.price) && liveOverride.price > 0
-        ? Math.round(liveOverride.price * 100) / 100
-        : rawBreakdown.basePrice;
-    const breakdown = {
-      ...rawBreakdown,
-      basePrice: effectiveBase,
-      designsTotal: Math.round((rawBreakdown.designsTotal + printSurchargeUsd) * 100) / 100,
-      customizationTotal: Math.round((rawBreakdown.customizationTotal + printSurchargeUsd) * 100) / 100,
-      unitPrice: Math.round((effectiveBase + rawBreakdown.customizationTotal + printSurchargeUsd) * 100) / 100,
-    };
     const manifestId = studioConfig.manifestId || `manifest_${studioConfig.garment}_v1`;
     const manifestVersion = studioConfig.manifestVersion || '1.0.0';
     const itemId = `item_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;

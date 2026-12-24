@@ -9,16 +9,26 @@ import {
   validateGarmentManifest,
   type GarmentAssetManifest,
 } from '../src/lib/garmentManifest.ts';
-import { getGarmentBasePrice } from '../src/lib/pricing.ts';
+import { buildGarmentPriceOverrides } from '../src/lib/adminPricing.ts';
+import { applyEventDiscountToProduct, resolveActiveStoreEvent } from '../src/lib/events.ts';
+import {
+  MAX_ITEM_QUANTITY,
+  validateAndRecomputeCartOrder,
+} from '../src/lib/pricing.ts';
 import { normalizedToPhysicalPlacement } from '../src/lib/printCoordinates.ts';
 import {
   PRINT_TECHNIQUES,
-  calculateTechniqueSurchargeUsd,
   getPrintTechnique,
   type PrintTechniqueId,
 } from '../src/lib/printTechniques.ts';
 import { validate3dModelBuffer } from '../src/lib/productAssets.ts';
-import type { DesignSide, GarmentSize, GarmentType } from '../src/types/studio.ts';
+import {
+  VALID_GARMENT_TYPES,
+  type DesignSide,
+  type GarmentSize,
+  type GarmentType,
+  type PlacedDesign,
+} from '../src/types/studio.ts';
 import { ORDER_STATUS_LABELS } from '../src/lib/marketplace.ts';
 import {
   jobsForOrder,
@@ -153,51 +163,31 @@ export function registerCustomizationRoutes({
       size?: GarmentSize;
       technique?: PrintTechniqueId;
       quantity?: number;
-      layers?: Array<{
-        side?: DesignSide;
-        x?: number;
-        y?: number;
-        scale?: number;
-        rotation?: number;
-      }>;
+      layers?: Array<Partial<PlacedDesign>>;
     };
     const store = readStore();
-    const garmentType: GarmentType = body.garmentType || 'tshirt';
+    const garmentType: GarmentType =
+      body.garmentType && VALID_GARMENT_TYPES.includes(body.garmentType) ? body.garmentType : 'tshirt';
     const size: GarmentSize = body.size || 'M';
     const tech = getPrintTechnique(body.technique);
-    const quantity = Math.max(1, Math.min(500, Math.floor(Number(body.quantity) || 1)));
-    const layers = Array.isArray(body.layers) ? body.layers : [];
+    const quantity = Math.max(1, Math.min(MAX_ITEM_QUANTITY, Math.floor(Number(body.quantity) || 1)));
+    const layers = (Array.isArray(body.layers) ? body.layers : [])
+      .filter((l) => l && typeof l === 'object')
+      .slice(0, 100) as PlacedDesign[];
 
-    const basePriceUsd = getGarmentBasePrice(garmentType);
-    let printSurchargeUsd = 0;
-    const zoneSet = new Set<string>();
-    const layerBreakdown: Array<{ side: DesignSide; areaMm2: number; surchargeUsd: number }> = [];
-
-    for (const l of layers) {
-      const side: DesignSide =
-        l.side === 'back' || l.side === 'left_sleeve' || l.side === 'right_sleeve'
-          ? l.side
-          : 'front';
-      zoneSet.add(side);
-      const zone = getPrintZoneForGarment(store.garmentManifests, garmentType, side);
-      const phys = normalizedToPhysicalPlacement(
-        zone,
-        {
-          x: Number(l.x) || 0,
-          y: Number(l.y) || 0,
-          scale: Number(l.scale) || 0.85,
-          rotation: Number(l.rotation) || 0,
-        },
-        size,
-      );
-      const surcharge = calculateTechniqueSurchargeUsd(tech.id, phys.areaMm2, quantity);
-      printSurchargeUsd += surcharge;
-      layerBreakdown.push({ side, areaMm2: phys.areaMm2, surchargeUsd: surcharge });
-    }
-
-    const extraZoneFeeUsd = Math.max(0, zoneSet.size - 1) * 2.0;
-    const unitPriceUsd = Math.round((basePriceUsd + printSurchargeUsd + extraZoneFeeUsd) * 100) / 100;
-    const totalUsd = Math.round(unitPriceUsd * quantity * 100) / 100;
+    // The same calculation checkout uses, so the proof can never show a different price.
+    const event = resolveActiveStoreEvent(store.events, new Date());
+    const [item] = validateAndRecomputeCartOrder(
+      [{ id: 'proof', quantity, config: { garment: garmentType, size, printTechnique: tech.id, layers } }],
+      undefined,
+      {
+        priceOverrides: buildGarmentPriceOverrides(
+          store.products.map((p) => applyEventDiscountToProduct(p, event)),
+        ),
+        customizationPricing: store.settings.customizationPricing,
+        bulkPricingTiers: store.settings.bulkPricingTiers,
+      },
+    ).items;
 
     res.json({
       garmentType,
@@ -205,14 +195,13 @@ export function registerCustomizationRoutes({
       technique: tech.id,
       techniqueLabel: tech.label,
       quantity,
-      basePriceUsd,
-      printSurchargeUsd: Math.round(printSurchargeUsd * 100) / 100,
-      extraZoneFeeUsd,
-      zoneCount: zoneSet.size,
-      unitPriceUsd,
-      totalUsd,
+      basePriceUsd: item.basePrice,
+      printSurchargeUsd: item.printSurchargeUsd ?? 0,
+      customizationUsd: item.customizationTotal,
+      bulkDiscountPercent: item.bulkDiscountPercent ?? 0,
+      unitPriceUsd: item.unitPrice,
+      totalUsd: item.lineSubtotal,
       requiresDigitization: Boolean(tech.constraints.requiresDigitization),
-      layers: layerBreakdown,
     });
   });
 

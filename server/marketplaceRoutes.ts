@@ -28,7 +28,7 @@ import {
 } from '../src/lib/adminPricing.ts';
 import { adjustProductStock } from '../src/lib/orderPricing.ts';
 import { sanitizeIraqDeliveryZones } from '../src/lib/deliveryZones.ts';
-import { orderUsdToIqd, recordCourierCodUpdate, summarizeCourierCodLedger } from '../src/lib/codLedger.ts';
+import { orderRevenueUsd, orderUsdToIqd, recordCourierCodUpdate, summarizeCourierCodLedger } from '../src/lib/codLedger.ts';
 import {
   MAX_PRODUCT_IMPORT_BYTES,
   applyProductImport,
@@ -1443,10 +1443,10 @@ export function registerMarketplaceRoutes({
     const user = await requireAdmin(req, res);
     if (!user) return;
     const store = readStore();
-    const totalRevenueUsd = store.orders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+    const totalRevenueUsd = store.orders.reduce((sum, o) => sum + orderRevenueUsd(o, store.orderMeta[o.id]), 0);
     const fxNow = currentFxOptions(store);
     const totalRevenueIqd = store.orders.reduce(
-      (sum, o) => sum + orderUsdToIqd(o, Number(o.totalAmount) || 0, fxNow),
+      (sum, o) => sum + orderUsdToIqd(o, orderRevenueUsd(o, store.orderMeta[o.id]), fxNow),
       0,
     );
     const totalViews = store.analyticsEvents.filter((e) => e.type === 'view').length;
@@ -2446,12 +2446,13 @@ export function registerMarketplaceRoutes({
     >();
     const fxNow = currentFxOptions(store);
     for (const o of store.orders) {
-      const spentIqd = orderUsdToIqd(o, Number(o.totalAmount) || 0, fxNow);
+      const spentUsd = orderRevenueUsd(o, store.orderMeta[o.id]);
+      const spentIqd = orderUsdToIqd(o, spentUsd, fxNow);
       const email = o.customerEmail.toLowerCase();
       const prev = byEmail.get(email);
       if (prev) {
         prev.ordersCount += 1;
-        prev.totalSpentUsd = Math.round((prev.totalSpentUsd + (Number(o.totalAmount) || 0)) * 100) / 100;
+        prev.totalSpentUsd = Math.round((prev.totalSpentUsd + spentUsd) * 100) / 100;
         prev.totalSpentIqd += spentIqd;
         prev.lastOrderAt = Math.max(prev.lastOrderAt, o.createdAt);
         if (o.city) prev.cities.add(o.city);
@@ -2461,7 +2462,7 @@ export function registerMarketplaceRoutes({
           name: o.customerName,
           cities: new Set(o.city ? [o.city] : []),
           ordersCount: 1,
-          totalSpentUsd: Math.round((Number(o.totalAmount) || 0) * 100) / 100,
+          totalSpentUsd: spentUsd,
           totalSpentIqd: spentIqd,
           lastOrderAt: o.createdAt,
         });

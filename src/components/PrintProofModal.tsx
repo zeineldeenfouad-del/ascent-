@@ -74,8 +74,6 @@ export function PrintProofModal({
   const [serverPrice, setServerPrice] = useState<{
     unitPriceUsd: number;
     totalUsd: number;
-    printSurchargeUsd: number;
-    requiresDigitization: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -90,6 +88,7 @@ export function PrintProofModal({
 
   useEffect(() => {
     if (!open) return;
+    let stale = false;
     fetch('/api/customization/price', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -99,6 +98,10 @@ export function PrintProofModal({
         technique,
         quantity,
         layers: layers.map((l) => ({
+          id: l.id,
+          kind: l.kind,
+          sizeTier: l.sizeTier,
+          customText: l.customText,
           side: l.side,
           x: l.x,
           y: l.y,
@@ -109,9 +112,14 @@ export function PrintProofModal({
     })
       .then((r) => r.json())
       .then((d) => {
-        if (typeof d?.unitPriceUsd === 'number') setServerPrice(d);
+        if (!stale) setServerPrice(typeof d?.unitPriceUsd === 'number' ? d : null);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!stale) setServerPrice(null);
+      });
+    return () => {
+      stale = true;
+    };
   }, [open, garment, size, technique, quantity, layers]);
 
   if (!open) return null;
@@ -269,7 +277,8 @@ export function PrintProofModal({
                       <span>{l.label || l.customText || l.designId}</span>
                       <span>
                         ({p.centerXmm}, {p.centerYmm}) {tr('mm')} · {p.widthMm}×{p.heightMm} {tr('mm')} ·{' '}
-                        {p.withinSafeBounds ? tr('Safe OK') : tr('Outside Safe')} · +{money(surcharge)}
+                        {p.withinSafeBounds ? tr('Safe OK') : tr('Outside Safe')}
+                        {technique !== 'dtg' && ` · +${money(surcharge)}`}
                       </span>
                     </div>
                   );
