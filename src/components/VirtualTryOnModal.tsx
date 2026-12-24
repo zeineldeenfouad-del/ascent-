@@ -3,6 +3,8 @@ import { ShieldCheck, Trash2, Upload, X } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { ClothProductThumbnail } from './ClothProductThumbnail';
 import type { GarmentColor, GarmentType } from '../types/studio';
+import { phrasesFor } from '../lib/uiPhrases';
+import type { LocaleCode } from '../types/marketplace';
 
 interface TryOnJobItem {
   id: string;
@@ -16,6 +18,7 @@ interface TryOnJobItem {
 }
 
 interface VirtualTryOnModalProps {
+  locale?: LocaleCode;
   open: boolean;
   garment: GarmentType;
   garmentLabel: string;
@@ -38,6 +41,7 @@ async function getOptionalAuthHeaders(includeJson = true): Promise<Record<string
 }
 
 export function VirtualTryOnModal({
+  locale = 'en',
   open,
   garment,
   garmentLabel,
@@ -46,6 +50,7 @@ export function VirtualTryOnModal({
   getGarmentReferenceDataUrl,
   onClose,
 }: VirtualTryOnModalProps) {
+  const tr = phrasesFor(locale);
   const [workerInfo, setWorkerInfo] = useState<{
     workerConfigured: boolean;
     message: string;
@@ -94,7 +99,7 @@ export function VirtualTryOnModal({
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 8 * 1024 * 1024) {
-      setError('Photograph must be 8 MB or smaller.');
+      setError(tr('Photograph must be 8 MB or smaller.'));
       return;
     }
     const reader = new FileReader();
@@ -107,11 +112,11 @@ export function VirtualTryOnModal({
   const handleSubmit = async () => {
     setError(null);
     if (!consentChecked) {
-      setError('Please confirm consent before submitting your photograph.');
+      setError(tr('Please confirm consent before submitting your photograph.'));
       return;
     }
     if (!photoDataUrl) {
-      setError('Please upload a personal photograph first.');
+      setError(tr('Please upload a personal photograph first.'));
       return;
     }
     setBusy(true);
@@ -131,7 +136,7 @@ export function VirtualTryOnModal({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || 'Try-on request failed.');
+      if (!res.ok) throw new Error(data?.error || tr('Try-on request failed.'));
       setPhotoDataUrl(null);
       if (data?.job) {
         if (typeof data.deleteToken === 'string') {
@@ -141,7 +146,7 @@ export function VirtualTryOnModal({
       }
       void loadState();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to queue try-on job.');
+      setError(err instanceof Error ? err.message : tr('Unable to queue try-on job.'));
     } finally {
       setBusy(false);
     }
@@ -174,20 +179,20 @@ export function VirtualTryOnModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#040713]/85 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label="AI Virtual Try-On"
+      aria-label={tr('AI Virtual Try-On')}
     >
       <div className="relative max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[#232E66] bg-[#0B1130] text-[#F3F1FF] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[#232E66] px-5 py-4">
           <div>
-            <h2 className="font-display text-lg font-bold">AI Virtual Try-On — {garmentLabel}</h2>
+            <h2 className="font-display text-lg font-bold">{tr('AI Virtual Try-On')} — {garmentLabel}</h2>
             <p className="text-xs text-[#A7B0D6]">
-              Illustrative preview only · Not an authoritative manufacturing proof
+              {tr('Illustrative preview only · Not an authoritative manufacturing proof')}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close virtual try-on modal"
+            aria-label={tr('Close virtual try-on modal')}
             className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#232E66] text-[#A7B0D6] hover:bg-[#121A44] hover:text-white"
           >
             <X className="h-4 w-4" />
@@ -198,7 +203,7 @@ export function VirtualTryOnModal({
           {/* Deterministic Garment Reference */}
           <div className="space-y-3 rounded-xl border border-[#232E66] bg-[#060A1F] p-4">
             <div className="text-xs font-semibold uppercase tracking-[0.06em] text-[#93C5FD]">
-              {garmentRefPreview ? 'Customized 3D Reference Snapshot' : 'Selected Garment Reference'}
+              {garmentRefPreview ? tr('Customized 3D Reference Snapshot') : tr('Selected Garment Reference')}
             </div>
             <div className="mx-auto h-52 w-44 overflow-hidden rounded-xl bg-white p-2">
               {garmentRefPreview ? (
@@ -221,9 +226,9 @@ export function VirtualTryOnModal({
             {workerInfo && (
               <div className="rounded-lg border border-[#232E66] bg-[#0B1130] p-3 text-[11.5px] leading-relaxed text-[#A7B0D6]">
                 <div className="font-semibold text-[#F3F1FF]">
-                  Worker Status:{' '}
+                  {tr('Worker Status')}:{' '}
                   <span className={workerInfo.workerConfigured ? 'text-emerald-400' : 'text-amber-300'}>
-                    {workerInfo.workerConfigured ? 'Live GPU Connected' : 'Blueprint Ready (GPU Pending)'}
+                    {workerInfo.workerConfigured ? tr('Live GPU Connected') : tr('Blueprint Ready (GPU Pending)')}
                   </span>
                 </div>
                 <p className="mt-1">{workerInfo.message}</p>
@@ -237,14 +242,14 @@ export function VirtualTryOnModal({
             <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[#3B82F6]/60 bg-[#060A1F] p-5 text-center transition-colors hover:border-[#60A5FA]">
               <Upload className="h-6 w-6 text-[#60A5FA]" />
               <span className="text-xs font-semibold text-[#E2E8F0]">
-                {photoDataUrl ? 'Change Personal Photograph' : 'Upload PNG / JPEG / WebP (max 8 MB)'}
+                {photoDataUrl ? tr('Change Personal Photograph') : tr('Upload PNG / JPEG / WebP (max 8 MB)')}
               </span>
               <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleFile} className="hidden" />
             </label>
 
             {photoDataUrl && (
               <div className="overflow-hidden rounded-xl border border-[#232E66] bg-[#060A1F] p-2">
-                <img src={photoDataUrl} alt="Uploaded personal try-on preview" className="mx-auto max-h-40 rounded-lg object-contain" />
+                <img src={photoDataUrl} alt={tr('Uploaded personal try-on preview')} className="mx-auto max-h-40 rounded-lg object-contain" />
               </div>
             )}
 
@@ -256,9 +261,7 @@ export function VirtualTryOnModal({
                 className="mt-0.5 h-4 w-4 rounded accent-[#2563EB]"
               />
               <span>
-                I consent to private, temporary storage of my photograph (auto-deleted within 24
-                hours, or immediately on request). I understand AI images are illustrative and may
-                differ from the deterministic 3D preview and printed artwork.
+                {tr('I consent to private, temporary storage of my photograph (auto-deleted within 24 hours, or immediately on request). I understand AI images are illustrative and may differ from the deterministic 3D preview and printed artwork.')}
               </span>
             </label>
 
@@ -270,12 +273,12 @@ export function VirtualTryOnModal({
               disabled={busy}
               className="h-11 w-full rounded-xl bg-[#2563EB] text-sm font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-60"
             >
-              {busy ? 'Queueing Private Job…' : 'Submit Private Try-On Request'}
+              {busy ? tr('Queueing Private Job…') : tr('Submit Private Try-On Request')}
             </button>
 
             <div className="flex items-center gap-1.5 text-[11px] text-[#94A3B8]">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Photos stay private behind authenticated ownership checks.</span>
+              <span>{tr('Photos stay private behind authenticated ownership checks.')}</span>
             </div>
           </div>
         </div>
@@ -283,7 +286,7 @@ export function VirtualTryOnModal({
         {jobs.length > 0 && (
           <div className="border-t border-[#232E66] px-5 py-4">
             <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-[#93C5FD]">
-              Your Try-On Jobs
+              {tr('Your Try-On Jobs')}
             </h3>
             <div className="mt-2.5 space-y-2">
               {jobs.map((job) => (
@@ -304,7 +307,7 @@ export function VirtualTryOnModal({
                     className="inline-flex h-8 items-center gap-1 rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 text-[11px] font-semibold text-red-300 hover:bg-red-500/20"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    <span>Delete Photo</span>
+                    <span>{tr('Delete Photo')}</span>
                   </button>
                 </div>
               ))}

@@ -102,3 +102,32 @@ test('products imported without a code never share one, even across separate fil
   assert.equal(second.createdCount, 2);
   assert.equal(new Set(second.products.map((p) => p.sku)).size, 3);
 });
+
+test('an unknown category is reported on its row instead of landing in men\'s clothing', () => {
+  const catalog = buildFullMarketplaceCatalog();
+  const csv = [
+    'ID,SKU,Title,Category,Current Price USD',
+    ',ASC-NEW-1,"Garden Gnome",Garden Stuff,12',
+    `${catalog[0].id},,,Garden Stuff,15`,
+    ',ASC-NEW-2,"Plain Tee",Tops,12',
+  ].join('\n');
+  const result = applyProductImport(catalog, parseProductImportContent(csv, 'csv'));
+
+  assert.deepEqual(result.errors.map((e) => e.row), [2, 3]);
+  assert.match(result.errors[0].message, /Garden Stuff.*not recognised.*mens-clothing/);
+  assert.equal(result.createdCount, 1);
+  assert.equal(result.products.find((p) => p.id === catalog[0].id)!.price, catalog[0].price);
+});
+
+test('importing an export back unchanged keeps every category, in the old and new format', () => {
+  const catalog = buildFullMarketplaceCatalog();
+  for (const column of ['garmentCategory', 'primaryCategory'] as const) {
+    const csv = ['ID,Category', ...catalog.map((p) => `${p.id},${p[column] ?? p.primaryCategory}`)].join('\n');
+    const result = applyProductImport(catalog, parseProductImportContent(csv, 'csv'));
+    assert.equal(result.errors.length, 0);
+    assert.deepEqual(
+      result.products.map((p) => [p.id, p.primaryCategory, p.categories]),
+      catalog.map((p) => [p.id, p.primaryCategory, p.categories]),
+    );
+  }
+});

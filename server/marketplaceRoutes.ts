@@ -28,7 +28,7 @@ import {
 } from '../src/lib/adminPricing.ts';
 import { adjustProductStock } from '../src/lib/orderPricing.ts';
 import { sanitizeIraqDeliveryZones } from '../src/lib/deliveryZones.ts';
-import { recordCourierCodUpdate, summarizeCourierCodLedger } from '../src/lib/codLedger.ts';
+import { orderUsdToIqd, recordCourierCodUpdate, summarizeCourierCodLedger } from '../src/lib/codLedger.ts';
 import {
   MAX_PRODUCT_IMPORT_BYTES,
   applyProductImport,
@@ -240,6 +240,11 @@ export function registerMarketplaceRoutes({
     const revoked =
       requireTrustedDevice && trustedDevices.some((d) => d.id === deviceId && d.status === 'revoked');
     return revoked ? null : owner;
+  };
+
+  const currentFxOptions = (store: AscentStoreData) => {
+    const fx = computeFxSnapshot(store.fxConfig, store.fxCache);
+    return { usdToIqdRate: fx.effectiveRate, iqdRoundingStep: fx.iqdRoundingStep };
   };
 
   // Public store settings, active coupons, live FX rate, active event, & enabled languages
@@ -1439,6 +1444,11 @@ export function registerMarketplaceRoutes({
     if (!user) return;
     const store = readStore();
     const totalRevenueUsd = store.orders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+    const fxNow = currentFxOptions(store);
+    const totalRevenueIqd = store.orders.reduce(
+      (sum, o) => sum + orderUsdToIqd(o, Number(o.totalAmount) || 0, fxNow),
+      0,
+    );
     const totalViews = store.analyticsEvents.filter((e) => e.type === 'view').length;
     const totalSearches = store.analyticsEvents.filter((e) => e.type === 'search').length;
     const totalCartAdds = store.analyticsEvents.filter((e) => e.type === 'cart_add').length;
@@ -1466,6 +1476,7 @@ export function registerMarketplaceRoutes({
       ok: true,
       kpis: {
         totalRevenueUsd: Math.round(totalRevenueUsd * 100) / 100,
+        totalRevenueIqd,
         totalOrders: store.orders.length,
         totalProducts: store.products.length,
         activeDealsCount,
@@ -2361,7 +2372,7 @@ export function registerMarketplaceRoutes({
     const user = await requireAdmin(req, res);
     if (!user) return;
     const store = readStore();
-    res.json({ ok: true, ledger: summarizeCourierCodLedger(store.orders, store.orderMeta) });
+    res.json({ ok: true, ledger: summarizeCourierCodLedger(store.orders, store.orderMeta, currentFxOptions(store)) });
   });
 
   // Admin: Record cash collected by courier and cash remitted/settled to shop for a COD order
@@ -2420,7 +2431,7 @@ export function registerMarketplaceRoutes({
     res.json({
       ok: true,
       orderMeta: updatedMeta,
-      ledger: summarizeCourierCodLedger(store.orders, store.orderMeta),
+      ledger: summarizeCourierCodLedger(store.orders, store.orderMeta, currentFxOptions(store)),
     });
   });
 
@@ -2431,14 +2442,17 @@ export function registerMarketplaceRoutes({
     const store = readStore();
     const byEmail = new Map<
       string,
-      { email: string; name: string; cities: Set<string>; ordersCount: number; totalSpentUsd: number; lastOrderAt: number }
+      { email: string; name: string; cities: Set<string>; ordersCount: number; totalSpentUsd: number; totalSpentIqd: number; lastOrderAt: number }
     >();
+    const fxNow = currentFxOptions(store);
     for (const o of store.orders) {
+      const spentIqd = orderUsdToIqd(o, Number(o.totalAmount) || 0, fxNow);
       const email = o.customerEmail.toLowerCase();
       const prev = byEmail.get(email);
       if (prev) {
         prev.ordersCount += 1;
         prev.totalSpentUsd = Math.round((prev.totalSpentUsd + (Number(o.totalAmount) || 0)) * 100) / 100;
+        prev.totalSpentIqd += spentIqd;
         prev.lastOrderAt = Math.max(prev.lastOrderAt, o.createdAt);
         if (o.city) prev.cities.add(o.city);
       } else {
@@ -2448,6 +2462,7 @@ export function registerMarketplaceRoutes({
           cities: new Set(o.city ? [o.city] : []),
           ordersCount: 1,
           totalSpentUsd: Math.round((Number(o.totalAmount) || 0) * 100) / 100,
+          totalSpentIqd: spentIqd,
           lastOrderAt: o.createdAt,
         });
       }

@@ -139,6 +139,17 @@ export function deliveryCharges(
   };
 }
 
+/** Reads a line's quantity, refusing more than one order line may hold instead of quietly sending fewer. */
+export function readOrderQuantity(raw: unknown): number {
+  const quantity = Math.max(1, Math.round(Number(raw) || 1));
+  if (quantity > MAX_ITEM_QUANTITY) {
+    throw new Error(
+      `You can order up to ${MAX_ITEM_QUANTITY} pieces of one item at a time. Lower the quantity, or contact us for a larger order.`,
+    );
+  }
+  return quantity;
+}
+
 /** Prices a cart from the store's own data. Throws a message fit for the customer. */
 export function quoteOrder(
   request: {
@@ -173,7 +184,7 @@ export function quoteOrder(
 
   for (const line of lines) {
     if (!line || typeof line !== 'object') throw new Error('Invalid cart line.');
-    const quantity = Math.min(MAX_ITEM_QUANTITY, Math.max(1, Math.round(Number(line.quantity) || 1)));
+    const quantity = readOrderQuantity(line.quantity);
     const variant = [line.color, line.size].filter(Boolean).join(', ').slice(0, 60);
     const garment = line.config?.garment;
 

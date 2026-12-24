@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { Loader2, Send, Sparkles, X } from 'lucide-react';
 import { formatMoney } from '../../lib/i18n';
 import { askAiShoppingAssistantApi } from '../../lib/marketplaceApi';
-import type { CurrencyCode, MarketplaceProduct } from '../../types/marketplace';
+import type { CurrencyCode, FxRateSnapshot, MarketplaceProduct } from '../../types/marketplace';
 
 interface AiAssistantDrawerProps {
   open: boolean;
   products: MarketplaceProduct[];
   currency: CurrencyCode;
+  fx?: FxRateSnapshot | null;
   onClose: () => void;
   onViewProduct: (p: MarketplaceProduct) => void;
 }
@@ -22,6 +23,7 @@ export function AiAssistantDrawer({
   open,
   products,
   currency,
+  fx = null,
   onClose,
   onViewProduct,
 }: AiAssistantDrawerProps) {
@@ -140,7 +142,13 @@ export function AiAssistantDrawer({
                           </div>
                         </div>
                         <span className="font-mono-tabular shrink-0 font-bold text-[#2563EB] dark:text-[#60A5FA]">
-                          {formatMoney(prod.price, currency)}
+                          {formatMoney(
+                            prod.price,
+                            currency,
+                            fx
+                              ? { usdToIqdRate: fx.effectiveRate, iqdRoundingStep: fx.iqdRoundingStep }
+                              : undefined,
+                          )}
                         </span>
                       </button>
                     ))}

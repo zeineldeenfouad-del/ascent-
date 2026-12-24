@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { formatDesignLabel, GRAPHIC_DESIGNS } from '../data/designs';
 import {
-  calculateGarmentCustomizationPrice,
+  type calculateGarmentCustomizationPrice,
   DESIGN_TIER_LABELS,
   getLayerPrice,
   inferLayerKind,
@@ -26,6 +26,7 @@ import {
   getPrintableSidesForGarment,
   getToneLabel,
   SIZE_SPECS,
+  type DesignSide,
   type StageLightingMood,
   type StudioConfig,
   type WindMode,
@@ -35,26 +36,40 @@ import {
   type GarmentCameraPreset,
   type GarmentViewportHandle,
 } from './GarmentViewport3D';
+import { localizeGarmentLabel, localizeSideLabel } from '../lib/catalogLocalization';
+import { phrasesFor } from '../lib/uiPhrases';
+import type { LocaleCode } from '../types/marketplace';
 
 interface QuickLookModalProps {
+  locale?: LocaleCode;
+  /** Shows a dollar amount in the shopper's currency. */
+  money: (usd: number) => string;
   open: boolean;
   config: StudioConfig;
   initialLightingMood: StageLightingMood;
   windMode: WindMode;
   customizationPricing?: CustomizationPricingConfig;
+  /** The Studio's own price, so both windows always show the same amount. */
+  pricingBreakdown: ReturnType<typeof calculateGarmentCustomizationPrice>;
   onClose: () => void;
 }
 
 type AnglePreset = '360' | GarmentCameraPreset;
 
 export function QuickLookModal({
+  locale = 'en',
+  money,
   open,
   config,
   initialLightingMood,
   windMode,
   customizationPricing,
+  pricingBreakdown,
   onClose,
 }: QuickLookModalProps) {
+  const tr = phrasesFor(locale);
+  const sideName = (side: DesignSide) =>
+    locale === 'en' ? formatSideLabel(side, config.garment) : localizeSideLabel(side, locale);
   const previewViewportRef = useRef<GarmentViewportHandle | null>(null);
 
   const [spinActive, setSpinActive] = useState(true);
@@ -95,18 +110,6 @@ export function QuickLookModal({
     [config.garment],
   );
 
-  const pricingBreakdown = useMemo(
-    () =>
-      calculateGarmentCustomizationPrice({
-        garment: config.garment,
-        color: config.color,
-        size: config.size,
-        layers: config.layers,
-        customizationPricing,
-      }),
-    [config.garment, config.color, config.size, config.layers, customizationPricing],
-  );
-
   const layerSummaries = useMemo(
     () =>
       config.layers.map((layer) => {
@@ -119,11 +122,11 @@ export function QuickLookModal({
         const price = getLayerPrice(kind, tier, customizationPricing);
         const designLabel =
           kind === 'jersey_number'
-            ? `Number: #${layer.customText || layer.label || '10'}`
+            ? `${tr('Number')}: #${layer.customText || layer.label || '10'}`
             : kind === 'jersey_club_country'
-              ? `Club / Country: ${layer.customText || layer.label || 'Club'}`
+              ? `${tr('Club / Country')}: ${layer.customText || layer.label || tr('Club')}`
               : kind === 'custom_name'
-                ? `Name: "${layer.customText || layer.label || 'Custom'}"`
+                ? `${tr('Name')}: "${layer.customText || layer.label || tr('Custom')}"`
                 : meta
                   ? formatDesignLabel(meta)
                   : layer.designId;
@@ -132,7 +135,7 @@ export function QuickLookModal({
           kind,
           tierLabel,
           price,
-          sideLabel: formatSideLabel(layer.side, config.garment),
+          sideLabel: layer.side,
           designLabel,
           scalePct: Math.round(layer.scale * 100),
           cutoutActive: layer.removeBg !== false,
@@ -144,7 +147,7 @@ export function QuickLookModal({
   if (!open) return null;
 
   const unitPrice = pricingBreakdown.unitPrice;
-  const editionSummary = getToneLabel(config.fabricToneHex, config.color);
+  const editionSummary = tr(getToneLabel(config.fabricToneHex, config.color));
 
   const handleSelectAngle = (preset: GarmentCameraPreset) => {
     setSpinActive(false);
@@ -218,7 +221,7 @@ export function QuickLookModal({
                   : 'text-[#F3F1FF]'
               }`}
             >
-              360° Quick Look
+              {tr('360° Quick Look')}
             </span>
             <span
               aria-hidden="true"
@@ -237,7 +240,7 @@ export function QuickLookModal({
                   : 'text-[#A7B0D6]'
               }
             >
-              Drag to orbit · Scroll to zoom
+              {tr('Drag to orbit · Scroll to zoom')}
             </span>
           </div>
 
@@ -245,7 +248,7 @@ export function QuickLookModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close Quick Look"
+            aria-label={tr('Close Quick Look')}
             className="lg:hidden absolute top-3 right-3 z-20 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#0B1130]/95 border border-[#232E66] text-[#F3F1FF] cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -274,7 +277,7 @@ export function QuickLookModal({
                 ) : (
                   <Play className="w-3.5 h-3.5" />
                 )}
-                <span>{spinActive ? 'Pause 360°' : 'Spin 360°'}</span>
+                <span>{spinActive ? tr('Pause 360°') : tr('Spin 360°')}</span>
               </button>
 
               <button
@@ -283,7 +286,7 @@ export function QuickLookModal({
                   setSpinSpeed((prev) => (prev === 1.8 ? 3.6 : 1.8));
                   if (!spinActive) handleEnableTurntable();
                 }}
-                aria-label="Toggle turntable speed"
+                aria-label={tr('Toggle turntable speed')}
                 className="px-2.5 min-h-[36px] text-xs font-mono-tabular font-semibold rounded-lg bg-[#0B1130] text-[#C084FC] border border-[#232E66] hover:border-[#A855F7] whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {spinSpeed === 3.6 ? '2x' : '1x'}
@@ -302,7 +305,7 @@ export function QuickLookModal({
                       : 'text-[#A7B0D6] hover:bg-[#121A44] hover:text-[#F3F1FF]'
                   }`}
                 >
-                  {formatSideLabel(side, config.garment)}
+                  {sideName(side)}
                 </button>
               ))}
 
@@ -316,7 +319,7 @@ export function QuickLookModal({
                 }`}
               >
                 <ZoomIn className="w-3.5 h-3.5" />
-                <span>Detail</span>
+                <span>{tr('Detail')}</span>
               </button>
 
               <button
@@ -325,8 +328,8 @@ export function QuickLookModal({
                   previewViewportRef.current?.resetCamera();
                   handleEnableTurntable();
                 }}
-                aria-label="Reset camera and resume spin"
-                title="Reset angle & resume 360° spin"
+                aria-label={tr('Reset camera and resume spin')}
+                title={tr('Reset angle & resume 360° spin')}
                 className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-[#A7B0D6] hover:text-[#F3F1FF] hover:bg-[#121A44] shrink-0 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -340,7 +343,7 @@ export function QuickLookModal({
           <div className="px-5 py-4 border-b border-[#232E66] flex items-start justify-between gap-4 shrink-0">
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#A7B0D6]">
-                <span className="text-[#C084FC] font-medium">Quick Look</span>
+                <span className="text-[#C084FC] font-medium">{tr('Quick Look')}</span>
                 {garmentMeta.badge && (
                   <>
                     <span aria-hidden="true">·</span>
@@ -353,12 +356,12 @@ export function QuickLookModal({
                 id="quick-look-title"
                 className="font-display text-xl font-bold tracking-tight text-[#F3F1FF] text-balance"
               >
-                {garmentMeta.label}
+                {localizeGarmentLabel(config.garment, locale, garmentMeta.label)}
               </h2>
 
               <div className="flex flex-wrap items-center gap-2 text-xs text-[#A7B0D6]">
                 <span className="font-mono-tabular text-sm font-bold text-[#F3F1FF]">
-                  ${unitPrice.toFixed(2)}
+                  {money(unitPrice)}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>{editionSummary}</span>
@@ -370,7 +373,7 @@ export function QuickLookModal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close Quick Look"
+              aria-label={tr('Close Quick Look')}
               className="hidden lg:flex min-w-[40px] min-h-[40px] items-center justify-center rounded-xl text-[#A7B0D6] hover:text-[#F3F1FF] hover:bg-[#121A44] shrink-0 cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -381,16 +384,16 @@ export function QuickLookModal({
             {/* Cloth Description & Fit Spec */}
             <div className="p-3.5 rounded-xl bg-[#060A1F] border border-[#232E66] space-y-2 text-xs">
               <h3 className="font-mono-tabular uppercase tracking-wider text-[11px] text-[#C084FC]">
-                Cloth Description
+                {tr('Cloth Description')}
               </h3>
               <p className="text-[#F3F1FF] leading-relaxed">{garmentMeta.description}</p>
               <div className="pt-2 border-t border-[#232E66] space-y-1 text-[#A7B0D6]">
                 <p>
-                  <span className="text-[#C084FC] font-medium">Fabric: </span>
+                  <span className="text-[#C084FC] font-medium">{tr('Fabric')}: </span>
                   {garmentMeta.fabricSpec}
                 </p>
                 <p>
-                  <span className="text-[#C084FC] font-medium">Fit: </span>
+                  <span className="text-[#C084FC] font-medium">{tr('Fit')}: </span>
                   {garmentMeta.fitGuide}
                 </p>
               </div>
@@ -399,8 +402,8 @@ export function QuickLookModal({
             {/* Stage Lighting */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[#F3F1FF]">Stage Lighting</span>
-                <span className="text-[#A7B0D6]">Non-destructive preview</span>
+                <span className="font-semibold text-[#F3F1FF]">{tr('Stage Lighting')}</span>
+                <span className="text-[#A7B0D6]">{tr('Non-destructive preview')}</span>
               </div>
               <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#060A1F] border border-[#232E66] rounded-xl">
                 {(
@@ -427,7 +430,7 @@ export function QuickLookModal({
                       ) : (
                         <Moon className="w-3.5 h-3.5 shrink-0" />
                       )}
-                      <span>{mood.label}</span>
+                      <span>{tr(mood.label)}</span>
                     </button>
                   );
                 })}
@@ -436,42 +439,42 @@ export function QuickLookModal({
 
             {/* Configuration Summary */}
             <div className="pt-4 border-t border-[#232E66] space-y-2 text-xs">
-              <h3 className="font-semibold text-[#F3F1FF]">Configuration Summary</h3>
+              <h3 className="font-semibold text-[#F3F1FF]">{tr('Configuration Summary')}</h3>
               <div className="space-y-1.5 text-[#A7B0D6]">
                 <div className="flex items-center justify-between gap-3">
-                  <span>Garment</span>
+                  <span>{tr('Garment')}</span>
                   <span className="text-[#F3F1FF] font-medium text-right">
-                    {garmentMeta.label}
+                    {localizeGarmentLabel(config.garment, locale, garmentMeta.label)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-3">
-                  <span>Surface &amp; Finish</span>
+                  <span>{tr('Surface & Finish')}</span>
                   <span className="text-[#F3F1FF] font-medium text-right">
                     {editionSummary}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-3">
-                  <span>Size &amp; Fit</span>
+                  <span>{tr('Size & Fit')}</span>
                   <span className="text-[#F3F1FF] font-medium text-right">
                     {SIZE_SPECS[config.size].fitNote}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-3">
-                  <span>Base Garment</span>
+                  <span>{tr('Base Garment')}</span>
                   <span className="font-mono-tabular text-[#F3F1FF] font-medium">
-                    ${pricingBreakdown.basePrice.toFixed(2)}
+                    {money(pricingBreakdown.basePrice)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-3">
-                  <span>Print Layers ({config.layers.length})</span>
+                  <span>{tr('Print Layers')} ({config.layers.length})</span>
                   <span className="font-mono-tabular text-[#C084FC] font-semibold">
-                    +${pricingBreakdown.customizationTotal.toFixed(2)}
+                    +{money(pricingBreakdown.customizationTotal)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-3 pt-1 border-t border-[#232E66]">
-                  <span className="font-semibold text-[#F3F1FF]">Total Configured Price</span>
+                  <span className="font-semibold text-[#F3F1FF]">{tr('Total Configured Price')}</span>
                   <span className="font-mono-tabular text-[#C084FC] font-bold">
-                    ${pricingBreakdown.unitPrice.toFixed(2)}
+                    {money(pricingBreakdown.unitPrice)}
                   </span>
                 </div>
               </div>
@@ -480,11 +483,13 @@ export function QuickLookModal({
             {/* Placed Graphics Breakdown */}
             <div className="pt-4 border-t border-[#232E66] space-y-2.5">
               <h3 className="text-xs font-semibold text-[#F3F1FF]">
-                Placed Customizations ({layerSummaries.length})
+                {tr('Placed Customizations')} ({layerSummaries.length})
               </h3>
               {layerSummaries.length === 0 ? (
                 <p className="text-xs text-[#A7B0D6] leading-relaxed">
-                  Clean blank finish at base price (${pricingBreakdown.basePrice.toFixed(2)}). Add designs or custom names in the studio toolbar.
+                  {tr('Clean blank finish at base price ({price}). Add designs or custom names in the studio toolbar.', {
+                    price: money(pricingBreakdown.basePrice),
+                  })}
                 </p>
               ) : (
                 <div className="divide-y divide-[#232E66] border-y border-[#232E66]">
@@ -498,15 +503,15 @@ export function QuickLookModal({
                           {item.designLabel}
                         </p>
                         <p className="text-[11px] text-[#A7B0D6]">
-                          {item.sideLabel}
+                          {sideName(item.sideLabel)}
                           <span aria-hidden="true"> · </span>
-                          {item.tierLabel}
+                          {tr(item.tierLabel)}
                           <span aria-hidden="true"> · </span>
-                          {item.cutoutActive ? 'Cutout' : 'Full Frame'}
+                          {item.cutoutActive ? tr('Cutout') : tr('Full Frame')}
                         </p>
                       </div>
                       <span className="font-mono-tabular text-[11px] text-[#C084FC] font-semibold shrink-0">
-                        +${item.price} · {item.scalePct}%
+                        +{money(item.price)} · {item.scalePct}%
                       </span>
                     </div>
                   ))}
@@ -523,7 +528,7 @@ export function QuickLookModal({
               className="flex-1 min-h-[42px] px-3.5 text-xs font-semibold bg-[#121A44] hover:bg-[#192358] text-[#F3F1FF] border border-[#232E66] rounded-xl inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
             >
               <Download className="w-3.5 h-3.5 text-[#C084FC]" />
-              <span>{exportSuccess ? 'Snapshot Saved' : 'Export PNG'}</span>
+              <span>{exportSuccess ? tr('Snapshot Saved') : tr('Export PNG')}</span>
             </button>
 
             <button
@@ -531,7 +536,7 @@ export function QuickLookModal({
               onClick={onClose}
               className="flex-1 min-h-[42px] px-4 text-xs font-semibold bg-[#9333EA] hover:bg-[#A855F7] text-white rounded-xl inline-flex items-center justify-center whitespace-nowrap cursor-pointer transition-colors"
             >
-              Continue Editing
+              {tr('Continue Editing')}
             </button>
           </div>
         </div>

@@ -6,8 +6,11 @@ import {
   type GarmentSize,
   type GarmentType,
 } from '../types/studio';
+import { phrasesFor } from '../lib/uiPhrases';
+import type { LocaleCode } from '../types/marketplace';
 
 interface SizeGuideModalProps {
+  locale?: LocaleCode;
   open: boolean;
   garment: GarmentType;
   currentSize: GarmentSize;
@@ -16,12 +19,14 @@ interface SizeGuideModalProps {
 }
 
 export function SizeGuideModal({
+  locale = 'en',
   open,
   garment,
   currentSize,
   onSelectSize,
   onClose,
 }: SizeGuideModalProps) {
+  const tr = phrasesFor(locale);
   const [unit, setUnit] = useState<'in' | 'cm'>('in');
 
   if (!open) return null;
@@ -32,7 +37,7 @@ export function SizeGuideModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Atelier Size and Measurement Guide"
+      aria-label={tr('Atelier Size and Measurement Guide')}
       className="fixed inset-0 z-50 bg-[#060A1F]/88 flex items-center justify-center p-4"
       onClick={onClose}
     >
@@ -47,7 +52,7 @@ export function SizeGuideModal({
             </div>
             <div>
               <h2 className="font-display text-lg font-bold leading-tight">
-                Size &amp; Fit Specifications
+                {tr('Size & Fit Specifications')}
               </h2>
               <p className="text-[11px] text-[#A7B0D6]">
                 {meta.label} · {meta.fitGuide}
@@ -75,7 +80,7 @@ export function SizeGuideModal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close size chart"
+              aria-label={tr('Close size chart')}
               className="p-1.5 text-[#A7B0D6] hover:text-[#F3F1FF] rounded-lg cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -87,12 +92,12 @@ export function SizeGuideModal({
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-[#232E66] text-[#C084FC] font-mono-tabular uppercase text-[11px]">
-                <th className="py-2.5 pr-3">Size</th>
-                <th className="py-2.5 px-3">Chest</th>
-                <th className="py-2.5 px-3">Shoulder</th>
-                <th className="py-2.5 px-3">Length</th>
-                <th className="py-2.5 px-3">Waist</th>
-                <th className="py-2.5 pl-3 text-right">Select</th>
+                <th className="py-2.5 pr-3">{tr('Size')}</th>
+                <th className="py-2.5 px-3">{tr('Chest')}</th>
+                <th className="py-2.5 px-3">{tr('Shoulder')}</th>
+                <th className="py-2.5 px-3">{tr('Length')}</th>
+                <th className="py-2.5 px-3">{tr('Waist')}</th>
+                <th className="py-2.5 pl-3 text-right">{tr('Select')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#232E66]/60 font-mono-tabular">
@@ -125,7 +130,7 @@ export function SizeGuideModal({
                         }`}
                       >
                         {active && <Check className="w-3 h-3" />}
-                        {active ? 'Selected' : 'Apply'}
+                        {active ? tr('Selected') : tr('Apply')}
                       </span>
                     </td>
                   </tr>
@@ -135,7 +140,7 @@ export function SizeGuideModal({
           </table>
 
           <p className="mt-4 text-[11px] text-[#A7B0D6]">
-            Tap any row to apply that tailored proportion scale directly onto the live 3D garment.
+            {tr('Tap any row to apply that tailored proportion scale directly onto the live 3D garment.')}
           </p>
         </div>
       </div>

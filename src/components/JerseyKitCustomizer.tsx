@@ -19,8 +19,13 @@ import {
   type NameSizeTier,
   type PlacedDesign,
 } from '../types/studio';
+import { phrasesFor } from '../lib/uiPhrases';
+import type { LocaleCode } from '../types/marketplace';
 
 interface JerseyKitCustomizerProps {
+  locale?: LocaleCode;
+  /** Shows a dollar amount in the shopper's currency. */
+  money: (usd: number) => string;
   garment: 'football_jersey' | 'basketball_jersey';
   color: GarmentColor;
   fabricToneHex?: string;
@@ -46,6 +51,8 @@ interface JerseyKitCustomizerProps {
 const SIZE_TIERS: NameSizeTier[] = ['small', 'medium', 'large'];
 
 export function JerseyKitCustomizer({
+  locale = 'en',
+  money,
   garment,
   color,
   fabricToneHex,
@@ -63,6 +70,7 @@ export function JerseyKitCustomizer({
   onApplyCompleteKit,
   customizationPricing,
 }: JerseyKitCustomizerProps) {
+  const tr = phrasesFor(locale);
   const sport = garment === 'football_jersey' ? 'football' : 'basketball';
   const nameTierPrices = resolveCustomizationPricing(customizationPricing).nameTierPrices;
 
@@ -98,15 +106,15 @@ export function JerseyKitCustomizer({
       return `#${layer.customText || layer.label || '10'}`;
     }
     if (layer.kind === 'jersey_club_country') {
-      return `Club · ${layer.customText || layer.label || 'Team'}`;
+      return `${tr('Club')} · ${layer.customText || layer.label || tr('Team')}`;
     }
-    return `Name · ${layer.customText || layer.label || 'PLAYER'}`;
+    return `${tr('Name')} · ${layer.customText || layer.label || tr('PLAYER')}`;
   };
 
   const handleApplyNameClick = () => {
     const clean = normalizeJerseyPlayerName(playerName);
     if (!clean) {
-      setKitError('Enter a Player Name (letters or numbers) first.');
+      setKitError(tr('Enter a Player Name (letters or numbers) first.'));
       return;
     }
     setKitError(null);
@@ -116,7 +124,7 @@ export function JerseyKitCustomizer({
   const handleApplyNumberClick = () => {
     const clean = normalizeJerseyNumber(jerseyNumber);
     if (!clean) {
-      setKitError('Enter a Jersey Number from 0 to 99.');
+      setKitError(tr('Enter a Jersey Number from 0 to 99.'));
       return;
     }
     setKitError(null);
@@ -128,7 +136,7 @@ export function JerseyKitCustomizer({
     if (overrideClub) setClubCountry(overrideClub);
     const clean = normalizeClubOrCountry(raw);
     if (!clean) {
-      setKitError('Select or enter a Club or Country name.');
+      setKitError(tr('Select or enter a Club or Country name.'));
       return;
     }
     setKitError(null);
@@ -156,8 +164,7 @@ export function JerseyKitCustomizer({
         <div className="flex items-center gap-2 text-[11px] text-[#E2DDFF]">
           <Shield className="w-4 h-4 text-[#C084FC] shrink-0" />
           <span>
-            <strong className="text-[#C084FC]">Jersey Kit Mode:</strong> Customize{' '}
-            <strong>Name</strong>, <strong>Number</strong>, and <strong>Club / Country</strong> only.
+            {tr('Jersey Kit Mode: customize the name, number, and club / country only.')}
           </span>
         </div>
 
@@ -182,7 +189,7 @@ export function JerseyKitCustomizer({
       {/* Kit Base Swatches + Placed Kit Layers */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
-          <span className="text-[11px] text-[#A7B0D6] shrink-0">Kit Color:</span>
+          <span className="text-[11px] text-[#A7B0D6] shrink-0">{tr('Kit Color')}:</span>
           {GARMENT_COLOR_PRESETS.map((preset) => {
             const active =
               (fabricToneHex ?? (color === 'white' ? '#F3F2EC' : '#15161A')).toLowerCase() ===
@@ -191,9 +198,9 @@ export function JerseyKitCustomizer({
               <button
                 key={preset.id}
                 type="button"
-                title={preset.label}
+                title={tr(preset.label)}
                 onClick={() => onSelectDye(preset.hex, preset.edition)}
-                aria-label={`Kit color ${preset.label}`}
+                aria-label={tr('Kit color {v}', { v: tr(preset.label) })}
                 className={`w-6 h-6 rounded-full border-2 shrink-0 cursor-pointer transition-transform ${
                   active
                     ? 'border-[#C084FC] scale-110 ring-2 ring-[#A855F7]/50'
@@ -212,7 +219,7 @@ export function JerseyKitCustomizer({
           className="px-3 min-h-[32px] text-[11px] font-semibold bg-[#9333EA] hover:bg-[#A855F7] text-white rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-[0_0_16px_rgba(168,85,247,0.3)]"
         >
           <Sparkles className="w-3.5 h-3.5" />
-          Apply Full Name · Number · Club Kit
+          {tr('Apply Full Name · Number · Club Kit')}
         </button>
       </div>
 
@@ -220,7 +227,7 @@ export function JerseyKitCustomizer({
       {kitLayers.length > 0 && (
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
           <span className="text-[10px] font-semibold text-[#A7B0D6] shrink-0">
-            Active Kit:
+            {tr('Active Kit')}:
           </span>
           {kitLayers.map((l) => {
             const active = l.id === selectedLayerId;
@@ -246,7 +253,7 @@ export function JerseyKitCustomizer({
                 <button
                   type="button"
                   onClick={() => onDeleteLayer(l.id)}
-                  aria-label={`Remove ${formatKindBadge(l)}`}
+                  aria-label={tr('Remove {v}', { v: formatKindBadge(l) })}
                   className="p-0.5 opacity-80 hover:opacity-100 cursor-pointer"
                 >
                   <Trash2 className="w-3 h-3" />
@@ -270,10 +277,10 @@ export function JerseyKitCustomizer({
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[#F3F1FF] inline-flex items-center gap-1.5">
               <User className="w-3.5 h-3.5 text-[#C084FC]" />
-              1. Player Name
+              {tr('1. Player Name')}
             </span>
             <span className="text-[10px] font-mono-tabular text-[#A7B0D6]">
-              +${nameTierPrices[nameTier]}
+              +{money(nameTierPrices[nameTier])}
             </span>
           </div>
 
@@ -283,7 +290,7 @@ export function JerseyKitCustomizer({
             value={playerName}
             onChange={(e) => setPlayerName(e.target.value)}
             maxLength={16}
-            placeholder="e.g. MESSI / JAMES"
+            placeholder={tr('e.g. MESSI / JAMES')}
             className="w-full h-9 px-2.5 text-xs uppercase bg-[#0B1130] border border-[#232E66] focus:border-[#A855F7] rounded-lg text-[#F3F1FF] placeholder-[#6E77A8] outline-none"
           />
 
@@ -311,7 +318,7 @@ export function JerseyKitCustomizer({
             className="w-full min-h-[34px] px-3 text-xs font-semibold bg-[#121A44] hover:bg-[#9333EA] text-[#F3F1FF] border border-[#A855F7]/50 rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
           >
             <Check className="w-3.5 h-3.5" />
-            Apply Name (Back)
+            {tr('Apply Name (Back)')}
           </button>
         </div>
 
@@ -320,10 +327,10 @@ export function JerseyKitCustomizer({
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[#F3F1FF] inline-flex items-center gap-1.5">
               <Hash className="w-3.5 h-3.5 text-[#C084FC]" />
-              2. Jersey Number
+              {tr('2. Jersey Number')}
             </span>
             <span className="text-[10px] font-mono-tabular text-[#A7B0D6]">
-              +${nameTierPrices[numberTier]}
+              +{money(nameTierPrices[numberTier])}
             </span>
           </div>
 
@@ -364,7 +371,7 @@ export function JerseyKitCustomizer({
             className="w-full min-h-[34px] px-3 text-xs font-semibold bg-[#121A44] hover:bg-[#9333EA] text-[#F3F1FF] border border-[#A855F7]/50 rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
           >
             <Check className="w-3.5 h-3.5" />
-            Apply Number ({activeSide === 'back' ? 'Back' : 'Front'})
+            {tr('Apply Number')} ({activeSide === 'back' ? tr('Back') : tr('Front')})
           </button>
         </div>
 
@@ -373,10 +380,10 @@ export function JerseyKitCustomizer({
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[#F3F1FF] inline-flex items-center gap-1.5">
               <Flag className="w-3.5 h-3.5 text-[#C084FC]" />
-              3. Club / Country
+              {tr('3. Club / Country')}
             </span>
             <span className="text-[10px] font-mono-tabular text-[#A7B0D6]">
-              +${nameTierPrices[clubTier]}
+              +{money(nameTierPrices[clubTier])}
             </span>
           </div>
 
@@ -386,7 +393,7 @@ export function JerseyKitCustomizer({
             value={clubCountry}
             onChange={(e) => setClubCountry(e.target.value)}
             maxLength={22}
-            placeholder="Club or Country name"
+            placeholder={tr('Club or Country name')}
             className="w-full h-9 px-2.5 text-xs uppercase bg-[#0B1130] border border-[#232E66] focus:border-[#A855F7] rounded-lg text-[#F3F1FF] placeholder-[#6E77A8] outline-none"
           />
 
@@ -414,7 +421,7 @@ export function JerseyKitCustomizer({
             className="w-full min-h-[34px] px-3 text-xs font-semibold bg-[#121A44] hover:bg-[#9333EA] text-[#F3F1FF] border border-[#A855F7]/50 rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
           >
             <Check className="w-3.5 h-3.5" />
-            Apply Club / Country (Front)
+            {tr('Apply Club / Country (Front)')}
           </button>
         </div>
       </div>
@@ -422,7 +429,7 @@ export function JerseyKitCustomizer({
       {/* Club & National Team Quick Selector Pills */}
       <div className="flex items-center gap-1.5 overflow-x-auto pt-0.5 pb-1">
         <span className="text-[10px] font-semibold text-[#A7B0D6] shrink-0">
-          Teams &amp; Nations:
+          {tr('Teams & Nations')}:
         </span>
         {visiblePresets.map((preset) => {
           const active =

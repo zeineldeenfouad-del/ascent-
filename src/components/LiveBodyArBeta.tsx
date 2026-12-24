@@ -3,8 +3,11 @@ import { Camera, CameraOff, X } from 'lucide-react';
 import type { Group } from 'three';
 import { BodyArRenderer, canWearInAr, framingHint, trackingConfidence, type Landmark } from '../three/bodyAr';
 import type { GarmentType } from '../types/studio';
+import { phrasesFor } from '../lib/uiPhrases';
+import type { LocaleCode } from '../types/marketplace';
 
 interface LiveBodyArBetaProps {
+  locale?: LocaleCode;
   open: boolean;
   garment: GarmentType;
   garmentLabel: string;
@@ -31,7 +34,15 @@ async function loadPoseLandmarker(): Promise<PoseLandmarkerLike> {
   });
 }
 
-export function LiveBodyArBeta({ open, garment, garmentLabel, getGarment, onClose }: LiveBodyArBetaProps) {
+export function LiveBodyArBeta({
+  locale = 'en',
+  open,
+  garment,
+  garmentLabel,
+  getGarment,
+  onClose,
+}: LiveBodyArBetaProps) {
+  const tr = phrasesFor(locale);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const pictureRef = useRef<HTMLCanvasElement | null>(null);
   const overlayHostRef = useRef<HTMLDivElement | null>(null);
@@ -79,7 +90,7 @@ export function LiveBodyArBeta({ open, garment, garmentLabel, getGarment, onClos
     setStatus('starting');
     setFollowing(false);
     setConfidence(0);
-    setStatusNote('Allow the camera when your browser asks.');
+    setStatusNote(tr('Allow the camera when your browser asks.'));
 
     if (!navigator.mediaDevices?.getUserMedia) return fail('This browser cannot use the camera here.');
     let stream: MediaStream;
@@ -92,8 +103,8 @@ export function LiveBodyArBeta({ open, garment, garmentLabel, getGarment, onClos
       const denied = error instanceof DOMException && error.name === 'NotAllowedError';
       return fail(
         denied
-          ? 'The camera is blocked. Allow it for this site in your browser settings, then try again.'
-          : 'The camera could not be started. Check that no other app is using it.',
+          ? tr('The camera is blocked. Allow it for this site in your browser settings, then try again.')
+          : tr('The camera could not be started. Check that no other app is using it.'),
       );
     }
     const stopStream = () => stream.getTracks().forEach((track) => track.stop());
@@ -108,7 +119,7 @@ export function LiveBodyArBeta({ open, garment, garmentLabel, getGarment, onClos
       video.srcObject = stream;
       cleanups.push(() => (video.srcObject = null));
       await video.play();
-      setStatusNote('Preparing your garment and body tracking…');
+      setStatusNote(tr('Preparing your garment and body tracking…'));
       const [model, landmarker] = await Promise.all([
         getGarment(),
         loadPoseLandmarker().then((loaded) => {
@@ -166,24 +177,26 @@ export function LiveBodyArBeta({ open, garment, garmentLabel, getGarment, onClos
   if (!open) return null;
 
   const startNote = supported
-    ? `See it on yourself. ${framingHint(garment)}`
-    : 'Live try-on works with clothes and hats. This item can still be placed in your room with AR.';
+    ? locale === 'en'
+      ? `See it on yourself. ${framingHint(garment)}`
+      : tr('See it on yourself.')
+    : tr('Live try-on works with clothes and hats. This item can still be placed in your room with AR.');
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#040713]/85 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label="Live Body Tracking AR Beta"
+      aria-label={tr('Live Body Tracking AR Beta')}
     >
       <div className="relative w-full max-w-2xl overflow-hidden rounded-2xl border border-[#232E66] bg-[#0B1130] text-[#F3F1FF] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[#232E66] px-5 py-4">
           <div>
             <h2 className="font-display text-lg font-bold">
-              Live Body-Tracking AR Beta — {garmentLabel}
+              {tr('Live Body-Tracking AR Beta')} — {garmentLabel}
             </h2>
             <p className="text-xs text-[#A7B0D6]">
-              Preview beta only · Not a calibrated sizing or tailoring fit measurement
+              {tr('Preview beta only · Not a calibrated sizing or tailoring fit measurement')}
             </p>
           </div>
           <button
@@ -192,7 +205,7 @@ export function LiveBodyArBeta({ open, garment, garmentLabel, getGarment, onClos
               stopCamera();
               onClose();
             }}
-            aria-label="Close live AR beta"
+            aria-label={tr('Close live AR beta')}
             className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#232E66] text-[#A7B0D6] hover:bg-[#121A44] hover:text-white"
           >
             <X className="h-4 w-4" />
@@ -224,9 +237,9 @@ export function LiveBodyArBeta({ open, garment, garmentLabel, getGarment, onClos
           <div className="flex flex-wrap items-center justify-between gap-3">
             {status === 'active' ? (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#A7B0D6]">
-                <span>Tracking confidence: {confidence}%</span>
+                <span>{tr('Tracking confidence')}: {confidence}%</span>
                 <label className="flex items-center gap-2">
-                  <span>Fit</span>
+                  <span>{tr('Fit')}</span>
                   <input
                     type="range"
                     min={0.85}
@@ -237,7 +250,7 @@ export function LiveBodyArBeta({ open, garment, garmentLabel, getGarment, onClos
                       fitRef.current = Number(event.target.value);
                       setFit(fitRef.current);
                     }}
-                    aria-label="Garment fit"
+                    aria-label={tr('Garment fit')}
                     className="w-28 accent-[#2563EB]"
                   />
                 </label>
@@ -253,7 +266,7 @@ export function LiveBodyArBeta({ open, garment, garmentLabel, getGarment, onClos
                   className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-red-600 px-4 text-xs font-semibold text-white hover:bg-red-500"
                 >
                   <CameraOff className="h-4 w-4" />
-                  <span>Stop Camera</span>
+                  <span>{tr('Stop Camera')}</span>
                 </button>
               ) : (
                 <button
@@ -263,7 +276,7 @@ export function LiveBodyArBeta({ open, garment, garmentLabel, getGarment, onClos
                   className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#2563EB] px-4 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-60"
                 >
                   <Camera className="h-4 w-4" />
-                  <span>{status === 'starting' ? 'Starting…' : 'Start Camera'}</span>
+                  <span>{status === 'starting' ? tr('Starting…') : tr('Start Camera')}</span>
                 </button>
               )}
             </div>

@@ -1008,7 +1008,9 @@ export function AdminAnalyticsSection({
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
-          { label: 'Recorded Revenue', val: formatMoney(overview.kpis.totalRevenueUsd, currency, fxOpts) },
+          { label: 'Recorded Revenue', val: currency === 'IQD' && overview.kpis.totalRevenueIqd !== undefined
+              ? `IQD ${overview.kpis.totalRevenueIqd.toLocaleString('en-US')}`
+              : formatMoney(overview.kpis.totalRevenueUsd, currency, fxOpts) },
           { label: 'Product Views', val: String(overview.kpis.totalViews) },
           { label: 'Searches Logged', val: String(overview.kpis.totalSearches) },
           { label: 'Conversion (Orders / Views)', val: `${overview.kpis.conversionRatePercent}%` },

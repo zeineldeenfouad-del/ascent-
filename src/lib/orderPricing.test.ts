@@ -207,22 +207,21 @@ test('large orders of 100 to 500 units work with server bulk pricing and stock e
   assert.equal(quote100.bulkDiscountTotal, expectedSavings100);
   assert.equal(quote100.subtotalAmount, Math.round((raw100 - expectedSavings100) * 100) / 100);
 
-  // 500 units gets default 22% bulk discount (and 700 is clamped to 500)
+  // 500 units gets default 22% bulk discount (and more than 500 is refused, never cut down)
   const quote500 = quoteOrder(
     { ...delivery, lines: [{ productId: product.id, quantity: 500 }] },
     bulkStore,
   );
-  const quote700 = quoteOrder(
-    { ...delivery, lines: [{ productId: product.id, quantity: 700 }] },
-    bulkStore,
+  assert.throws(
+    () =>
+      quoteOrder({ ...delivery, lines: [{ productId: product.id, quantity: 700 }] }, bulkStore),
+    /up to 500 pieces/,
   );
   const raw500 = Math.round(bulkProduct.price * 500 * 100) / 100;
   const expectedSavings500 = Math.round(raw500 * 0.22 * 100) / 100;
   assert.equal(quote500.itemsCount, 500);
   assert.equal(quote500.bulkDiscountTotal, expectedSavings500);
   assert.equal(quote500.subtotalAmount, Math.round((raw500 - expectedSavings500) * 100) / 100);
-  assert.equal(quote700.itemsCount, 500);
-  assert.equal(quote700.subtotalAmount, quote500.subtotalAmount);
 
   // Custom studio garment of 250 units gets 22% bulk discount
   const studioProduct = store.products.find((p) => p.garmentType === 'tshirt')!;

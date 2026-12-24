@@ -11,6 +11,13 @@ import {
 } from './marketplace.ts';
 import { adjustProductStock } from './orderPricing.ts';
 
+const LEFT_THE_SHOP: MarketplaceOrderStatus[] = [
+  'shipped',
+  'out_for_delivery',
+  'delivered',
+  'return_requested',
+];
+
 export type ReturnDecisionAction = 'approve' | 'decline' | 'refund';
 
 const money = (n: number) => Math.round(n * 100) / 100;
@@ -109,6 +116,16 @@ export function decideReturnOrCancelRequest(params: {
   }
   if (req.status === 'approved' && decision !== 'refund') {
     throw new Error('An approved request can only be marked as refunded.');
+  }
+
+  if (
+    req.type === 'cancel' &&
+    decision !== 'decline' &&
+    LEFT_THE_SHOP.includes(meta.marketplaceStatus)
+  ) {
+    throw new Error(
+      'This order has already been shipped, so it can no longer be cancelled. Decline the request; the customer can ask for a return after delivery.',
+    );
   }
 
   const note = typeof params.adminNote === 'string' ? params.adminNote.trim().slice(0, 300) : '';

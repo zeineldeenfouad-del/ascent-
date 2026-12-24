@@ -2,8 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, QrCode, Smartphone, X } from 'lucide-react';
 import { ClothProductThumbnail } from './ClothProductThumbnail';
 import type { GarmentColor, GarmentType } from '../types/studio';
+import { phrasesFor } from '../lib/uiPhrases';
+import type { LocaleCode } from '../types/marketplace';
 
 interface StandardArModalProps {
+  locale?: LocaleCode;
   open: boolean;
   garment: GarmentType;
   garmentLabel: string;
@@ -23,6 +26,7 @@ type ModelViewer = HTMLElement & { canActivateAR: boolean };
 const isPrivatePreview = () => window.location.hostname.startsWith('ais-dev-');
 
 export function StandardArModal({
+  locale = 'en',
   open,
   garment,
   garmentLabel,
@@ -33,6 +37,7 @@ export function StandardArModal({
   onClose,
   onOpenLiveBeta,
 }: StandardArModalProps) {
+  const tr = phrasesFor(locale);
   const [model, setModel] = useState<{ url: string; live: boolean } | null>(null);
   const [modelError, setModelError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -76,7 +81,7 @@ export function StandardArModal({
       } catch (error) {
         console.error('AR model could not be prepared.', error);
         if (!cancelled) {
-          setModelError(error instanceof Error ? error.message : 'Something went wrong.');
+          setModelError(error instanceof Error ? error.message : tr('Something went wrong.'));
         }
       }
     };
@@ -94,7 +99,7 @@ export function StandardArModal({
     const onLoad = () => setArSupported(viewer.canActivateAR);
     const onError = () => {
       setModel(null);
-      setModelError('The 3D viewer could not open the model.');
+      setModelError(tr('The 3D viewer could not open the model.'));
     };
     viewer.addEventListener('load', onLoad);
     viewer.addEventListener('error', onError);
@@ -118,10 +123,10 @@ export function StandardArModal({
       .then((data) => {
         if (cancelled) return;
         if (data?.dataUrl) setQrDataUrl(data.dataUrl);
-        else setQrError(data?.error || 'Could not generate QR code.');
+        else setQrError(data?.error || tr('Could not generate QR code.'));
       })
       .catch(() => {
-        if (!cancelled) setQrError('Could not generate QR code.');
+        if (!cancelled) setQrError(tr('Could not generate QR code.'));
       });
     return () => {
       cancelled = true;
@@ -137,20 +142,20 @@ export function StandardArModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#040713]/80 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label={`View ${garmentLabel} in AR`}
+      aria-label={tr('View {v} in AR', { v: garmentLabel })}
     >
       <div className="relative max-h-full w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#232E66] bg-[#0B1130] text-[#F3F1FF] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[#232E66] px-5 py-4">
           <div>
-            <h2 className="font-display text-lg font-bold">View {garmentLabel} in AR</h2>
+            <h2 className="font-display text-lg font-bold">{tr('View {v} in AR', { v: garmentLabel })}</h2>
             <p className="text-xs text-[#A7B0D6]">
-              See it life-size in your room with your phone camera
+              {tr('See it life-size in your room with your phone camera')}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close AR modal"
+            aria-label={tr('Close AR modal')}
             className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#232E66] text-[#A7B0D6] hover:bg-[#121A44] hover:text-white"
           >
             <X className="h-4 w-4" />
@@ -179,17 +184,17 @@ export function StandardArModal({
                     type="button"
                     className="absolute inset-x-4 bottom-2 h-11 rounded-xl bg-[#2563EB] text-sm font-semibold text-white shadow-lg"
                   >
-                    Place in your room
+                    {tr('Place in your room')}
                   </button>
                 </ModelViewerTag>
                 <p className="text-center text-[11px] text-[#A7B0D6]" aria-live="polite">
                   {arSupported === null
-                    ? 'Opening the 3D model…'
+                    ? tr('Opening the 3D model…')
                     : arSupported
-                      ? 'Tap the button, then point your camera at the floor.'
+                      ? tr('Tap the button, then point your camera at the floor.')
                       : isMobile
-                        ? 'You can turn the model here, but this browser cannot place it in your room. Try Safari on iPhone or Chrome on Android.'
-                        : 'Drag to turn it. Scan the code with your phone to place it in your room.'}
+                        ? tr('You can turn the model here, but this browser cannot place it in your room. Try Safari on iPhone or Chrome on Android.')
+                        : tr('Drag to turn it. Scan the code with your phone to place it in your room.')}
                 </p>
               </div>
             ) : (
@@ -205,7 +210,7 @@ export function StandardArModal({
                   />
                 </div>
                 <p className="max-w-xs text-[11.5px] leading-relaxed text-[#A7B0D6]" role="status">
-                  {modelError ? `Could not prepare AR. ${modelError}` : 'Preparing your garment for AR…'}
+                  {modelError ? `${tr('Could not prepare AR.')} ${modelError}` : tr('Preparing your garment for AR…')}
                 </p>
                 {modelError && (
                   <button
@@ -213,7 +218,7 @@ export function StandardArModal({
                     onClick={() => setAttempt((n) => n + 1)}
                     className="h-10 rounded-xl border border-[#232E66] bg-[#121A44] px-4 text-xs font-semibold text-[#E2E8F0] hover:border-[#3B82F6]"
                   >
-                    Try again
+                    {tr('Try again')}
                   </button>
                 )}
               </div>
@@ -224,28 +229,27 @@ export function StandardArModal({
             <div className="space-y-3">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-[#93C5FD]">
                 <QrCode className="h-4 w-4" />
-                <span>{isMobile ? 'Share this garment' : 'Scan to open on phone'}</span>
+                <span>{isMobile ? tr('Share this garment') : tr('Scan to open on phone')}</span>
               </div>
               {isMobile ? null : qrDataUrl ? (
                 <div className="inline-flex rounded-xl bg-white p-2.5 shadow-sm">
                   <img
                     src={qrDataUrl}
-                    alt="QR code to open customized garment AR link on mobile"
+                    alt={tr('QR code to open customized garment AR link on mobile')}
                     className="h-36 w-36"
                   />
                 </div>
               ) : (
                 <div className="flex h-36 w-36 items-center justify-center rounded-xl border border-[#232E66] bg-[#060A1F] text-xs text-[#A7B0D6]">
-                  {qrError || 'Generating QR…'}
+                  {qrError || tr('Generating QR…')}
                 </div>
               )}
               <p className="text-[11px] leading-relaxed text-[#A7B0D6]">
-                The link opens this garment and color, without your artwork.
+                {tr('The link opens this garment and color, without your artwork.')}
               </p>
               {isPrivatePreview() && (
                 <p className="text-[11px] leading-relaxed text-amber-300">
-                  This is a private preview address. Phones may not be able to open it; use your
-                  published shop to share AR.
+                  {tr('This is a private preview address. Phones may not be able to open it; use your published shop to share AR.')}
                 </p>
               )}
               <div className="flex items-center gap-2">
@@ -260,7 +264,7 @@ export function StandardArModal({
                   className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#232E66] bg-[#121A44] px-3.5 text-xs font-semibold text-[#E2E8F0] hover:border-[#3B82F6]"
                 >
                   {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                  <span>{copied ? 'Link Copied' : 'Copy AR Link'}</span>
+                  <span>{copied ? tr('Link Copied') : tr('Copy AR Link')}</span>
                 </button>
               </div>
             </div>
@@ -269,17 +273,17 @@ export function StandardArModal({
               <div className="rounded-xl border border-[#232E66] bg-[#060A1F] p-3">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-[#C084FC]">
                   <Smartphone className="h-3.5 w-3.5" />
-                  <span>Live Camera Torso Preview (Beta)</span>
+                  <span>{tr('Live Camera Torso Preview (Beta)')}</span>
                 </div>
                 <p className="mt-1 text-[11px] text-[#A7B0D6]">
-                  Test real-time MediaPipe shoulder tracking in your browser camera.
+                  {tr('Test real-time MediaPipe shoulder tracking in your browser camera.')}
                 </p>
                 <button
                   type="button"
                   onClick={onOpenLiveBeta}
                   className="mt-2.5 h-9 w-full rounded-lg bg-[#2563EB] text-xs font-semibold text-white hover:bg-[#1D4ED8]"
                 >
-                  Launch MediaPipe AR Beta
+                  {tr('Launch MediaPipe AR Beta')}
                 </button>
               </div>
             )}

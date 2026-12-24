@@ -442,7 +442,24 @@ export function applyProductImport(
       continue;
     }
 
-    const resolvedCategory = resolveCategory(row.primaryCategory);
+    const categoryText = String(row.primaryCategory ?? '').trim();
+    const matched = matchIdx !== undefined ? nextProducts[matchIdx] : undefined;
+    // Older catalog exports wrote the garment group ("Tops") in this column. Seeing the product's
+    // own group again is not a request to move it to another category.
+    const categoryUnchanged =
+      matched !== undefined &&
+      [matched.primaryCategory, matched.garmentCategory].some(
+        (c) => c?.toLowerCase() === categoryText.toLowerCase(),
+      );
+    const resolvedCategory = categoryUnchanged ? undefined : resolveCategory(categoryText);
+    if (categoryText && !categoryUnchanged && !resolvedCategory) {
+      errors.push({
+        row: row.rowNumber,
+        identifier,
+        message: `Category "${categoryText.slice(0, 40)}" was not recognised. Use one of: ${[...VALID_CATEGORY_IDS].join(', ')}.`,
+      });
+      continue;
+    }
     const colors = parseListField(row.colors, 16, 32);
     const sizes = parseListField(row.sizes, 12, 16);
     const isFeatured = parseOptionalBool(row.isFeatured);

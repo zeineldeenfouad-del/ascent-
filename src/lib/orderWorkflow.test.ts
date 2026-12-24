@@ -282,3 +282,46 @@ test('one rejected custom item holds the whole order until every item is approve
   assert.equal(ready.qualityCheck?.status, 'passed');
   assert.doesNotThrow(() => assertReadyForStatus({ order, meta: ready, jobs: done, nextStatus: 'packed' }));
 });
+
+test('a cancellation cannot be approved once the parcel has left, and no stock comes back', () => {
+  const catalog = createDefaultStore().products.slice(0, 1);
+  const order = {
+    id: 'ord_test_1',
+    orderNumber: 'ASC-1',
+    totalAmount: 30,
+    stockAllocations: [{ productId: catalog[0].id, quantity: 1 }],
+  };
+  const requested = submitReturnOrCancelRequest(makeMeta('processing'), 'cancel', 'Changed my mind');
+  const decide = (
+    marketplaceStatus: MarketplaceOrderMeta['marketplaceStatus'],
+    decision: 'approve' | 'decline' | 'refund',
+  ) =>
+    decideReturnOrCancelRequest({
+      order,
+      meta: { ...requested, marketplaceStatus },
+      products: catalog,
+      decision,
+      actorEmail: 'owner@ascent.shop',
+    });
+
+  for (const status of ['shipped', 'out_for_delivery', 'delivered'] as const) {
+    assert.throws(() => decide(status, 'approve'), /already been shipped/);
+    assert.throws(() => decide(status, 'refund'), /already been shipped/);
+  }
+  const declined = decide('shipped', 'decline');
+  assert.equal(declined.orderMeta.marketplaceStatus, 'shipped');
+  assert.equal(declined.stockRestoredNow, false);
+
+  // Packed but still in the shop: it can still be cancelled, and refunded afterwards.
+  const approved = decide('packed', 'approve');
+  assert.equal(approved.orderMeta.marketplaceStatus, 'cancelled');
+  assert.equal(approved.stockRestoredNow, true);
+  const refunded = decideReturnOrCancelRequest({
+    order,
+    meta: approved.orderMeta,
+    products: approved.products,
+    decision: 'refund',
+    actorEmail: 'owner@ascent.shop',
+  });
+  assert.equal(refunded.orderMeta.returnRequest?.status, 'refunded');
+});

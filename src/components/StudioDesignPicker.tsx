@@ -21,6 +21,7 @@ import {
 import {
   getLayerPrice,
   inferLayerKind,
+  NAME_TIER_LABELS,
   resolveCustomizationPricing,
   resolveEffectiveLayerTier,
 } from '../lib/pricing';
@@ -34,6 +35,9 @@ import {
   type NameSizeTier,
   type PlacedDesign,
 } from '../types/studio';
+import { localizeSideLabel } from '../lib/catalogLocalization';
+import { phrasesFor, type Translate } from '../lib/uiPhrases';
+import type { LocaleCode } from '../types/marketplace';
 
 const CATEGORY_DEFS: { id: DesignCategory; label: string }[] = [
   { id: 'all', label: 'All Styles' },
@@ -58,6 +62,9 @@ const COLLECTION_DEFS: { id: DesignCollection; label: string }[] = [
 ];
 
 interface StudioDesignPickerProps {
+  locale?: LocaleCode;
+  /** Shows a dollar amount in the shopper's currency. */
+  money: (usd: number) => string;
   garment: GarmentType;
   color: GarmentColor;
   activeSide: DesignSide;
@@ -104,12 +111,14 @@ interface StudioDesignPickerProps {
 }
 
 const DesignCardGrid = memo(function DesignCardGrid({
+  tr,
   designs,
   selectedId,
   clothColor,
   expandDesigns,
   onSelect,
 }: {
+  tr: Translate;
   designs: GraphicDesign[];
   selectedId: string | null;
   clothColor: GarmentColor;
@@ -130,7 +139,7 @@ const DesignCardGrid = memo(function DesignCardGrid({
           ? design.imageSrc
           : getDesignPreviewUrl(design, clothColor, 180);
         const tagLabel = design.isCustomUpload
-          ? 'Custom'
+          ? tr('Custom')
           : design.isAiGenerated
             ? 'AI'
             : `#${padDesignNumber(design.index)}`;
@@ -155,7 +164,7 @@ const DesignCardGrid = memo(function DesignCardGrid({
               {design.collection && (
                 <span className="text-[9px] uppercase tracking-wider text-[#A7B0D6]">
                   {design.collection === 'drop'
-                    ? 'Drop'
+                    ? tr('Drop')
                     : design.collection === 'street51'
                       ? 'Str'
                       : design.collection === 'cyber76'
@@ -196,6 +205,8 @@ const DesignCardGrid = memo(function DesignCardGrid({
 });
 
 export function StudioDesignPicker({
+  locale = 'en',
+  money,
   garment,
   color,
   activeSide,
@@ -240,7 +251,9 @@ export function StudioDesignPicker({
   onApplyGalleryUpload,
   onToggleActiveRemoveBg,
 }: StudioDesignPickerProps) {
-  const zoneName = formatSideLabel(activeSide, garment);
+  const tr = phrasesFor(locale);
+  const zoneName =
+    locale === 'en' ? formatSideLabel(activeSide, garment) : localizeSideLabel(activeSide, locale);
   const resolvedPricing = resolveCustomizationPricing(customizationPricing);
 
   return (
@@ -261,7 +274,7 @@ export function StudioDesignPicker({
             {zoneName}:
           </span>
           {sideLayers.length === 0 ? (
-            <span className="text-[11px] text-[#8D98C8]">No layers yet</span>
+            <span className="text-[11px] text-[#8D98C8]">{tr('No layers yet')}</span>
           ) : (
             sideLayers.map((layer, idx) => {
               const meta = GRAPHIC_DESIGNS.find((d) => d.id === layer.designId);
@@ -279,14 +292,14 @@ export function StudioDesignPicker({
                       : 'XL';
               const shortTag =
                 layerKind === 'custom_name'
-                  ? `Name·${(layer.customText || layer.label || 'Custom').slice(0, 8)}`
+                  ? `${tr('Name')}·${(layer.customText || layer.label || tr('Custom')).slice(0, 8)}`
                   : meta
                     ? meta.isCustomUpload
                       ? meta.name.slice(0, 10)
                       : meta.isAiGenerated
                         ? `AI·${meta.name.slice(0, 8)}`
                         : `#${padDesignNumber(meta.index)}`
-                    : `Layer ${idx + 1}`;
+                    : tr('Layer {n}', { n: idx + 1 });
               return (
                 <div
                   key={layer.id}
@@ -312,7 +325,7 @@ export function StudioDesignPicker({
                   <button
                     type="button"
                     onClick={() => onDeleteLayer(layer.id)}
-                    aria-label={`Delete layer ${shortTag}`}
+                    aria-label={tr('Delete layer {v}', { v: shortTag })}
                     className="px-1.5 min-h-[30px] text-red-400 hover:text-red-300 border-l border-[#232E66] cursor-pointer flex items-center"
                   >
                     <Trash2 className="w-3 h-3" />
@@ -326,7 +339,7 @@ export function StudioDesignPicker({
         <button
           type="button"
           onClick={() => onSetStackMode(stackMode === 'add' ? 'replace' : 'add')}
-          title="Add extra graphics or uploaded photos without replacing the current layer"
+          title={tr('Add extra graphics or uploaded photos without replacing the current layer')}
           className={`px-2.5 min-h-[30px] text-[11px] font-semibold rounded-lg border inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
             stackMode === 'add'
               ? 'bg-[#9333EA] text-white border-[#C084FC]'
@@ -334,7 +347,7 @@ export function StudioDesignPicker({
           }`}
         >
           <Plus className="w-3 h-3" />
-          <span>{stackMode === 'add' ? 'Stacking Next' : 'Add Layer'}</span>
+          <span>{stackMode === 'add' ? tr('Stacking Next') : tr('Add Layer')}</span>
         </button>
       </div>
 
@@ -344,7 +357,7 @@ export function StudioDesignPicker({
           <button
             type="button"
             onClick={() => onSelectColor(color === 'black' ? 'white' : 'black')}
-            title="Switch print ink contrast between light and dark"
+            title={tr('Switch print ink contrast between light and dark')}
             className="px-2.5 min-h-[34px] text-xs font-semibold rounded-lg border border-[#232E66] bg-[#060A1F] text-[#E2DDFF] hover:border-[#A855F7] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
           >
             <span
@@ -354,7 +367,7 @@ export function StudioDesignPicker({
                   : 'bg-[#060A1F] border-[#C4B5FD]'
               }`}
             />
-            <span>{color === 'black' ? 'Light Ink' : 'Dark Ink'}</span>
+            <span>{color === 'black' ? tr('Light Ink') : tr('Dark Ink')}</span>
           </button>
 
           <span className="text-[#232E66]" aria-hidden="true">|</span>
@@ -370,7 +383,7 @@ export function StudioDesignPicker({
                   : 'text-[#A7B0D6] hover:text-[#F3F1FF] hover:bg-[#121A44]'
               }`}
             >
-              {col.id === 'all' ? `All (${colorEditionCount})` : col.label}
+              {col.id === 'all' ? `${tr('All')} (${colorEditionCount})` : tr(col.label)}
             </button>
           ))}
 
@@ -387,7 +400,7 @@ export function StudioDesignPicker({
                   : 'text-[#A7B0D6] hover:text-[#F3F1FF] hover:bg-[#121A44]'
               }`}
             >
-              {cat.label}
+              {tr(cat.label)}
             </button>
           ))}
         </div>
@@ -399,7 +412,7 @@ export function StudioDesignPicker({
               type="text"
               value={searchQuery}
               onChange={(e) => onSetSearchQuery(e.target.value)}
-              placeholder="# or name"
+              placeholder={tr('# or name')}
               className="w-full min-h-[34px] pl-7 pr-2 text-[11px] bg-[#060A1F] text-[#F3F1FF] border border-[#232E66] rounded-lg focus:outline-none focus:border-[#A855F7]"
             />
           </div>
@@ -408,7 +421,7 @@ export function StudioDesignPicker({
             <button
               type="button"
               onClick={onToggleActiveRemoveBg}
-              title="Toggle removing placed artwork background on 3D surface"
+              title={tr('Toggle removing placed artwork background on 3D surface')}
               className={`px-2 min-h-[34px] text-[11px] font-semibold rounded-lg border shrink-0 inline-flex items-center gap-1 cursor-pointer transition-colors ${
                 selectedLayer.removeBg !== false
                   ? 'bg-emerald-600 text-white border-emerald-500'
@@ -417,7 +430,7 @@ export function StudioDesignPicker({
             >
               <Eraser className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">
-                {selectedLayer.removeBg !== false ? 'Cutout On' : 'Cut BG'}
+                {selectedLayer.removeBg !== false ? tr('Cutout On') : tr('Cut BG')}
               </span>
             </button>
           )}
@@ -431,14 +444,14 @@ export function StudioDesignPicker({
             }`}
           >
             <ImagePlus className="w-3.5 h-3.5" />
-            <span className="hidden xs:inline">Upload</span>
+            <span className="hidden xs:inline">{tr('Upload')}</span>
           </button>
           <button
             type="button"
             onClick={onOpenCatalog}
             className="px-2.5 min-h-[34px] text-[11px] font-semibold text-[#F3F1FF] bg-[#060A1F] border border-[#232E66] hover:border-[#A855F7] rounded-lg shrink-0 cursor-pointer"
           >
-            173 Vault
+            {tr('173 Vault')}
           </button>
           <button
             type="button"
@@ -446,7 +459,7 @@ export function StudioDesignPicker({
             className="px-2 min-h-[34px] text-[11px] font-semibold text-[#C084FC] bg-[#060A1F] border border-[#232E66] rounded-lg shrink-0 inline-flex items-center gap-1 cursor-pointer"
           >
             <Grid2X2 className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{expandDesigns ? 'Strip' : 'Grid'}</span>
+            <span className="hidden sm:inline">{expandDesigns ? tr('Strip') : tr('Grid')}</span>
           </button>
         </div>
       </div>
@@ -456,7 +469,7 @@ export function StudioDesignPicker({
         <div className="p-3 rounded-xl bg-[#060A1F] border border-[#232E66] space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[#F3F1FF]">
-              Upload Photo or Custom Name · Automatic Background Cutout
+              {tr('Upload Photo or Custom Name · Automatic Background Cutout')}
             </span>
             <button
               type="button"
@@ -465,7 +478,7 @@ export function StudioDesignPicker({
               className="px-3 min-h-[36px] text-xs font-semibold bg-[#121A44] text-[#C084FC] border border-[#A855F7]/50 hover:border-[#A855F7] rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
             >
               <ImagePlus className="w-3.5 h-3.5" />
-              {pendingUploadPreview ? 'Change Photo' : 'Choose From Gallery'}
+              {pendingUploadPreview ? tr('Change Photo') : tr('Choose From Gallery')}
             </button>
           </div>
 
@@ -474,7 +487,7 @@ export function StudioDesignPicker({
               <div className="w-20 h-20 rounded-xl border border-[#232E66] shrink-0 p-1.5 flex items-center justify-center checkerboard-alpha">
                 <img
                   src={pendingUploadPreview}
-                  alt="Uploaded custom graphic preview"
+                  alt={tr('Uploaded custom graphic preview')}
                   className="w-full h-full object-contain"
                 />
               </div>
@@ -486,7 +499,7 @@ export function StudioDesignPicker({
                 maxLength={48}
                 value={customDesignName}
                 onChange={(e) => onChangeCustomName(e.target.value)}
-                placeholder="Enter your custom design name (e.g. Hussam, Custom Drop)..."
+                placeholder={tr('Enter your custom design name (e.g. Hussam, Custom Drop)...')}
                 className="w-full px-3 py-2 text-base sm:text-xs bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] rounded-lg focus:outline-none focus:border-[#A855F7]"
               />
 
@@ -502,7 +515,7 @@ export function StudioDesignPicker({
                     }`}
                   >
                     <Eraser className="w-3 h-3" />
-                    {removeUploadBg ? 'Background Stripped ✓' : 'Untouched Pixels Locked'}
+                    {removeUploadBg ? tr('Background Stripped ✓') : tr('Untouched Pixels Locked')}
                   </button>
 
                   {removeUploadBg && (
@@ -531,7 +544,7 @@ export function StudioDesignPicker({
                       </div>
 
                       <label className="flex items-center gap-1.5 text-[11px] text-[#A7B0D6]">
-                        <span>Trim</span>
+                        <span>{tr('Trim')}</span>
                         <input
                           type="range"
                           min={15}
@@ -550,7 +563,7 @@ export function StudioDesignPicker({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 {!pendingUploadPreview && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-[#A7B0D6]">Name Size:</span>
+                    <span className="text-[11px] text-[#A7B0D6]">{tr('Name Size')}:</span>
                     {(['small', 'medium', 'large'] as NameSizeTier[]).map((tier) => (
                       <button
                         key={tier}
@@ -562,7 +575,7 @@ export function StudioDesignPicker({
                             : 'bg-[#0B1130] text-[#F3F1FF] border-[#232E66] hover:border-[#A855F7]'
                         }`}
                       >
-                        {tier} (${resolvedPricing.nameTierPrices[tier]})
+                        {tr(NAME_TIER_LABELS[tier])} ({money(resolvedPricing.nameTierPrices[tier])})
                       </button>
                     ))}
                   </div>
@@ -576,7 +589,7 @@ export function StudioDesignPicker({
                       className="px-3 min-h-[36px] text-xs font-semibold bg-[#121A44] text-[#F3F1FF] border border-[#232E66] hover:border-[#A855F7] rounded-lg inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Type className="w-3.5 h-3.5 text-[#C084FC]" />
-                      Add Name (${resolvedPricing.nameTierPrices[nameSizeTier]})
+                      {tr('Add Name')} ({money(resolvedPricing.nameTierPrices[nameSizeTier])})
                     </button>
                   )}
                   {pendingUploadPreview && (
@@ -586,7 +599,7 @@ export function StudioDesignPicker({
                       className="px-3.5 min-h-[36px] text-xs font-semibold bg-[#9333EA] text-white hover:bg-[#A855F7] rounded-lg inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                     >
                       <Sparkles className="w-3.5 h-3.5" />
-                      Add Patch to {zoneName}
+                      {tr('Add Patch to')} {zoneName}
                     </button>
                   )}
                 </div>
@@ -599,6 +612,7 @@ export function StudioDesignPicker({
       )}
 
       <DesignCardGrid
+        tr={tr}
         designs={filteredDesigns}
         selectedId={selectedLayer?.designId ?? null}
         clothColor={color}

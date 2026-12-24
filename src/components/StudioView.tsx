@@ -42,6 +42,7 @@ import {
   Ruler,
   ShieldCheck,
   ShoppingBag,
+  ShoppingCart,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
@@ -97,8 +98,18 @@ import {
   renderJerseyNumberDataUrl,
 } from '../lib/jerseyKit';
 import { validatePhoneNumber } from '../lib/firebase';
-import { COD_COUNTRIES, getLocaleDir, getTranslations, orderableCountry } from '../lib/i18n';
 import {
+  COD_COUNTRIES,
+  formatMoney,
+  getLocaleDir,
+  getTranslations,
+  orderableCountry,
+} from '../lib/i18n';
+import { orderUsdToIqd } from '../lib/codLedger';
+import { phrasesFor } from '../lib/uiPhrases';
+import type { CurrencyCode, FxRateSnapshot } from '../types/marketplace';
+import {
+  localizeColorName,
   localizeGarmentCategoryLabel,
   localizeGarmentLabel,
   localizeSideLabel,
@@ -112,7 +123,6 @@ import type {
 } from '../types/marketplace';
 import {
   APP_OWNER_EMAIL,
-  formatSideLabel,
   GARMENT_CATALOG,
   GARMENT_COLOR_PRESETS,
   getPrintableSidesForGarment,
@@ -175,6 +185,8 @@ interface StudioViewProps {
   customizationPricing?: CustomizationPricingConfig;
   bulkPricingTiers?: BulkPricingTier[];
   locale?: LocaleCode;
+  currency?: CurrencyCode;
+  fx?: FxRateSnapshot | null;
   onChangeConfig: (updater: (prev: StudioConfig) => StudioConfig) => void;
   onAddToCart: (thumbnailDataUrl: string) => void;
   onUpdateCartQuantity: (id: string, delta: number) => void;
@@ -235,6 +247,8 @@ export function StudioView({
   customizationPricing,
   bulkPricingTiers,
   locale = 'en',
+  currency = 'USD',
+  fx = null,
   onChangeConfig,
   onAddToCart,
   onUpdateCartQuantity,
@@ -250,6 +264,15 @@ export function StudioView({
   onBackToWelcome,
 }: StudioViewProps) {
   const t = getTranslations(locale);
+  const tr = phrasesFor(locale);
+  const fxOpts = fx
+    ? { usdToIqdRate: fx.effectiveRate, iqdRoundingStep: fx.iqdRoundingStep }
+    : undefined;
+  const money = (usd: number) => formatMoney(usd, currency, fxOpts);
+  /** Whole dollars for the small phone buttons; dinars have no decimals anyway. */
+  const compactMoney = (usd: number) => (currency === 'USD' ? `$${Math.round(usd)}` : money(usd));
+  const garmentName = localizeGarmentLabel(config.garment, locale);
+  const toneName = tr(getToneLabel(config.fabricToneHex, config.color));
   const studioDir = getLocaleDir(locale);
   const studioRootRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<GarmentViewportHandle | null>(null);
@@ -330,6 +353,11 @@ export function StudioView({
   const [placingOrder, setPlacingOrder] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
+  /** The placed order's amounts, at the rate saved with it. */
+  const orderMoney = (usd: number) =>
+    currency === 'IQD' && confirmedOrder
+      ? `IQD ${orderUsdToIqd(confirmedOrder, usd, fxOpts).toLocaleString('en-US')}`
+      : money(usd);
   const [copiedWhatsappMsg, setCopiedWhatsappMsg] = useState(false);
   const [whatsappOrderNote, setWhatsappOrderNote] = useState('');
 
@@ -502,20 +530,20 @@ export function StudioView({
       if (serverCheck.valid) {
         setAppliedPromoCode(serverCheck.code);
         setPromoCodeInput(serverCheck.code);
-        setPromoFeedback(serverCheck.message || `${serverCheck.code} applied`);
+        setPromoFeedback(serverCheck.message || tr('{code} applied', { code: serverCheck.code }));
       } else {
         setAppliedPromoCode('');
-        setPromoError(serverCheck.message || 'Invalid promo code.');
+        setPromoError(serverCheck.message || tr('Invalid promo code.'));
       }
     } catch {
       const localCheck = applyPromoDiscount(baseOrderSummary.subtotalAmount, raw);
       if (localCheck.valid) {
         setAppliedPromoCode(localCheck.code);
         setPromoCodeInput(localCheck.code);
-        setPromoFeedback(localCheck.message || `${localCheck.code} applied`);
+        setPromoFeedback(localCheck.message || tr('{code} applied', { code: localCheck.code }));
       } else {
         setAppliedPromoCode('');
-        setPromoError(localCheck.message || 'Invalid promo code.');
+        setPromoError(localCheck.message || tr('Invalid promo code.'));
       }
     } finally {
       setPromoValidating(false);
@@ -976,11 +1004,11 @@ export function StudioView({
       setPendingUploadPreview(previewUrl);
       if (!customDesignName.trim()) {
         const base = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
-        setCustomDesignName(base.slice(0, 36) || 'My Custom Upload');
+        setCustomDesignName(base.slice(0, 36) || tr('My Custom Upload'));
       }
       setUploadPanelOpen(true);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Could not load image.');
+      setUploadError(err instanceof Error ? err.message : tr('Could not load image.'));
     } finally {
       setUploadBusy(false);
     }
@@ -1070,11 +1098,11 @@ export function StudioView({
     setUploadError(null);
     const trimmedName = customDesignName.trim();
     if (!trimmedName) {
-      setUploadError('Please enter your custom design name.');
+      setUploadError(tr('Please enter your custom design name.'));
       return;
     }
     if (!rawUploadPreview && !pendingUploadPreview) {
-      setUploadError('Choose a photo from your gallery or click Add Name Layer.');
+      setUploadError(tr('Choose a photo from your gallery or click Add Name Layer.'));
       return;
     }
     appendCustomDataUrlLayer(
@@ -1099,7 +1127,7 @@ export function StudioView({
     setUploadError(null);
     const trimmedName = customDesignName.trim();
     if (!trimmedName) {
-      setUploadError('Type your custom name first.');
+      setUploadError(tr('Type your custom name first.'));
       return;
     }
     const nameDataUrl = renderCustomNameTypographyDataUrl(trimmedName, config.color);
@@ -1313,12 +1341,12 @@ export function StudioView({
       !shippingAddress.trim() ||
       !city.trim()
     ) {
-      setCheckoutError('Please fill in your name, email, phone, address, and city.');
+      setCheckoutError(tr('Please fill in your name, email, phone, address, and city.'));
       return;
     }
     const phoneCheck = validatePhoneNumber(phone);
     if (!phoneCheck.valid) {
-      const msg = phoneCheck.error || 'The phone number does not exist.';
+      const msg = phoneCheck.error || tr('The phone number does not exist.');
       setPhoneVerified(false);
       setPhoneError(msg);
       setCheckoutError(msg);
@@ -1351,7 +1379,7 @@ export function StudioView({
       setConfirmedOrder(ord);
       setCheckoutMode(false);
     } catch (err) {
-      setCheckoutError(err instanceof Error ? err.message : 'Could not complete order.');
+      setCheckoutError(err instanceof Error ? err.message : tr('Could not complete order.'));
     } finally {
       setPlacingOrder(false);
     }
@@ -1392,13 +1420,13 @@ export function StudioView({
 
   const lightingLabel =
     lightingMood === 'gallery_daylight'
-      ? 'Daylight'
+      ? tr('Daylight')
       : lightingMood === 'warm_editorial'
-        ? 'Deep Violet'
-        : 'Navy Neon';
+        ? tr('Deep Violet')
+        : tr('Navy Neon');
 
   const windLabel =
-    windMode === 'runway' ? 'Runway' : windMode === 'breeze' ? 'Breeze' : 'Still';
+    windMode === 'runway' ? tr('Runway') : windMode === 'breeze' ? tr('Breeze') : tr('Still');
 
   return (
     <div
@@ -1433,7 +1461,7 @@ export function StudioView({
               onClick={() => setGarmentMenuOpen((v) => !v)}
               className="hover:text-[#F3F1FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {localizeGarmentLabel(config.garment, locale, activeGarmentMeta.label)} (${activeLivePrice})
+              {localizeGarmentLabel(config.garment, locale, activeGarmentMeta.label)} ({money(activeLivePrice)})
             </button>
             {garmentMenuOpen && (
               <div className="absolute start-0 top-full mt-2 w-64 max-h-[65vh] overflow-y-auto bg-[#0B1130] border border-[#232E66] rounded-xl shadow-2xl p-1.5 z-50">
@@ -1465,7 +1493,7 @@ export function StudioView({
                         config.garment === item.id ? 'text-white' : 'text-[#C084FC]'
                       }`}
                     >
-                      ${getLiveGarmentPrice(item.id, item.price)}
+                      {money(getLiveGarmentPrice(item.id, item.price))}
                     </span>
                   </button>
                 ))}
@@ -1488,7 +1516,7 @@ export function StudioView({
           >
             {account
               ? isAppOwner
-                ? 'Owner Orders'
+                ? tr('Owner Orders')
                 : account.displayName
               : t.navAccountShort}
           </button>
@@ -1499,7 +1527,7 @@ export function StudioView({
               setConfirmedOrder(null);
               setCartDrawerOpen(true);
             }}
-            className="hover:text-[#F3F1FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer font-mono-tabular"
+            className="hover:text-[#F3F1FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {t.cartLabel} ({cartCount})
           </button>
@@ -1512,17 +1540,17 @@ export function StudioView({
               type="button"
               onClick={() => setPricePopoverOpen((v) => !v)}
               aria-expanded={pricePopoverOpen}
-              aria-label="Toggle live customization price breakdown"
+              aria-label={tr('Toggle live customization price breakdown')}
               className={`px-2 sm:px-3 min-h-[36px] sm:min-h-[40px] text-xs font-semibold rounded-lg border inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
                 pricePopoverOpen
                   ? 'bg-[#121A44] border-[#A855F7] text-[#F3F1FF]'
                   : 'bg-[#0B1130] border-[#232E66] hover:border-[#A855F7] text-[#F3F1FF]'
               }`}
             >
-              <span className="text-[11px] text-[#A7B0D6] hidden sm:inline">Total</span>
+              <span className="text-[11px] text-[#A7B0D6] hidden sm:inline">{tr('Total')}</span>
               <span className="font-mono-tabular font-bold text-[#C084FC]">
-                <span className="sm:hidden">${Math.round(pricingBreakdown.unitPrice)}</span>
-                <span className="hidden sm:inline">${pricingBreakdown.unitPrice.toFixed(2)}</span>
+                <span className="sm:hidden">{compactMoney(pricingBreakdown.unitPrice)}</span>
+                <span className="hidden sm:inline">{money(pricingBreakdown.unitPrice)}</span>
               </span>
               {(pricingBreakdown.designCount > 0 || pricingBreakdown.nameCount > 0) && (
                 <span className="hidden sm:inline text-[10px] font-mono-tabular text-[#A7B0D6]">
@@ -1539,22 +1567,22 @@ export function StudioView({
             {pricePopoverOpen && (
               <div
                 role="dialog"
-                aria-label="Live price breakdown"
+                aria-label={tr('Live price breakdown')}
                 className="fixed sm:absolute right-2 sm:right-0 top-14 sm:top-full sm:mt-2 w-[min(340px,92vw)] bg-[#0B1130] border border-[#232E66] rounded-2xl shadow-2xl p-3.5 z-50 space-y-2.5 text-xs text-[#F3F1FF]"
               >
                 <div className="flex items-center justify-between border-b border-[#232E66] pb-2">
                   <div>
                     <p className="font-display font-bold text-sm text-[#F3F1FF]">
-                      Live Price Breakdown
+                      {tr('Live Price Breakdown')}
                     </p>
                     <p className="text-[10px] text-[#A7B0D6]">
-                      {pricingBreakdown.garmentLabel} · Size {config.size}
+                      {garmentName} · {tr('Size')} {config.size}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setPricePopoverOpen(false)}
-                    aria-label="Close breakdown"
+                    aria-label={tr('Close breakdown')}
                     className="p-1 text-[#A7B0D6] hover:text-[#F3F1FF] cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -1564,10 +1592,10 @@ export function StudioView({
                 <div className="space-y-1.5 font-mono-tabular text-[11px]">
                   <div className="flex items-center justify-between">
                     <span className="text-[#E2DDFF] font-sans">
-                      Base {pricingBreakdown.garmentLabel}
+                      {tr('Base')} {garmentName}
                     </span>
                     <span className="font-semibold text-[#F3F1FF]">
-                      ${pricingBreakdown.basePrice.toFixed(2)}
+                      {money(pricingBreakdown.basePrice)}
                     </span>
                   </div>
 
@@ -1575,29 +1603,29 @@ export function StudioView({
                     <>
                       <div className="flex items-center justify-between text-[#A7B0D6]">
                         <span className="font-sans">
-                          Added Designs ({pricingBreakdown.designCount})
+                          {tr('Added Designs')} ({pricingBreakdown.designCount})
                         </span>
                         <span className="text-[#F3F1FF]">
-                          +${pricingBreakdown.designsTotal.toFixed(2)}
+                          +{money(pricingBreakdown.designsTotal)}
                         </span>
                       </div>
 
                       <div className="pl-2.5 space-y-1 border-l border-[#232E66] text-[10px] text-[#A7B0D6]">
                         <div className="flex items-center justify-between">
-                          <span>Small Designs ($2) × {pricingBreakdown.smallDesignCount}</span>
-                          <span>+${pricingBreakdown.smallDesignTotal.toFixed(2)}</span>
+                          <span>{tr('Small Designs')} ({money(resolvedCustomPricing.designTierPrices.small)}) × {pricingBreakdown.smallDesignCount}</span>
+                          <span>+{money(pricingBreakdown.smallDesignTotal)}</span>
                         </div>
                         <div className="flex items-center justify-between">
-                          <span>Medium Designs ($4) × {pricingBreakdown.mediumDesignCount}</span>
-                          <span>+${pricingBreakdown.mediumDesignTotal.toFixed(2)}</span>
+                          <span>{tr('Medium Designs')} ({money(resolvedCustomPricing.designTierPrices.medium)}) × {pricingBreakdown.mediumDesignCount}</span>
+                          <span>+{money(pricingBreakdown.mediumDesignTotal)}</span>
                         </div>
                         <div className="flex items-center justify-between">
-                          <span>Large Designs ($6) × {pricingBreakdown.largeDesignCount}</span>
-                          <span>+${pricingBreakdown.largeDesignTotal.toFixed(2)}</span>
+                          <span>{tr('Large Designs')} ({money(resolvedCustomPricing.designTierPrices.large)}) × {pricingBreakdown.largeDesignCount}</span>
+                          <span>+{money(pricingBreakdown.largeDesignTotal)}</span>
                         </div>
                         <div className="flex items-center justify-between">
-                          <span>Extra-Large Designs ($10) × {pricingBreakdown.xlargeDesignCount}</span>
-                          <span>+${pricingBreakdown.xlargeDesignTotal.toFixed(2)}</span>
+                          <span>{tr('Extra-Large Designs')} ({money(resolvedCustomPricing.designTierPrices.xlarge)}) × {pricingBreakdown.xlargeDesignCount}</span>
+                          <span>+{money(pricingBreakdown.xlargeDesignTotal)}</span>
                         </div>
                       </div>
                     </>
@@ -1605,26 +1633,26 @@ export function StudioView({
 
                   <div className="flex items-center justify-between text-[#A7B0D6]">
                     <span className="font-sans">
-                      {isJerseyKitOnly ? 'Kit Name, No. & Club' : 'Custom Names'} ({pricingBreakdown.nameCount})
+                      {isJerseyKitOnly ? tr('Kit Name, No. & Club') : tr('Custom Names')} ({pricingBreakdown.nameCount})
                     </span>
                     <span className="text-[#F3F1FF]">
-                      +${pricingBreakdown.namesTotal.toFixed(2)}
+                      +{money(pricingBreakdown.namesTotal)}
                     </span>
                   </div>
 
                   {pricingBreakdown.nameCount > 0 && (
                     <div className="pl-2.5 space-y-1 border-l border-[#232E66] text-[10px] text-[#A7B0D6]">
                       <div className="flex items-center justify-between">
-                        <span>Small ($2) × {pricingBreakdown.smallNameCount}</span>
-                        <span>+${pricingBreakdown.smallNameTotal.toFixed(2)}</span>
+                        <span>{tr('Small')} ({money(resolvedCustomPricing.nameTierPrices.small)}) × {pricingBreakdown.smallNameCount}</span>
+                        <span>+{money(pricingBreakdown.smallNameTotal)}</span>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span>Medium ($4) × {pricingBreakdown.mediumNameCount}</span>
-                        <span>+${pricingBreakdown.mediumNameTotal.toFixed(2)}</span>
+                        <span>{tr('Medium')} ({money(resolvedCustomPricing.nameTierPrices.medium)}) × {pricingBreakdown.mediumNameCount}</span>
+                        <span>+{money(pricingBreakdown.mediumNameTotal)}</span>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span>Large ($8) × {pricingBreakdown.largeNameCount}</span>
-                        <span>+${pricingBreakdown.largeNameTotal.toFixed(2)}</span>
+                        <span>{tr('Large')} ({money(resolvedCustomPricing.nameTierPrices.large)}) × {pricingBreakdown.largeNameCount}</span>
+                        <span>+{money(pricingBreakdown.largeNameTotal)}</span>
                       </div>
                     </div>
                   )}
@@ -1638,18 +1666,18 @@ export function StudioView({
                         >
                           <span className="truncate font-sans">
                             {line.kind === 'jersey_number'
-                              ? `Number ${line.label}`
+                              ? `${tr('Number')} ${line.label}`
                               : line.kind === 'jersey_club_country'
-                                ? `Club ${line.label}`
+                                ? `${tr('Club')} ${line.label}`
                                 : line.kind === 'custom_name'
-                                  ? `Name "${line.label}"`
+                                  ? `${tr('Name')} "${line.label}"`
                                   : line.label}{' '}
                             <span className="text-[#A7B0D6]">
-                              ({line.sizeTier} · {formatSideLabel(line.side, config.garment)})
+                              ({tr(DESIGN_TIER_LABELS[line.sizeTier])} · {localizeSideLabel(line.side, locale)})
                             </span>
                           </span>
                           <span className="text-[#C084FC] shrink-0">
-                            +${line.price.toFixed(2)}
+                            +{money(line.price)}
                           </span>
                         </div>
                       ))}
@@ -1657,15 +1685,15 @@ export function StudioView({
                   )}
 
                   <div className="flex items-center justify-between text-[10px] text-emerald-400/90 pt-0.5">
-                    <span className="font-sans">Move / Reposition / Rotate</span>
-                    <span>$0.00</span>
+                    <span className="font-sans">{tr('Move / Reposition / Rotate')}</span>
+                    <span>{money(0)}</span>
                   </div>
                 </div>
 
                 <div className="pt-2 border-t border-[#232E66] flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[#F3F1FF]">Final Total</span>
+                  <span className="text-xs font-semibold text-[#F3F1FF]">{tr('Final Total')}</span>
                   <span className="font-mono-tabular text-base font-bold text-[#C084FC]">
-                    ${pricingBreakdown.unitPrice.toFixed(2)}
+                    {money(pricingBreakdown.unitPrice)}
                   </span>
                 </div>
               </div>
@@ -1675,7 +1703,7 @@ export function StudioView({
           <button
             type="button"
             onClick={() => onOpenAccountModal(isAppOwner ? 'owner' : 'orders')}
-            aria-label="Account and orders"
+            aria-label={tr('Account and orders')}
             className="md:hidden px-2 min-h-[36px] text-xs font-medium text-[#E2DDFF] hover:text-[#F3F1FF] bg-[#0B1130] border border-[#232E66] rounded-lg inline-flex items-center justify-center cursor-pointer"
           >
             <User className="w-3.5 h-3.5 text-[#C084FC]" />
@@ -1690,23 +1718,24 @@ export function StudioView({
             aria-label={`${t.cartLabel} (${cartCount})`}
             className="md:hidden px-2 min-h-[36px] text-xs font-mono-tabular font-semibold text-[#F3F1FF] bg-[#0B1130] border border-[#232E66] rounded-lg inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
           >
-            <span>{t.cartLabel}</span>
+            <ShoppingCart className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="text-[#C084FC]">({cartCount})</span>
           </button>
 
           <button
             type="button"
             onClick={handleAddToCartClick}
+            aria-label={addFeedback ? t.studioAddedToCart : `${t.addToCart} · ${money(pricingBreakdown.unitPrice)}`}
             className="px-2.5 sm:px-4 min-h-[36px] sm:min-h-[40px] text-xs font-semibold bg-[#2563EB] text-white rounded-lg hover:bg-[#1D4ED8] transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1 sm:gap-1.5 shadow-[0_0_24px_rgba(37,99,235,0.45)]"
           >
             <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
             <span className="sm:hidden">
-              {addFeedback ? '✓' : `$${Math.round(pricingBreakdown.unitPrice)}`}
+              {addFeedback ? '✓' : currency === 'USD' ? compactMoney(pricingBreakdown.unitPrice) : '+'}
             </span>
             <span className="hidden sm:inline">
               {addFeedback
                 ? t.studioAddedToCart
-                : `${t.addToCart} · $${pricingBreakdown.unitPrice.toFixed(2)}`}
+                : `${t.addToCart} · ${money(pricingBreakdown.unitPrice)}`}
             </span>
           </button>
         </div>
@@ -1722,6 +1751,7 @@ export function StudioView({
       >
         <GarmentViewport3D
           ref={viewportRef}
+          locale={locale}
           garment={config.garment}
           color={config.color}
           fabricToneHex={config.fabricToneHex}
@@ -1758,7 +1788,7 @@ export function StudioView({
               <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-[#60A5FA]/50" />
               <div className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-[#60A5FA]/50" />
               <span className="absolute -top-5 left-0 text-[10px] font-medium text-[#93C5FD] tabular-nums">
-                Print-Safe Guide · {config.size}
+                {tr('Print-Safe Guide')} · {config.size}
               </span>
             </div>
           </div>
@@ -1776,13 +1806,13 @@ export function StudioView({
                 lightingMood === 'gallery_daylight' ? 'text-[#0B1130]' : 'text-[#F3F1FF]'
               }`}
             >
-              {activeGarmentMeta.label}
+              {garmentName}
             </span>
             <span aria-hidden="true">·</span>
             <span className="capitalize">
               {isJerseyKitOnly
-                ? `${getToneLabel(config.fabricToneHex, config.color)} · Name · No. · Club/Country Only`
-                : `${getToneLabel(config.fabricToneHex, config.color)} (${colorEditionDesigns.length} Prints)`}
+                ? `${toneName} · ${tr('Name · No. · Club/Country Only')}`
+                : `${toneName} (${tr('{n} Prints', { n: colorEditionDesigns.length })})`}
             </span>
             <span aria-hidden="true" className="hidden md:inline">
               ·
@@ -1794,7 +1824,8 @@ export function StudioView({
                 lightingMood === 'gallery_daylight' ? 'text-[#7E22CE]' : 'text-[#C084FC]'
               }`}
             >
-              {formatSideLabel(config.activeSide, config.garment)} ({config.layers.length} layers)
+              {localizeSideLabel(config.activeSide, locale)} (
+              {tr('{n} layers', { n: config.layers.length })})
             </span>
             <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-lg border border-[#232E66] bg-[#0B1130]/90 p-0.5 shadow-md ml-1">
               {(
@@ -1825,7 +1856,7 @@ export function StudioView({
                         : 'text-[#CBD5E1] hover:bg-white/10 hover:text-white'
                     }`}
                   >
-                    {view.label}
+                    {tr(view.label)}
                   </button>
                 );
               })}
@@ -1842,11 +1873,11 @@ export function StudioView({
                   setGarmentMenuOpen(false);
                   onOpen3DCatalog();
                 }}
-                title="Browse all 65 blank 3D garments with Front & Back views"
+                title={tr('Browse all 65 blank 3D garments with Front & Back views')}
                 className="px-2.5 min-h-[34px] text-[11px] font-semibold bg-[#2563EB] text-white border border-[#60A5FA]/50 hover:bg-[#1D4ED8] rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-md whitespace-nowrap"
               >
                 <Box className="w-3 h-3" />
-                <span>Catalog (65)</span>
+                <span>{tr('Catalog')} (65)</span>
               </button>
             )}
 
@@ -1862,11 +1893,11 @@ export function StudioView({
                 setDualViews(captured);
                 setDualViewOpen(true);
               }}
-              title="Preview Front & Back of your customized 3D garment side by side"
+              title={tr('Preview Front & Back of your customized 3D garment side by side')}
               className="px-2.5 min-h-[34px] text-[11px] font-semibold bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] hover:border-[#60A5FA] rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-md whitespace-nowrap"
             >
               <Columns2 className="w-3 h-3 text-[#60A5FA]" />
-              <span className="hidden sm:inline">Front &amp; Back</span>
+              <span className="hidden sm:inline">{tr('Front & Back')}</span>
             </button>
 
             <button
@@ -1876,8 +1907,8 @@ export function StudioView({
                 setActiveSheet(null);
                 setClothInfoOpen((v) => !v);
               }}
-              aria-label="Cloth Info"
-              title="Show or hide opened cloth description"
+              aria-label={tr('Cloth Info')}
+              title={tr('Show or hide opened cloth description')}
               className={`px-2.5 min-h-[34px] text-[11px] font-semibold border rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-md whitespace-nowrap ${
                 clothInfoOpen
                   ? 'bg-[#9333EA] text-white border-[#A855F7]'
@@ -1885,7 +1916,7 @@ export function StudioView({
               }`}
             >
               <Info className={`w-3 h-3 ${clothInfoOpen ? 'text-white' : 'text-[#C084FC]'}`} />
-              <span className="hidden sm:inline">Cloth Info</span>
+              <span className="hidden sm:inline">{tr('Cloth Info')}</span>
             </button>
 
             <button
@@ -1895,11 +1926,11 @@ export function StudioView({
                 setActiveSheet(null);
                 onOpenLooksModal(viewportRef.current?.captureSnapshot() || '');
               }}
-              title="Save or load custom 3D looks"
+              title={tr('Save or load custom 3D looks')}
               className="px-2.5 min-h-[34px] text-[11px] font-semibold bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] hover:border-[#A855F7] rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-md whitespace-nowrap"
             >
               <Bookmark className="w-3 h-3 text-[#C084FC]" />
-              <span className="hidden sm:inline">Looks ({savedLooksCount})</span>
+              <span className="hidden sm:inline">{tr('Looks')} ({savedLooksCount})</span>
             </button>
 
             <button
@@ -1909,7 +1940,7 @@ export function StudioView({
                 setGarmentMenuOpen(false);
                 setQuickLookOpen(true);
               }}
-              title="Open 360-degree Quick Look preview"
+              title={tr('Open 360-degree Quick Look preview')}
               className="px-2.5 min-h-[34px] text-[11px] font-semibold bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] hover:border-[#A855F7] rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-md whitespace-nowrap"
             >
               <Eye className="w-3 h-3 text-[#C084FC]" />
@@ -1922,7 +1953,7 @@ export function StudioView({
                 setActiveSheet(null);
                 setArModalOpen(true);
               }}
-              title="View in Standard WebAR or Live MediaPipe Beta"
+              title={tr('View in Standard WebAR or Live MediaPipe Beta')}
               className="px-2.5 min-h-[34px] text-[11px] font-semibold bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] hover:border-[#3B82F6] rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-md whitespace-nowrap"
             >
               <Smartphone className="w-3 h-3 text-[#60A5FA]" />
@@ -1935,11 +1966,11 @@ export function StudioView({
                 setActiveSheet(null);
                 setTryOnOpen(true);
               }}
-              title="AI Virtual Try-On (consent & private photo queue)"
+              title={tr('AI Virtual Try-On (consent & private photo queue)')}
               className="px-2.5 min-h-[34px] text-[11px] font-semibold bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] hover:border-[#3B82F6] rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-md whitespace-nowrap"
             >
               <Sparkles className="w-3 h-3 text-[#C084FC]" />
-              <span className="hidden sm:inline">Try-On</span>
+              <span className="hidden sm:inline">{tr('Try-On')}</span>
             </button>
 
             <button
@@ -1948,11 +1979,11 @@ export function StudioView({
                 setActiveSheet(null);
                 setPrintProofOpen(true);
               }}
-              title="Choose printing technique & export 300 DPI PNG, PDF, SVG & CMYK TIFF"
+              title={tr('Choose printing technique & export 300 DPI PNG, PDF, SVG & CMYK TIFF')}
               className="px-2.5 min-h-[34px] text-[11px] font-semibold bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] hover:border-[#3B82F6] rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-md whitespace-nowrap"
             >
               <Printer className="w-3 h-3 text-[#60A5FA]" />
-              <span className="hidden sm:inline">Print Proof</span>
+              <span className="hidden sm:inline">{tr('Print Proof')}</span>
             </button>
 
             <button
@@ -1961,19 +1992,19 @@ export function StudioView({
                 setAutoSpin(false);
                 viewportRef.current?.focusPreset('collar');
               }}
-              aria-label="Inspect detail"
-              title="Inspect fine stitch & collar detail"
+              aria-label={tr('Inspect detail')}
+              title={tr('Inspect fine stitch & collar detail')}
               className="px-2.5 min-h-[34px] text-[11px] font-semibold bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] hover:border-[#A855F7] rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-md"
             >
               <ZoomIn className="w-3 h-3 text-[#C084FC]" />
-              <span className="hidden sm:inline">Detail</span>
+              <span className="hidden sm:inline">{tr('Detail')}</span>
             </button>
 
             <button
               type="button"
               onClick={cycleWindMode}
-              aria-label={`Wind mode: ${windLabel}`}
-              title="Cycle live cloth wind speed"
+              aria-label={tr('Wind mode: {v}', { v: windLabel })}
+              title={tr('Cycle live cloth wind speed')}
               className="px-2.5 min-h-[34px] text-[11px] font-semibold bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] hover:border-[#A855F7] rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-md"
             >
               <Wind className={`w-3 h-3 ${windMode === 'still' ? 'text-[#A7B0D6]' : 'text-[#C084FC]'}`} />
@@ -1983,8 +2014,8 @@ export function StudioView({
             <button
               type="button"
               onClick={cycleLightingMood}
-              aria-label={`Stage lighting: ${lightingLabel}`}
-              title="Switch stage lighting mood"
+              aria-label={tr('Stage lighting: {v}', { v: lightingLabel })}
+              title={tr('Switch stage lighting mood')}
               className="px-2.5 min-h-[34px] text-[11px] font-semibold bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] hover:border-[#A855F7] rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-md"
             >
               {lightingMood === 'gallery_daylight' ? (
@@ -1999,7 +2030,7 @@ export function StudioView({
               type="button"
               data-testid="studio-spin-360"
               onClick={() => setAutoSpin((v) => !v)}
-              title="Toggle 360-degree rotation"
+              title={tr('Toggle 360-degree rotation')}
               className={`px-2.5 min-h-[34px] text-[11px] font-semibold border rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-md whitespace-nowrap ${
                 autoSpin
                   ? 'bg-[#2563EB] text-white border-[#60A5FA]'
@@ -2014,7 +2045,7 @@ export function StudioView({
               type="button"
               data-testid="studio-fullscreen"
               onClick={handleToggleFullscreen}
-              title={isFullscreen ? 'Exit Full Screen' : 'Enter Full Screen'}
+              title={isFullscreen ? tr('Exit Full Screen') : tr('Enter Full Screen')}
               className="px-2.5 min-h-[34px] text-[11px] font-semibold bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] hover:border-[#60A5FA] rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-md whitespace-nowrap"
             >
               {isFullscreen ? (
@@ -2023,7 +2054,7 @@ export function StudioView({
                 <Maximize2 className="w-3 h-3 text-[#60A5FA]" />
               )}
               <span className="hidden sm:inline">
-                {isFullscreen ? 'Exit Full' : 'Full Screen'}
+                {isFullscreen ? tr('Exit Full') : tr('Full Screen')}
               </span>
             </button>
           </div>
@@ -2039,18 +2070,18 @@ export function StudioView({
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 text-[10px] font-mono-tabular uppercase tracking-wider text-[#C084FC]">
-                  <span>{activeGarmentMeta.category}</span>
+                  <span>{localizeGarmentCategoryLabel(activeGarmentMeta.category, locale)}</span>
                   <span aria-hidden="true">·</span>
-                  <span>${activeLivePrice} Base</span>
+                  <span>{tr('Base')} {money(activeLivePrice)}</span>
                 </div>
                 <h2 className="font-display text-sm font-bold leading-snug text-[#F3F1FF]">
-                  {activeGarmentMeta.label} — {activeGarmentMeta.subtitle}
+                  {garmentName} — {activeGarmentMeta.subtitle}
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setClothInfoOpen(false)}
-                aria-label="Hide cloth description"
+                aria-label={tr('Hide cloth description')}
                 className="p-1 text-[#A7B0D6] hover:text-[#F3F1FF] rounded-lg cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
@@ -2063,11 +2094,11 @@ export function StudioView({
 
             <div className="pt-2 border-t border-[#232E66] space-y-1 text-[11px] text-[#A7B0D6]">
               <p>
-                <span className="text-[#C084FC] font-medium">Fabric: </span>
+                <span className="text-[#C084FC] font-medium">{tr('Fabric')}: </span>
                 {activeGarmentMeta.fabricSpec}
               </p>
               <p>
-                <span className="text-[#C084FC] font-medium">Fit: </span>
+                <span className="text-[#C084FC] font-medium">{tr('Fit')}: </span>
                 {activeGarmentMeta.fitGuide}
               </p>
             </div>
@@ -2078,19 +2109,19 @@ export function StudioView({
         {!stripHidden && activeSheet !== null && (
           <div
             role="dialog"
-            aria-label={`${activeSheet} studio controls`}
-            className="ascent-sheet-in fixed md:absolute left-2 right-2 md:left-1/2 md:-translate-x-1/2 md:w-[min(800px,94vw)] bottom-[66px] sm:bottom-[70px] z-20 bg-[#0B1130] border border-[#232E66] rounded-2xl shadow-2xl overflow-hidden text-[#F3F1FF]"
+            aria-label={tr('Studio controls')}
+            className="ascent-sheet-in fixed md:absolute left-2 right-2 md:left-1/2 md:right-auto md:-translate-x-1/2 md:w-[min(800px,94vw)] bottom-[66px] sm:bottom-[70px] z-20 bg-[#0B1130] border border-[#232E66] rounded-2xl shadow-2xl overflow-hidden text-[#F3F1FF]"
           >
             <div className="px-3.5 py-2 border-b border-[#232E66] flex items-center justify-between gap-2 bg-[#060A1F]">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="text-xs font-semibold tracking-wide text-[#C084FC] uppercase">
                   {activeSheet === 'designs'
                     ? isJerseyKitOnly
-                      ? 'Jersey Kit · Name, Number & Club/Country Only'
-                      : 'Artwork Library · Direct Press'
+                      ? tr('Jersey Kit · Name, Number & Club/Country Only')
+                      : tr('Artwork Library · Direct Press')
                     : activeSheet === 'cloth'
-                      ? 'Clothing Catalog · Description · Dye · Size'
-                      : 'Placement · Zones · Export'}
+                      ? tr('Clothing Catalog · Description · Dye · Size')
+                      : tr('Placement · Zones · Export')}
                 </span>
                 {activeSheet === 'designs' && !isJerseyKitOnly && activeDesignMeta && (
                   <span className="hidden sm:inline text-[11px] text-[#A7B0D6] truncate">
@@ -2101,7 +2132,7 @@ export function StudioView({
               <button
                 type="button"
                 onClick={() => setActiveSheet(null)}
-                aria-label="Collapse controls"
+                aria-label={tr('Collapse controls')}
                 className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-[#A7B0D6] hover:text-[#F3F1FF] hover:bg-[#121A44] cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -2119,6 +2150,8 @@ export function StudioView({
               {activeSheet === 'designs' &&
                 (isJerseyKitOnly ? (
                   <JerseyKitCustomizer
+                    locale={locale}
+                    money={money}
                     garment={
                       config.garment as 'football_jersey' | 'basketball_jersey'
                     }
@@ -2158,6 +2191,8 @@ export function StudioView({
                   />
                 ) : (
                   <StudioDesignPicker
+                    locale={locale}
+                    money={money}
                     garment={config.garment}
                     color={config.color}
                     activeSide={config.activeSide}
@@ -2242,7 +2277,7 @@ export function StudioView({
                               (config.color === 'white' ? '#F3F2EC' : '#15161A'),
                           }}
                         />
-                        {getToneLabel(config.fabricToneHex, config.color)}
+                        {toneName}
                       </span>
                       <button
                         type="button"
@@ -2261,7 +2296,7 @@ export function StudioView({
                       {(['tshirt', 'shirt', 'hoodie'] as const).map((gId) => {
                         const isSelected = config.garment === gId;
                         const label =
-                          gId === 'tshirt' ? 'T-Shirt' : gId === 'shirt' ? 'Shirt' : 'Hoodie';
+                          gId === 'tshirt' ? tr('T-Shirt') : gId === 'shirt' ? tr('Shirt') : tr('Hoodie');
                         return (
                           <button
                             key={gId}
@@ -2290,7 +2325,7 @@ export function StudioView({
                             </div>
                             <div className="text-left leading-tight">
                               <span className="block text-[11px] font-semibold">{label}</span>
-                              <span className="block text-[9px] text-[#A7B0D6]">Same Print</span>
+                              <span className="block text-[9px] text-[#A7B0D6]">{tr('Same Print')}</span>
                             </div>
                           </button>
                         );
@@ -2303,7 +2338,7 @@ export function StudioView({
                       className="px-3 min-h-[36px] text-[11px] font-semibold bg-[#9333EA] text-white hover:bg-[#A855F7] rounded-lg inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
                     >
                       <Sparkles className="w-3.5 h-3.5" />
-                      <span>Apply Atelier + Sleeve Print</span>
+                      <span>{tr('Apply Atelier + Sleeve Print')}</span>
                     </button>
                   </div>
 
@@ -2347,7 +2382,7 @@ export function StudioView({
                                 active ? 'text-white' : 'text-[#C084FC]'
                               }`}
                             >
-                              ${getLiveGarmentPrice(item.id, item.price)}
+                              {money(getLiveGarmentPrice(item.id, item.price))}
                             </span>
                           </div>
                         </button>
@@ -2359,10 +2394,10 @@ export function StudioView({
                   <div className="p-3 rounded-xl bg-[#060A1F] border border-[#232E66] space-y-1.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-display font-bold text-[#F3F1FF]">
-                        {activeGarmentMeta.label} · {activeGarmentMeta.subtitle}
+                        {garmentName} · {activeGarmentMeta.subtitle}
                       </span>
                       <span className="font-mono-tabular text-[11px] font-semibold text-[#C084FC]">
-                        ${activeLivePrice}
+                        {money(activeLivePrice)}
                       </span>
                     </div>
                     <p className="text-[11px] text-[#E2DDFF] leading-relaxed">
@@ -2370,17 +2405,17 @@ export function StudioView({
                     </p>
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-[#A7B0D6] pt-1 border-t border-[#232E66]">
                       <span>
-                        <strong className="text-[#C084FC]">Fabric:</strong> {activeGarmentMeta.fabricSpec}
+                        <strong className="text-[#C084FC]">{tr('Fabric')}:</strong> {activeGarmentMeta.fabricSpec}
                       </span>
                       <span>
-                        <strong className="text-[#C084FC]">Fit:</strong> {activeGarmentMeta.fitGuide}
+                        <strong className="text-[#C084FC]">{tr('Fit')}:</strong> {activeGarmentMeta.fitGuide}
                       </span>
                     </div>
                   </div>
 
                   {/* Fabric Dye Swatches */}
                   <div className="flex items-center gap-1.5 overflow-x-auto pt-0.5">
-                    <span className="text-xs text-[#A7B0D6] shrink-0 mr-1">Fabric Dye</span>
+                    <span className="text-xs text-[#A7B0D6] shrink-0 mr-1">{tr('Fabric Dye')}</span>
                     {GARMENT_COLOR_PRESETS.map((preset) => {
                       const active =
                         (config.fabricToneHex ?? '').toLowerCase() ===
@@ -2389,7 +2424,7 @@ export function StudioView({
                         <button
                           key={preset.id}
                           type="button"
-                          title={preset.label}
+                          title={tr(preset.label)}
                           onClick={() =>
                             onChangeConfig((prev) => ({
                               ...prev,
@@ -2410,12 +2445,12 @@ export function StudioView({
                               : 'border-[#232E66] hover:scale-105'
                           }`}
                           style={{ backgroundColor: preset.hex }}
-                          aria-label={`Dye garment ${preset.label}`}
+                          aria-label={tr('Dye garment {v}', { v: tr(preset.label) })}
                         />
                       );
                     })}
                     <label
-                      title="Custom fabric color"
+                      title={tr('Custom fabric color')}
                       className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#232E66] bg-[#060A1F] px-2 text-[10px] font-semibold text-[#E2DDFF] hover:border-[#60A5FA]"
                     >
                       <input
@@ -2440,10 +2475,10 @@ export function StudioView({
                             })),
                           }));
                         }}
-                        aria-label="Pick custom fabric color"
+                        aria-label={tr('Pick custom fabric color')}
                         className="h-4 w-4 cursor-pointer rounded border-0 bg-transparent p-0"
                       />
-                      Custom
+                      {tr('Custom')}
                     </label>
                     {config.fabricToneHex && (
                       <button
@@ -2456,7 +2491,7 @@ export function StudioView({
                         }
                         className="px-2 min-h-[28px] text-[10px] font-medium bg-[#060A1F] text-[#A7B0D6] border border-[#232E66] rounded-lg shrink-0 cursor-pointer hover:text-[#F3F1FF]"
                       >
-                        Reset
+                        {tr('Reset')}
                       </button>
                     )}
                   </div>
@@ -2464,7 +2499,7 @@ export function StudioView({
                   {/* Size Selector */}
                   <div className="flex items-center justify-between gap-2 pt-0.5">
                     <div className="flex items-center gap-1.5 overflow-x-auto">
-                      <span className="text-xs text-[#A7B0D6] shrink-0 mr-1">Size</span>
+                      <span className="text-xs text-[#A7B0D6] shrink-0 mr-1">{tr('Size')}</span>
                       {activeGarmentMeta.availableSizes.map((sz: GarmentSize) => (
                         <button
                           key={sz}
@@ -2487,7 +2522,7 @@ export function StudioView({
                       className="px-2.5 min-h-[36px] text-[11px] font-semibold text-[#C084FC] bg-[#060A1F] border border-[#232E66] hover:border-[#A855F7] rounded-lg inline-flex items-center gap-1 shrink-0 cursor-pointer"
                     >
                       <Ruler className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Fit Chart</span>
+                      <span className="hidden sm:inline">{tr('Fit Chart')}</span>
                     </button>
                   </div>
                 </div>
@@ -2498,7 +2533,7 @@ export function StudioView({
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 overflow-x-auto">
-                      <span className="text-xs text-[#A7B0D6] mr-1">Zone:</span>
+                      <span className="text-xs text-[#A7B0D6] mr-1">{tr('Zone')}:</span>
                       {printableSides.map((s) => (
                         <button
                           key={s}
@@ -2510,7 +2545,7 @@ export function StudioView({
                               : 'bg-[#060A1F] text-[#E2DDFF] border-[#232E66] hover:border-[#A855F7]'
                           }`}
                         >
-                          {formatSideLabel(s, config.garment)}
+                          {localizeSideLabel(s, locale)}
                         </button>
                       ))}
                     </div>
@@ -2520,7 +2555,7 @@ export function StudioView({
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#232E66]">
                     <div className="flex flex-wrap items-center gap-1">
                       <span className="text-[11px] font-semibold text-[#A7B0D6] mr-1">
-                        Preset:
+                        {tr('Preset')}:
                       </span>
                       {DESIGN_ZONE_PRESETS.filter((p) =>
                         printableSides.includes(p.side),
@@ -2531,7 +2566,7 @@ export function StudioView({
                           onClick={() => handleApplyZonePreset(preset)}
                           className="px-2 min-h-[28px] text-[10.5px] font-medium rounded-md border border-[#232E66] bg-[#060A1F] text-[#E2DDFF] hover:border-[#2563EB] hover:text-white cursor-pointer transition-colors"
                         >
-                          {preset.label}
+                          {tr(preset.label)}
                         </button>
                       ))}
                     </div>
@@ -2541,8 +2576,8 @@ export function StudioView({
                         type="button"
                         onClick={handleUndo}
                         disabled={undoStack.length === 0}
-                        title="Undo layer change"
-                        aria-label="Undo"
+                        title={tr('Undo layer change')}
+                        aria-label={tr('Undo')}
                         className="h-7 w-7 flex items-center justify-center rounded-md border border-[#232E66] bg-[#060A1F] text-[#E2DDFF] disabled:opacity-35 hover:border-[#60A5FA] cursor-pointer disabled:cursor-not-allowed"
                       >
                         <Undo2 className="w-3.5 h-3.5" />
@@ -2551,8 +2586,8 @@ export function StudioView({
                         type="button"
                         onClick={handleRedo}
                         disabled={redoStack.length === 0}
-                        title="Redo layer change"
-                        aria-label="Redo"
+                        title={tr('Redo layer change')}
+                        aria-label={tr('Redo')}
                         className="h-7 w-7 flex items-center justify-center rounded-md border border-[#232E66] bg-[#060A1F] text-[#E2DDFF] disabled:opacity-35 hover:border-[#60A5FA] cursor-pointer disabled:cursor-not-allowed"
                       >
                         <Redo2 className="w-3.5 h-3.5" />
@@ -2562,7 +2597,7 @@ export function StudioView({
                           <button
                             type="button"
                             onClick={() => handleNudgeLayer(-0.04, 0)}
-                            aria-label="Nudge left"
+                            aria-label={tr('Nudge left')}
                             className="h-7 w-7 flex items-center justify-center rounded-md border border-[#232E66] bg-[#060A1F] hover:border-[#2563EB] cursor-pointer"
                           >
                             <ArrowLeft className="w-3 h-3" />
@@ -2570,7 +2605,7 @@ export function StudioView({
                           <button
                             type="button"
                             onClick={() => handleNudgeLayer(0, 0.04)}
-                            aria-label="Nudge up"
+                            aria-label={tr('Nudge up')}
                             className="h-7 w-7 flex items-center justify-center rounded-md border border-[#232E66] bg-[#060A1F] hover:border-[#2563EB] cursor-pointer"
                           >
                             <ArrowUp className="w-3 h-3" />
@@ -2578,7 +2613,7 @@ export function StudioView({
                           <button
                             type="button"
                             onClick={() => handleNudgeLayer(0, -0.04)}
-                            aria-label="Nudge down"
+                            aria-label={tr('Nudge down')}
                             className="h-7 w-7 flex items-center justify-center rounded-md border border-[#232E66] bg-[#060A1F] hover:border-[#2563EB] cursor-pointer"
                           >
                             <ArrowDown className="w-3 h-3" />
@@ -2586,7 +2621,7 @@ export function StudioView({
                           <button
                             type="button"
                             onClick={() => handleNudgeLayer(0.04, 0)}
-                            aria-label="Nudge right"
+                            aria-label={tr('Nudge right')}
                             className="h-7 w-7 flex items-center justify-center rounded-md border border-[#232E66] bg-[#060A1F] hover:border-[#2563EB] cursor-pointer"
                           >
                             <ArrowRight className="w-3 h-3" />
@@ -2608,7 +2643,7 @@ export function StudioView({
                         }`}
                       >
                         <RotateCw className="w-3.5 h-3.5" />
-                        Rotate 3D
+                        {tr('Rotate 3D')}
                       </button>
                       <button
                         type="button"
@@ -2620,7 +2655,7 @@ export function StudioView({
                         }`}
                       >
                         <Move className="w-3.5 h-3.5" />
-                        Drag Art
+                        {tr('Drag Art')}
                       </button>
                     </div>
 
@@ -2635,7 +2670,7 @@ export function StudioView({
                         }`}
                       >
                         {showHandles ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                        {showHandles ? 'Box On' : 'Box Off'}
+                        {showHandles ? tr('Box On') : tr('Box Off')}
                       </button>
 
                       <button
@@ -2647,7 +2682,7 @@ export function StudioView({
                             : 'bg-[#060A1F] text-[#E2DDFF] border-[#232E66]'
                         }`}
                       >
-                        {autoSpin ? 'Spinning' : 'Spin'}
+                        {autoSpin ? tr('Spinning') : tr('Spin')}
                       </button>
 
                       <button
@@ -2659,7 +2694,7 @@ export function StudioView({
                         className="px-2.5 min-h-[36px] text-xs font-medium text-[#C084FC] bg-[#060A1F] border border-[#232E66] hover:border-[#A855F7] rounded-lg inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Waves className="w-3.5 h-3.5" />
-                        Shake
+                        {tr('Shake')}
                       </button>
 
                       <button
@@ -2668,7 +2703,7 @@ export function StudioView({
                           setAutoSpin(false);
                           viewportRef.current?.resetCamera();
                         }}
-                        aria-label="Reset 3D view"
+                        aria-label={tr('Reset 3D view')}
                         className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-[#E2DDFF] bg-[#060A1F] border border-[#232E66] rounded-lg cursor-pointer hover:border-[#A855F7]"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
@@ -2677,7 +2712,7 @@ export function StudioView({
                       <button
                         type="button"
                         onClick={handleExportPng}
-                        aria-label="Download PNG"
+                        aria-label={tr('Download PNG')}
                         className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-[#E2DDFF] bg-[#060A1F] border border-[#232E66] rounded-lg cursor-pointer hover:border-[#A855F7]"
                       >
                         <Download className="w-3.5 h-3.5" />
@@ -2699,12 +2734,13 @@ export function StudioView({
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-[11px] font-semibold text-[#A7B0D6]">
                                 {layerKind === 'jersey_number'
-                                  ? 'Number Size:'
+                                  ? tr('Number Size')
                                   : layerKind === 'jersey_club_country'
-                                    ? 'Club Crest Size:'
+                                    ? tr('Club Crest Size')
                                     : isKit
-                                      ? 'Name Size:'
-                                      : 'Design Size:'}
+                                      ? tr('Name Size')
+                                      : tr('Design Size')}
+                                :
                               </span>
                               {tiers.map((tier) => {
                                 const isActive = activeTier === tier;
@@ -2730,13 +2766,13 @@ export function StudioView({
                                         : 'bg-[#060A1F] text-[#E2DDFF] border-[#232E66] hover:border-[#A855F7]'
                                     }`}
                                   >
-                                    {tierLabel} (+${tierPrice})
+                                    {tr(tierLabel)} (+{money(tierPrice)})
                                   </button>
                                 );
                               })}
                             </div>
                             <span className="text-[10px] font-mono-tabular text-emerald-400">
-                              Move / Rotate: $0
+                              {tr('Move / Rotate')}: {money(0)}
                             </span>
                           </div>
                         );
@@ -2772,7 +2808,7 @@ export function StudioView({
                           />
                         </label>
                         <label className="flex items-center gap-2 text-xs text-[#A7B0D6]">
-                          <span className="w-7">Size</span>
+                          <span className="w-7">{tr('Size')}</span>
                           <input
                             type="range"
                             min={0.25}
@@ -2786,7 +2822,7 @@ export function StudioView({
                           />
                         </label>
                         <label className="flex items-center gap-2 text-xs text-[#A7B0D6]">
-                          <span className="w-7">Rot</span>
+                          <span className="w-7">{tr('Rot')}</span>
                           <input
                             type="range"
                             min={-180}
@@ -2806,18 +2842,20 @@ export function StudioView({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[11px] text-[#A7B0D6] truncate">
                           {selectedLayer.kind === 'jersey_number'
-                            ? `Number #${selectedLayer.customText || selectedLayer.label || '10'}`
+                            ? `${tr('Number')} #${selectedLayer.customText || selectedLayer.label || '10'}`
                             : selectedLayer.kind === 'jersey_club_country'
-                              ? `Club / Country "${selectedLayer.customText || selectedLayer.label || 'Club'}"`
+                              ? `${tr('Club / Country')} "${selectedLayer.customText || selectedLayer.label || tr('Club')}"`
                               : selectedLayer.kind === 'custom_name'
-                                ? `Name "${selectedLayer.customText || selectedLayer.label || 'Text'}"`
+                                ? `${tr('Name')} "${selectedLayer.customText || selectedLayer.label || tr('Text')}"`
                                 : selectedLayer.label || formatDesignLabel(activeDesignMeta)}{' '}
                           ({Math.round(selectedLayer.scale * 100)}% ·{' '}
-                          {Math.round(selectedLayer.rotation)}° · +$
-                          {getLayerPrice(
-                            inferLayerKind(selectedLayer),
-                            resolveEffectiveLayerTier(selectedLayer),
-                            resolvedCustomPricing,
+                          {Math.round(selectedLayer.rotation)}° · +
+                          {money(
+                            getLayerPrice(
+                              inferLayerKind(selectedLayer),
+                              resolveEffectiveLayerTier(selectedLayer),
+                              resolvedCustomPricing,
+                            ),
                           )}
                           )
                         </span>
@@ -2839,7 +2877,7 @@ export function StudioView({
                               }`}
                             >
                               <Eraser className="w-3.5 h-3.5" />
-                              {selectedLayer.removeBg !== false ? 'BG Cutout ✓' : 'Remove BG'}
+                              {selectedLayer.removeBg !== false ? tr('BG Cutout ✓') : tr('Remove BG')}
                             </button>
                           )}
                           <button
@@ -2847,7 +2885,7 @@ export function StudioView({
                             onClick={() => updateSelectedLayer({ x: 0, y: 0.1, rotation: 0 })}
                             className="px-2.5 min-h-[34px] text-xs bg-[#060A1F] border border-[#232E66] rounded-lg cursor-pointer hover:border-[#A855F7]"
                           >
-                            Center
+                            {tr('Center')}
                           </button>
                           <button
                             type="button"
@@ -2855,7 +2893,7 @@ export function StudioView({
                             className="px-2.5 min-h-[34px] text-xs bg-[#060A1F] border border-[#232E66] rounded-lg inline-flex items-center gap-1 cursor-pointer hover:border-[#60A5FA]"
                           >
                             <Copy className="w-3 h-3 text-[#60A5FA]" />
-                            Duplicate
+                            {tr('Duplicate')}
                           </button>
                           <button
                             type="button"
@@ -2863,16 +2901,16 @@ export function StudioView({
                             className="px-2.5 min-h-[34px] text-xs bg-[#060A1F] border border-[#232E66] rounded-lg inline-flex items-center gap-1 cursor-pointer hover:border-[#A855F7]"
                           >
                             <FlipHorizontal2 className="w-3 h-3" />
-                            Mirror Side
+                            {tr('Mirror Side')}
                           </button>
                           <button
                             type="button"
                             onClick={() => handleDeleteLayer(selectedLayer.id)}
-                            aria-label="Delete selected design"
+                            aria-label={tr('Delete selected design')}
                             className="px-2.5 min-h-[34px] text-xs font-semibold text-red-400 bg-[#060A1F] border border-[#232E66] rounded-lg cursor-pointer hover:border-red-500 inline-flex items-center gap-1"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                            Delete
+                            {tr('Delete')}
                           </button>
                         </div>
                       </div>
@@ -2880,7 +2918,7 @@ export function StudioView({
                       {/* Print Technique, Opacity, Grid Snap, Guides & Live Physical mm / DPI Readout */}
                       <div className="mt-2 pt-2 border-t border-[#232E66]/70 grid gap-2 sm:grid-cols-2 lg:grid-cols-4 items-center">
                         <label className="text-[11px] text-[#A7B0D6] flex items-center gap-1.5 min-w-0">
-                          <span className="shrink-0">Print:</span>
+                          <span className="shrink-0">{tr('Print')}:</span>
                           <select
                             value={(config.printTechnique as PrintTechniqueId) || 'dtg'}
                             onChange={(e) =>
@@ -2889,7 +2927,7 @@ export function StudioView({
                                 printTechnique: e.target.value as PrintTechniqueId,
                               }))
                             }
-                            aria-label="Print technique"
+                            aria-label={tr('Print technique')}
                             className="h-8 flex-1 min-w-0 rounded-lg border border-[#232E66] bg-[#060A1F] px-2 text-[11px] text-[#F3F1FF] focus:border-[#60A5FA] focus:outline-none"
                           >
                             {PRINT_TECHNIQUES.map((t) => (
@@ -2900,7 +2938,7 @@ export function StudioView({
                           </select>
                         </label>
                         <label className="text-[11px] text-[#A7B0D6] flex items-center gap-2 min-w-0">
-                          <span className="shrink-0">Opacity</span>
+                          <span className="shrink-0">{tr('Opacity')}</span>
                           <input
                             type="range"
                             min={10}
@@ -2910,7 +2948,7 @@ export function StudioView({
                             onChange={(e) =>
                               updateSelectedLayer({ opacity: Number(e.target.value) / 100 })
                             }
-                            aria-label="Layer opacity"
+                            aria-label={tr('Layer opacity')}
                             className="flex-1 min-w-[60px] accent-[#60A5FA]"
                           />
                           <span className="tabular-nums text-[10px] text-[#E2DDFF] w-8 text-end">
@@ -2927,7 +2965,7 @@ export function StudioView({
                                 : 'bg-[#060A1F] text-[#A7B0D6] border-[#232E66] hover:border-[#60A5FA]'
                             }`}
                           >
-                            Snap {snapToGrid ? 'On' : 'Off'}
+                            {tr('Snap')} {snapToGrid ? 'On' : 'Off'}
                           </button>
                           <button
                             type="button"
@@ -2938,7 +2976,7 @@ export function StudioView({
                                 : 'bg-[#060A1F] text-[#A7B0D6] border-[#232E66] hover:border-[#A855F7]'
                             }`}
                           >
-                            Guides
+                            {tr('Guides')}
                           </button>
                         </div>
                         <div className="text-[10.5px] text-[#94A3B8] tabular-nums truncate">
@@ -2959,8 +2997,8 @@ export function StudioView({
                             const warn = phys.widthMm > zone.widthMm * 0.98 || phys.heightMm > zone.heightMm * 0.98;
                             return (
                               <span className={warn ? 'text-amber-300' : 'text-[#94A3B8]'}>
-                                {Math.round(phys.widthMm)}×{Math.round(phys.heightMm)} mm · {tech.shortLabel}
-                                {warn ? ' · Edge Alert' : ''}
+                                {Math.round(phys.widthMm)}×{Math.round(phys.heightMm)} {tr('mm')} · {tech.shortLabel}
+                                {warn ? ` · ${tr('Edge Alert')}` : ''}
                               </span>
                             );
                           })()}
@@ -2971,7 +3009,7 @@ export function StudioView({
                         <div className="p-2.5 rounded-xl bg-[#060A1F] border border-[#232E66] flex flex-wrap items-center justify-between gap-2.5">
                           <div className="flex items-center gap-1.5">
                             <span className="text-[11px] font-semibold text-[#C084FC]">
-                              BG Cut Mode:
+                              {tr('BG Cut Mode')}:
                             </span>
                             {(
                               [
@@ -2990,13 +3028,13 @@ export function StudioView({
                                     : 'text-[#A7B0D6] hover:text-[#F3F1FF] bg-[#121A44]'
                                 }`}
                               >
-                                {m.label}
+                                {tr(m.label)}
                               </button>
                             ))}
                           </div>
 
                           <label className="flex items-center gap-2 text-[11px] text-[#A7B0D6]">
-                            <span>Edge Trim</span>
+                            <span>{tr('Edge Trim')}</span>
                             <input
                               type="range"
                               min={15}
@@ -3020,8 +3058,12 @@ export function StudioView({
                   ) : (
                     <p className="text-xs text-[#A7B0D6]">
                       {isJerseyKitOnly
-                        ? `Open Kit Setup to add Player Name, Jersey Number, or Club / Country on ${formatSideLabel(config.activeSide, config.garment)}.`
-                        : `Tap any design on the 3D surface or open Designs to add graphics or photos on ${formatSideLabel(config.activeSide, config.garment)}.`}
+                        ? tr('Open Kit Setup to add Player Name, Jersey Number, or Club / Country on {side}.', {
+                            side: localizeSideLabel(config.activeSide, locale),
+                          })
+                        : tr('Tap any design on the 3D surface or open Designs to add graphics or photos on {side}.', {
+                            side: localizeSideLabel(config.activeSide, locale),
+                          })}
                     </p>
                   )}
                 </div>
@@ -3035,12 +3077,12 @@ export function StudioView({
           <div className="fixed md:absolute left-2 right-2 bottom-[66px] sm:bottom-[68px] z-20 rounded-2xl border border-[#232E66] bg-[#080F2B]/96 p-2.5 shadow-2xl">
             <div className="flex items-center justify-between mb-2 px-1">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#93C5FD]">
-                Popular 3D Items — Quick Switch
+                {tr('Popular 3D Items — Quick Switch')}
               </span>
               <button
                 type="button"
                 onClick={() => setPopularShelfOpen(false)}
-                aria-label="Close popular items shelf"
+                aria-label={tr('Close popular items shelf')}
                 className="p-1 text-[#A7B0D6] hover:text-white cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
@@ -3066,7 +3108,7 @@ export function StudioView({
                       className="w-full h-14 rounded-lg object-cover bg-[#0B1130]"
                     />
                     <span className="mt-1 block truncate text-[10px] font-semibold text-[#E2E8F0]">
-                      {item.label}
+                      {localizeGarmentLabel(item.id, locale, item.label)}
                     </span>
                   </button>
                 );
@@ -3131,7 +3173,7 @@ export function StudioView({
                 <FlipHorizontal2 className="w-3.5 h-3.5 text-[#C084FC] shrink-0" />
                 <span className="truncate max-w-[68px] sm:max-w-none">
                   {locale === 'en'
-                    ? formatSideLabel(config.activeSide, config.garment)
+                    ? localizeSideLabel(config.activeSide, locale)
                     : localizeSideLabel(config.activeSide, locale)}
                 </span>
               </button>
@@ -3163,7 +3205,7 @@ export function StudioView({
                   setActiveSheet(null);
                   setPopularShelfOpen((v) => !v);
                 }}
-                title="Toggle Popular Items shelf"
+                title={tr('Toggle Popular Items shelf')}
                 className={`hidden sm:inline-flex px-3 min-h-[38px] text-xs font-semibold rounded-xl items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                   popularShelfOpen
                     ? 'bg-[#7C3AED] text-white'
@@ -3171,7 +3213,7 @@ export function StudioView({
                 }`}
               >
                 <Grid2x2 className={`w-3.5 h-3.5 ${popularShelfOpen ? 'text-white' : 'text-[#C084FC]'}`} />
-                <span>Popular</span>
+                <span>{tr('Popular')}</span>
               </button>
             </div>
           </div>
@@ -3181,25 +3223,29 @@ export function StudioView({
             onClick={() => setStripHidden(false)}
             className="fixed md:absolute left-1/2 -translate-x-1/2 bottom-2.5 z-20 px-4 min-h-[40px] bg-[#0B1130] border border-[#232E66] rounded-xl text-xs font-semibold text-[#F3F1FF] shadow-xl cursor-pointer"
           >
-            Show Controls
+            {tr('Show Controls')}
           </button>
         )}
       </div>
 
       {/* 360-Degree Quick Look Modal */}
       <QuickLookModal
+        locale={locale}
+        money={money}
         open={quickLookOpen}
         config={config}
         initialLightingMood={lightingMood}
         windMode={windMode}
         customizationPricing={resolvedCustomPricing}
+        pricingBreakdown={pricingBreakdown}
         onClose={() => setQuickLookOpen(false)}
       />
 
       <StandardArModal
         open={arModalOpen}
         garment={config.garment}
-        garmentLabel={activeGarmentMeta.label}
+        garmentLabel={garmentName}
+        locale={locale}
         color={config.color}
         toneHex={config.fabricToneHex}
         glbUrl={activeModel3dUrl}
@@ -3217,7 +3263,8 @@ export function StudioView({
       <LiveBodyArBeta
         open={liveArBetaOpen}
         garment={config.garment}
-        garmentLabel={activeGarmentMeta.label}
+        garmentLabel={garmentName}
+        locale={locale}
         getGarment={async () => {
           if (!viewportRef.current) throw new Error('The 3D studio is not open.');
           return viewportRef.current.copyCustomizedGarment();
@@ -3228,7 +3275,8 @@ export function StudioView({
       <VirtualTryOnModal
         open={tryOnOpen}
         garment={config.garment}
-        garmentLabel={activeGarmentMeta.label}
+        garmentLabel={garmentName}
+        locale={locale}
         color={config.color}
         toneHex={config.fabricToneHex}
         getGarmentReferenceDataUrl={() => viewportRef.current?.captureSnapshot() ?? null}
@@ -3236,9 +3284,11 @@ export function StudioView({
       />
 
       <PrintProofModal
+        money={money}
         open={printProofOpen}
         garment={config.garment}
-        garmentLabel={activeGarmentMeta.label}
+        garmentLabel={garmentName}
+        locale={locale}
         garmentColorHex={config.fabricToneHex || (config.color === 'white' ? '#F3F2EC' : '#15161A')}
         size={config.size}
         activeSide={config.activeSide}
@@ -3258,15 +3308,15 @@ export function StudioView({
               <div>
                 <h2 className="font-display text-lg font-bold">
                   {confirmedOrder
-                    ? 'Order Confirmed'
+                    ? tr('Order Confirmed')
                     : checkoutMode
-                      ? 'Checkout · Cash on Delivery'
-                      : 'Your Shopping Cart'}
+                      ? tr('Checkout · Cash on Delivery')
+                      : tr('Your Shopping Cart')}
                 </h2>
                 <p className="text-xs text-[#A7B0D6]">
                   {confirmedOrder
-                    ? `${confirmedOrder.orderNumber} · Receipt & confirmation saved`
-                    : `${cartCount} ${cartCount === 1 ? 'item' : 'items'} · Total $${cartSubtotal.toFixed(2)}`}
+                    ? `${confirmedOrder.orderNumber} · ${tr('Receipt & confirmation saved')}`
+                    : `${cartCount === 1 && locale === 'en' ? '1 item' : tr('{n} items', { n: cartCount })} · ${tr('Total')} ${money(cartSubtotal)}`}
                 </p>
               </div>
               <button
@@ -3291,21 +3341,23 @@ export function StudioView({
                   <div className="p-4 bg-emerald-950/60 border border-emerald-700/70 rounded-xl text-emerald-100 space-y-1.5">
                     <div className="flex items-center gap-2 font-display font-bold text-base">
                       <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                      Cash Order Verified — WhatsApp Summary Ready
+                      {tr('Cash Order Verified — WhatsApp Summary Ready')}
                     </div>
                     <p className="text-xs">
-                      Order Number:{' '}
+                      {tr('Order Number')}:{' '}
                       <strong className="font-mono-tabular">{confirmedOrder.orderNumber}</strong>
                     </p>
                     <p className="text-xs text-emerald-200/90">
-                      Confirmation saved for <strong>{confirmedOrder.customerEmail}</strong> &amp; Owner Dashboard.
+                      {tr('Confirmation saved for {email} and the shop owner.', {
+                        email: confirmedOrder.customerEmail,
+                      })}
                     </p>
                   </div>
 
                   <div className="p-4 bg-[#060A1F] border border-[#232E66] rounded-xl space-y-3">
                     <p className="text-xs text-[#E2DDFF] leading-relaxed">
-                      Your numbered order summary has been prepared for{' '}
-                      <strong className="font-mono-tabular text-[#C084FC]">
+                      {tr('Your numbered order summary has been prepared for')}{' '}
+                      <strong dir="ltr" className="inline-block font-mono-tabular text-[#C084FC]">
                         {OWNER_WHATSAPP_DISPLAY}
                       </strong>
                       .
@@ -3316,7 +3368,7 @@ export function StudioView({
                         htmlFor="whatsapp-order-note"
                         className="block text-[11px] font-semibold text-[#C084FC] mb-1.5"
                       >
-                        Custom Notes or Special Requests (included in WhatsApp summary)
+                        {tr('Custom Notes or Special Requests (included in WhatsApp summary)')}
                       </label>
                       <textarea
                         id="whatsapp-order-note"
@@ -3324,7 +3376,7 @@ export function StudioView({
                         maxLength={280}
                         value={whatsappOrderNote}
                         onChange={(e) => setWhatsappOrderNote(e.target.value)}
-                        placeholder="Add sizing preference, gift note, or delivery instructions..."
+                        placeholder={tr('Add sizing preference, gift note, or delivery instructions...')}
                         className="w-full px-3 py-2 text-base sm:text-xs bg-[#0B1130] text-[#F3F1FF] placeholder:text-[#A7B0D6]/60 border border-[#232E66] rounded-lg focus:outline-none focus:border-[#A855F7] resize-none"
                       />
                     </div>
@@ -3338,7 +3390,7 @@ export function StudioView({
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
                         <span className="truncate">
-                          Open WhatsApp
+                          {tr('Open WhatsApp')}
                         </span>
                         <ExternalLink className="w-3 h-3 shrink-0" />
                       </a>
@@ -3355,25 +3407,25 @@ export function StudioView({
                         className="min-h-[42px] px-3 py-2 text-xs font-medium text-[#E2DDFF] bg-[#0B1130] border border-[#232E66] hover:border-[#A855F7] rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <Copy className="w-3.5 h-3.5" />
-                        {copiedWhatsappMsg ? 'Order Text Copied ✓' : 'Copy Order Text'}
+                        {copiedWhatsappMsg ? tr('Order Text Copied ✓') : tr('Copy Order Text')}
                       </button>
                     </div>
                   </div>
 
                   <div className="bg-[#060A1F] border border-[#232E66] rounded-xl p-4 space-y-2 text-xs">
                     <div className="flex justify-between">
-                      <span className="text-[#A7B0D6]">Recipient</span>
+                      <span className="text-[#A7B0D6]">{tr('Recipient')}</span>
                       <span className="font-semibold">{confirmedOrder.customerName}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-[#A7B0D6]">Phone</span>
+                      <span className="text-[#A7B0D6]">{tr('Phone')}</span>
                       <span className="font-semibold font-mono-tabular">
-                        {confirmedOrder.phone}
-                        {confirmedOrder.phoneVerified ? ' (Verified ✓)' : ''}
+                        <bdi dir="ltr">{confirmedOrder.phone}</bdi>
+                        {confirmedOrder.phoneVerified ? ` (${tr('Verified ✓')})` : ''}
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-[#A7B0D6]">Delivery Address</span>
+                      <span className="text-[#A7B0D6]">{tr('Delivery Address')}</span>
                       <span className="font-semibold text-right">
                         {confirmedOrder.shippingAddress}, {confirmedOrder.city}
                       </span>
@@ -3381,35 +3433,35 @@ export function StudioView({
                     {confirmedOrder.basePriceTotal !== undefined && (
                       <div className="pt-2 border-t border-[#232E66] space-y-1 font-mono-tabular text-[11px]">
                         <div className="flex justify-between text-[#A7B0D6]">
-                          <span className="font-sans">Base Clothing Total</span>
-                          <span>${confirmedOrder.basePriceTotal.toFixed(2)}</span>
+                          <span className="font-sans">{tr('Base Clothing Total')}</span>
+                          <span>{orderMoney(confirmedOrder.basePriceTotal)}</span>
                         </div>
                         <div className="flex justify-between text-[#A7B0D6]">
-                          <span className="font-sans">Design Charges</span>
-                          <span>+${(confirmedOrder.designsTotal ?? 0).toFixed(2)}</span>
+                          <span className="font-sans">{tr('Design Charges')}</span>
+                          <span>+{orderMoney(confirmedOrder.designsTotal ?? 0)}</span>
                         </div>
                         <div className="flex justify-between text-[#A7B0D6]">
-                          <span className="font-sans">Custom Name Charges</span>
-                          <span>+${(confirmedOrder.namesTotal ?? 0).toFixed(2)}</span>
+                          <span className="font-sans">{tr('Custom Name Charges')}</span>
+                          <span>+{orderMoney(confirmedOrder.namesTotal ?? 0)}</span>
                         </div>
                         {confirmedOrder.promoCode && confirmedOrder.discountAmount ? (
                           <div className="flex justify-between text-emerald-400">
-                            <span className="font-sans">Promo ({confirmedOrder.promoCode})</span>
-                            <span>-${confirmedOrder.discountAmount.toFixed(2)}</span>
+                            <span className="font-sans">{tr('Promo')} ({confirmedOrder.promoCode})</span>
+                            <span>-{orderMoney(confirmedOrder.discountAmount)}</span>
                           </div>
                         ) : null}
                       </div>
                     )}
                     <div className="flex justify-between text-[11px] text-[#A7B0D6]">
-                      <span>Shipping &amp; tax</span>
+                      <span>{tr('Shipping & tax')}</span>
                       <span className="font-mono-tabular">
-                        +${((confirmedOrder.shippingUsd ?? 0) + (confirmedOrder.taxUsd ?? 0)).toFixed(2)}
+                        +{orderMoney((confirmedOrder.shippingUsd ?? 0) + (confirmedOrder.taxUsd ?? 0))}
                       </span>
                     </div>
                     <div className="flex justify-between pt-2 border-t border-[#232E66] text-sm font-bold">
-                      <span>Total Due on Delivery</span>
+                      <span>{tr('Total Due on Delivery')}</span>
                       <span className="font-mono-tabular text-[#C084FC]">
-                        ${confirmedOrder.totalAmount.toFixed(2)}
+                        {orderMoney(confirmedOrder.totalAmount)}
                       </span>
                     </div>
                   </div>
@@ -3423,7 +3475,7 @@ export function StudioView({
                     }}
                     className="w-full py-3 text-sm font-semibold bg-[#9333EA] text-white rounded-lg hover:bg-[#A855F7] cursor-pointer"
                   >
-                    Continue Designing
+                    {tr('Continue Designing')}
                   </button>
                 </div>
               ) : checkoutMode ? (
@@ -3435,15 +3487,15 @@ export function StudioView({
                   )}
 
                   <div className="p-3 bg-[#060A1F] border border-[#232E66] rounded-xl text-xs text-[#E2DDFF] leading-relaxed">
-                    Pay cash when your order arrives. Enter your real phone number below. Once confirmed, you will
-                    enter our WhatsApp (
-                    <strong className="font-mono-tabular text-[#C084FC]">{OWNER_WHATSAPP_DISPLAY}</strong>
-                    ) with your order details ready to send.
+                    {tr(
+                      'Pay cash when your order arrives. Enter your real phone number below. Once confirmed, WhatsApp ({phone}) opens with your order details ready to send.',
+                      { phone: `\u2066${OWNER_WHATSAPP_DISPLAY}\u2069` },
+                    )}
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-[#E2DDFF] mb-1">
-                      Full Name
+                      {tr('Full Name')}
                     </label>
                     <input
                       type="text"
@@ -3457,7 +3509,7 @@ export function StudioView({
 
                   <div>
                     <label className="block text-xs font-semibold text-[#E2DDFF] mb-1">
-                      Email (for order receipt)
+                      {tr('Email (for order receipt)')}
                     </label>
                     <input
                       type="email"
@@ -3472,12 +3524,12 @@ export function StudioView({
                   <div className="p-3.5 bg-[#060A1F] border border-[#232E66] rounded-lg space-y-2">
                     <div className="flex items-center justify-between">
                       <label className="text-xs font-semibold text-[#E2DDFF]">
-                        Real Phone Number (Required)
+                        {tr('Real Phone Number (Required)')}
                       </label>
                       {phoneVerified && !phoneError && (
                         <span className="text-[11px] font-semibold text-emerald-400 inline-flex items-center gap-1">
                           <ShieldCheck className="w-3.5 h-3.5" />
-                          Valid Number
+                          {tr('Valid Number')}
                         </span>
                       )}
                     </div>
@@ -3499,12 +3551,12 @@ export function StudioView({
                         if (!check.valid) {
                           setPhoneVerified(false);
                           setPhoneFeedback(null);
-                          setPhoneError(check.error || 'The phone number does not exist.');
+                          setPhoneError(check.error || tr('The phone number does not exist.'));
                         } else {
                           setPhoneVerified(true);
                           setPhoneError(null);
                           setPhone(check.formatted || check.normalized);
-                          setPhoneFeedback(`Real phone confirmed: ${check.formatted || check.normalized}`);
+                          setPhoneFeedback(tr('Real phone confirmed: {v}', { v: `\u2066${check.formatted || check.normalized}\u2069` }));
                         }
                       }}
                       placeholder="+964 750 829 2450"
@@ -3594,34 +3646,35 @@ export function StudioView({
                   <div className="p-3.5 bg-[#060A1F] border border-[#232E66] rounded-xl space-y-2 text-xs">
                     <div className="flex items-center justify-between border-b border-[#232E66] pb-1.5">
                       <span className="font-semibold text-[#F3F1FF]">
-                        Complete Order Price Breakdown
+                        {tr('Complete Order Price Breakdown')}
                       </span>
                       <span className="text-[10px] font-mono-tabular text-emerald-400">
-                        Server Verified
+                        {tr('Server Verified')}
                       </span>
                     </div>
                     <div className="space-y-1 font-mono-tabular text-[11px]">
                       <div className="flex justify-between text-[#E2DDFF]">
                         <span className="font-sans">
-                          Base Clothing ({cartOrderSummary.itemsCount} item
-                          {cartOrderSummary.itemsCount === 1 ? '' : 's'})
+                          {cartOrderSummary.itemsCount === 1 && locale === 'en'
+                            ? 'Base Clothing (1 item)'
+                            : tr('Base Clothing ({n} items)', { n: cartOrderSummary.itemsCount })}
                         </span>
-                        <span>${cartOrderSummary.basePriceTotal.toFixed(2)}</span>
+                        <span>{money(cartOrderSummary.basePriceTotal)}</span>
                       </div>
                       <div className="flex justify-between text-[#E2DDFF]">
-                        <span className="font-sans">Additional Designs</span>
-                        <span>+${cartOrderSummary.designsTotal.toFixed(2)}</span>
+                        <span className="font-sans">{tr('Additional Designs')}</span>
+                        <span>+{money(cartOrderSummary.designsTotal)}</span>
                       </div>
                       <div className="flex justify-between text-[#E2DDFF]">
-                        <span className="font-sans">Custom Names</span>
-                        <span>+${cartOrderSummary.namesTotal.toFixed(2)}</span>
+                        <span className="font-sans">{tr('Custom Names')}</span>
+                        <span>+{money(cartOrderSummary.namesTotal)}</span>
                       </div>
                       {cartOrderSummary.promoCode && cartOrderSummary.discountAmount > 0 && (
                         <div className="flex justify-between text-emerald-400">
                           <span className="font-sans">
-                            Promo ({cartOrderSummary.promoCode})
+                            {tr('Promo')} ({cartOrderSummary.promoCode})
                           </span>
-                          <span>-${cartOrderSummary.discountAmount.toFixed(2)}</span>
+                          <span>-{money(cartOrderSummary.discountAmount)}</span>
                         </div>
                       )}
                     </div>
@@ -3634,25 +3687,25 @@ export function StudioView({
                           >
                             <span className="truncate">
                               {cust.kind === 'custom_name'
-                                ? `Name "${cust.label}"`
+                                ? `${tr('Name')} "${cust.label}"`
                                 : cust.label}{' '}
                               [{cust.sizeTier} · {cust.side}]
                             </span>
                             <span className="font-mono-tabular text-[#C084FC] shrink-0">
-                              +${cust.price.toFixed(2)}
+                              +{money(cust.price)}
                             </span>
                           </div>
                         ))}
                       </div>
                     )}
                     <div className="flex justify-between text-[11px] text-[#E2DDFF]">
-                      <span>Shipping &amp; tax</span>
-                      <span className="font-mono-tabular">+${deliveryUsd.toFixed(2)}</span>
+                      <span>{tr('Shipping & tax')}</span>
+                      <span className="font-mono-tabular">+{money(deliveryUsd)}</span>
                     </div>
                     <div className="pt-2 border-t border-[#232E66] flex items-center justify-between font-bold text-sm">
-                      <span>Final Order Total</span>
+                      <span>{tr('Final Order Total')}</span>
                       <span className="font-mono-tabular text-[#C084FC]">
-                        ${cartSubtotal.toFixed(2)}
+                        {money(cartSubtotal)}
                       </span>
                     </div>
                   </div>
@@ -3663,7 +3716,7 @@ export function StudioView({
                       onClick={() => setCheckoutMode(false)}
                       className="px-4 py-2.5 text-sm font-medium bg-[#060A1F] text-[#F3F1FF] border border-[#232E66] rounded-lg cursor-pointer"
                     >
-                      Back
+                      {tr('Back')}
                     </button>
                     <button
                       type="submit"
@@ -3671,16 +3724,16 @@ export function StudioView({
                       className="flex-1 py-2.5 text-sm font-semibold text-white rounded-lg disabled:opacity-60 cursor-pointer bg-emerald-600 hover:bg-emerald-500"
                     >
                       {placingOrder
-                        ? 'Verifying & Processing...'
-                        : `Confirm Cash & Open WhatsApp · $${cartSubtotal.toFixed(2)}`}
+                        ? tr('Verifying & Processing...')
+                        : `${tr('Confirm Cash & Open WhatsApp')} · ${money(cartSubtotal)}`}
                     </button>
                   </div>
                 </form>
               ) : cart.length === 0 ? (
                 <div className="py-14 text-center space-y-2">
-                  <p className="font-display text-base font-semibold">Your cart is empty</p>
+                  <p className="font-display text-base font-semibold">{tr('Your cart is empty')}</p>
                   <p className="text-sm text-[#A7B0D6]">
-                    Design your Hoodie, T-Shirt, Shirt, Jacket, Jeans, Dress, or Skirt in 3D and click Add to Cart.
+                    {tr('Design your Hoodie, T-Shirt, Shirt, Jacket, Jeans, Dress, or Skirt in 3D and click Add to Cart.')}
                   </p>
                 </div>
               ) : (
@@ -3705,7 +3758,7 @@ export function StudioView({
                           {item.thumbnailDataUrl ? (
                             <img
                               src={item.thumbnailDataUrl}
-                              alt={gMeta?.label || 'Custom Garment'}
+                              alt={gMeta ? localizeGarmentLabel(gMeta.id, locale, gMeta.label) : tr('Custom Garment')}
                               className="w-full h-full object-cover"
                             />
                           ) : (
@@ -3728,15 +3781,15 @@ export function StudioView({
                             return (
                               <div className="flex items-start justify-between gap-2">
                                 <h3 className="font-display text-sm font-bold truncate">
-                                  {gMeta?.label || 'Custom Garment'}
+                                  {gMeta ? localizeGarmentLabel(gMeta.id, locale, gMeta.label) : tr('Custom Garment')}
                                 </h3>
                                 <div className="text-right shrink-0">
                                   <span className="font-mono-tabular text-sm font-bold text-[#C084FC]">
-                                    ${bulk.lineSubtotal.toFixed(2)}
+                                    {money(bulk.lineSubtotal)}
                                   </span>
                                   {bulk.discountPercent > 0 && (
                                     <div className="text-[10px] font-mono-tabular font-semibold text-emerald-400">
-                                      −{bulk.discountPercent}% bulk
+                                      −{bulk.discountPercent}{tr('% bulk')}
                                     </div>
                                   )}
                                 </div>
@@ -3744,19 +3797,20 @@ export function StudioView({
                             );
                           })()}
                           <p className="text-xs text-[#A7B0D6] capitalize mt-0.5">
-                            {item.config.color} · {SIZE_SPECS[item.config.size]?.label || item.config.size}
+                            {localizeColorName(item.config.color, locale)} · {SIZE_SPECS[item.config.size]?.label || item.config.size}
                           </p>
                           <p className="text-[11px] font-mono-tabular text-[#A7B0D6] mt-0.5">
-                            Base ${itemBreakdown.basePrice.toFixed(2)}
+                            {tr('Base')} {money(itemBreakdown.basePrice)}
                             {itemBreakdown.designsTotal > 0
-                              ? ` · Designs +$${itemBreakdown.designsTotal.toFixed(2)}`
+                              ? ` · ${tr('Designs')} +${money(itemBreakdown.designsTotal)}`
                               : ''}
                             {itemBreakdown.namesTotal > 0
-                              ? ` · Names +$${itemBreakdown.namesTotal.toFixed(2)}`
+                              ? ` · ${tr('Names')} +${money(itemBreakdown.namesTotal)}`
                               : ''}
                           </p>
                           <p className="text-[11px] text-[#A7B0D6] mt-0.5 line-clamp-2">
-                            Front: {item.frontDesignName} · Back/Sleeves: {item.backDesignName}
+                            {tr('Front')}: {tr(item.frontDesignName)} · {tr('Back/Sleeves')}:{' '}
+                            {tr(item.backDesignName)}
                           </p>
 
                           {itemBreakdown.lineItems.length > 0 && (
@@ -3767,7 +3821,7 @@ export function StudioView({
                                   className="px-1.5 py-0.5 rounded bg-[#121A44] border border-[#232E66] text-[10px] font-mono-tabular text-[#E2DDFF]"
                                 >
                                   {line.kind === 'custom_name' ? `"${line.label}"` : line.label} [
-                                  {line.sizeTier}] +${line.price}
+                                  {tr(DESIGN_TIER_LABELS[line.sizeTier])}] +{money(line.price)}
                                 </span>
                               ))}
                             </div>
@@ -3795,7 +3849,7 @@ export function StudioView({
                                   const delta = next - item.quantity;
                                   if (delta !== 0) onUpdateCartQuantity(item.id, delta);
                                 }}
-                                aria-label="Studio item quantity"
+                                aria-label={tr('Studio item quantity')}
                                 className="w-12 bg-transparent text-center text-xs font-mono-tabular font-semibold text-[#F3F1FF] focus:outline-none"
                               />
                               <button
@@ -3813,7 +3867,7 @@ export function StudioView({
                               onClick={() => onRemoveCartItem(item.id)}
                               className="text-xs text-red-400 hover:underline cursor-pointer"
                             >
-                              Remove
+                              {tr('Remove')}
                             </button>
                           </div>
                         </div>
@@ -3835,7 +3889,7 @@ export function StudioView({
                         type="text"
                         value={promoCodeInput}
                         onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
-                        placeholder="Promo code (ASCENT10, NEON15)"
+                        placeholder={tr('Promo code (ASCENT10, NEON15)')}
                         data-testid="promo-code-input"
                         className="w-full pl-8 pr-2.5 py-2 text-xs font-mono-tabular bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] rounded-lg focus:outline-none focus:border-[#A855F7]"
                       />
@@ -3847,7 +3901,7 @@ export function StudioView({
                       data-testid="apply-promo-btn"
                       className="px-3 py-2 text-xs font-semibold bg-[#121A44] border border-[#A855F7]/60 text-[#F3F1FF] hover:bg-[#9333EA] rounded-lg cursor-pointer disabled:opacity-60"
                     >
-                      {promoValidating ? '...' : 'Apply'}
+                      {promoValidating ? '...' : tr('Apply')}
                     </button>
                   </div>
                   {promoFeedback && (
@@ -3861,25 +3915,25 @@ export function StudioView({
                 <div className="space-y-1">
                   {cartOrderSummary.discountAmount > 0 && (
                     <div className="flex items-center justify-between text-xs text-emerald-400">
-                      <span>Discount ({cartOrderSummary.promoCode})</span>
+                      <span>{tr('Discount')} ({cartOrderSummary.promoCode})</span>
                       <span className="font-mono-tabular font-semibold">
-                        -${cartOrderSummary.discountAmount.toFixed(2)}
+                        -{money(cartOrderSummary.discountAmount)}
                       </span>
                     </div>
                   )}
                   <div className="flex items-center justify-between text-xs text-[#A7B0D6]">
                     <span>{t.shipping}</span>
-                    <span className="font-mono-tabular">+${deliveryUsd.toFixed(2)}</span>
+                    <span className="font-mono-tabular">+{money(deliveryUsd)}</span>
                   </div>
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-[#A7B0D6]">{t.total} ({cartCount})</span>
                     <span className="font-mono-tabular text-lg font-bold text-[#C084FC]">
-                      ${cartSubtotal.toFixed(2)}
+                      {money(cartSubtotal)}
                     </span>
                   </div>
                 </div>
                 <p className="text-[11px] text-[#A7B0D6]">
-                  {t.cashOnDelivery} ({OWNER_WHATSAPP_DISPLAY})
+                  {t.cashOnDelivery} (<bdi dir="ltr">{OWNER_WHATSAPP_DISPLAY}</bdi>)
                 </p>
                 <button
                   type="button"
@@ -3903,7 +3957,7 @@ export function StudioView({
           className="fixed inset-0 z-[98] flex items-center justify-center bg-black/75 p-3 sm:p-6 backdrop-blur-md"
           role="dialog"
           aria-modal="true"
-          aria-label="Front and Back 3D View"
+          aria-label={tr('Front and Back 3D View')}
           onClick={(e) => {
             if (e.target === e.currentTarget) setDualViewOpen(false);
           }}
@@ -3911,15 +3965,15 @@ export function StudioView({
           <div className="w-full max-w-4xl overflow-hidden rounded-2xl border border-[#232E66] bg-[#0B1130] text-[#F3F1FF] shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#232E66] px-5 py-3.5">
               <div>
-                <h3 className="text-base font-bold">{activeGarmentMeta.label} — Front &amp; Back 3D Views</h3>
+                <h3 className="text-base font-bold">{garmentName} — {tr('Front & Back 3D Views')}</h3>
                 <p className="text-xs text-[#A7B0D6]">
-                  {getToneLabel(config.fabricToneHex, config.color)} · {SIZE_SPECS[config.size].label} · Synchronized color &amp; independent artwork
+                  {toneName} · {SIZE_SPECS[config.size].label} · {tr('Synchronized color & independent artwork')}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setDualViewOpen(false)}
-                aria-label="Close Front and Back preview"
+                aria-label={tr('Close Front and Back preview')}
                 className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#232E66] bg-[#060A1F] text-[#E2DDFF] hover:border-[#60A5FA] cursor-pointer"
               >
                 <X className="h-4 w-4" />
@@ -3936,10 +3990,10 @@ export function StudioView({
                   >
                     <div className="flex items-center justify-between border-b border-[#232E66] px-3.5 py-2">
                       <span className="text-xs font-bold uppercase tracking-wider text-white">
-                        {viewSide === 'front' ? 'Front View' : 'Back View'}
+                        {viewSide === 'front' ? tr('Front View') : tr('Back View')}
                       </span>
                       <span className="text-[11px] font-medium text-[#60A5FA]">
-                        {layerCount} {layerCount === 1 ? 'layer' : 'layers'}
+                        {tr(layerCount === 1 ? '{n} layer' : '{n} layers', { n: layerCount })}
                       </span>
                     </div>
                     <div className="aspect-[4/3] flex items-center justify-center bg-[#060A1F] p-2">
@@ -3968,7 +4022,7 @@ export function StudioView({
                         }}
                         className="rounded-lg bg-[#2563EB] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#1D4ED8] cursor-pointer"
                       >
-                        Edit {viewSide === 'front' ? 'Front' : 'Back'}
+                        {tr('Edit')} {viewSide === 'front' ? tr('Front') : tr('Back')}
                       </button>
                     </div>
                   </div>

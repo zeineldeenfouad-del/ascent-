@@ -7,8 +7,12 @@ import {
   type StudioConfig,
 } from '../types/studio';
 import { GarmentSilhouetteIcon } from './GarmentSilhouetteIcon';
+import { localizeGarmentLabel } from '../lib/catalogLocalization';
+import { phrasesFor } from '../lib/uiPhrases';
+import type { LocaleCode } from '../types/marketplace';
 
 interface SavedLooksModalProps {
+  locale?: LocaleCode;
   open: boolean;
   looks: SavedLookRecord[];
   currentConfig: StudioConfig;
@@ -20,6 +24,7 @@ interface SavedLooksModalProps {
 }
 
 export function SavedLooksModal({
+  locale = 'en',
   open,
   looks,
   currentConfig,
@@ -29,6 +34,7 @@ export function SavedLooksModal({
   onDeleteLook,
   onClose,
 }: SavedLooksModalProps) {
+  const tr = phrasesFor(locale);
   const [lookName, setLookName] = useState('');
   const [appliedId, setAppliedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +53,7 @@ export function SavedLooksModal({
       await onSaveLook(trimmed);
       setLookName('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save look.');
+      setError(err instanceof Error ? err.message : tr('Unable to save look.'));
     }
   };
 
@@ -55,7 +61,7 @@ export function SavedLooksModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Atelier Saved Looks Locker"
+      aria-label={tr('Atelier Saved Looks Locker')}
       className="fixed inset-0 z-50 bg-[#060A1F]/88 flex items-center justify-center p-4"
       onClick={onClose}
     >
@@ -70,10 +76,10 @@ export function SavedLooksModal({
             </div>
             <div>
               <h2 className="font-display text-lg font-bold leading-tight">
-                Studio Saved Looks Locker
+                {tr('Studio Saved Looks Locker')}
               </h2>
               <p className="text-[11px] text-[#A7B0D6]">
-                Bookmark custom 3D garments, dyes &amp; print compositions ({looks.length} saved)
+                {tr('Keep your custom garments, colors and prints here ({n} saved).', { n: looks.length })}
               </p>
             </div>
           </div>
@@ -81,7 +87,7 @@ export function SavedLooksModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close locker"
+            aria-label={tr('Close locker')}
             className="p-1.5 text-[#A7B0D6] hover:text-[#F3F1FF] rounded-lg cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -98,7 +104,7 @@ export function SavedLooksModal({
               type="text"
               value={lookName}
               onChange={(e) => setLookName(e.target.value)}
-              placeholder={`${activeMeta.label} · ${toneLabel} (${currentConfig.layers.length} layers)`}
+              placeholder={`${localizeGarmentLabel(currentConfig.garment, locale, activeMeta.label)} · ${tr(toneLabel)} (${tr('{n} layers', { n: currentConfig.layers.length })})`}
               maxLength={60}
               className="flex-1 px-3.5 py-2.5 text-xs sm:text-sm bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] rounded-xl focus:outline-none focus:border-[#A855F7]"
             />
@@ -109,7 +115,7 @@ export function SavedLooksModal({
               className="px-4 py-2.5 text-xs font-semibold bg-[#9333EA] hover:bg-[#A855F7] text-white rounded-xl inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>{saving ? 'Saving Look...' : 'Save Current 3D Look'}</span>
+              <span>{saving ? tr('Saving Look...') : tr('Save Current 3D Look')}</span>
             </button>
           </div>
           {error && <p className="text-xs text-red-400">{error}</p>}
@@ -119,10 +125,9 @@ export function SavedLooksModal({
         <div className="p-4 sm:p-5 overflow-y-auto flex-1">
           {looks.length === 0 ? (
             <div className="py-12 text-center space-y-2">
-              <p className="font-display text-base font-semibold">No Saved Looks Yet</p>
+              <p className="font-display text-base font-semibold">{tr('No Saved Looks Yet')}</p>
               <p className="text-xs text-[#A7B0D6] max-w-sm mx-auto">
-                Style any garment with custom dye tones and placed artwork, then click Save
-                Current 3D Look to keep it in your locker.
+                {tr('Style any garment with custom dye tones and placed artwork, then click Save Current 3D Look to keep it in your locker.')}
               </p>
             </div>
           ) : (
@@ -156,10 +161,10 @@ export function SavedLooksModal({
                         {look.name}
                       </h3>
                       <p className="text-[11px] text-[#A7B0D6] truncate mt-0.5">
-                        {gMeta.label} · {labelTone} · {look.size}
+                        {localizeGarmentLabel(look.garment, locale, gMeta.label)} · {tr(labelTone)} · {look.size}
                       </p>
                       <p className="text-[10px] font-mono-tabular text-[#C084FC] mt-0.5">
-                        {look.layers.length} placed layer{look.layers.length === 1 ? '' : 's'}
+                        {tr('{n} placed layers', { n: look.layers.length })}
                       </p>
 
                       <div className="flex items-center gap-1.5 mt-2">
@@ -173,11 +178,11 @@ export function SavedLooksModal({
                           className="px-2.5 py-1 text-[11px] font-semibold bg-[#9333EA] hover:bg-[#A855F7] text-white rounded-lg inline-flex items-center gap-1 cursor-pointer"
                         >
                           {isApplied && <Check className="w-3 h-3" />}
-                          <span>{isApplied ? 'Loaded' : 'Load in 3D'}</span>
+                          <span>{isApplied ? tr('Loaded') : tr('Load in 3D')}</span>
                         </button>
                         <button
                           type="button"
-                          aria-label={`Delete saved look ${look.name}`}
+                          aria-label={tr('Delete saved look {v}', { v: look.name })}
                           onClick={() => void onDeleteLook(look.id)}
                           className="p-1.5 text-red-400 hover:bg-red-950/50 rounded-lg cursor-pointer"
                         >

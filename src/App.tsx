@@ -1670,6 +1670,8 @@ export default function App() {
           customizationPricing={settings.customizationPricing}
           bulkPricingTiers={settings.bulkPricingTiers}
           locale={profile.language}
+          currency={profile.currency}
+          fx={fxSnapshot}
           onChangeConfig={setStudioConfig}
           onAddToCart={handleAddStudioToCart}
           onUpdateCartQuantity={handleUpdateStudioCartQty}
@@ -1694,6 +1696,7 @@ export default function App() {
         />
 
         <Catalog40Modal
+          locale={profile.language}
           open={catalogOpen}
           currentColor={studioConfig.color}
           activeDesignId={activeLayerForModal?.designId}
@@ -1702,6 +1705,7 @@ export default function App() {
         />
 
         <Catalog3DMockupModal
+          locale={profile.language}
           open={catalog3DOpen}
           initialGarment={studioConfig.garment}
           initialColor={studioConfig.color}
@@ -1723,6 +1727,7 @@ export default function App() {
         />
 
         <SizeGuideModal
+          locale={profile.language}
           open={sizeGuideOpen}
           garment={studioConfig.garment}
           currentSize={studioConfig.size}
@@ -1731,6 +1736,7 @@ export default function App() {
         />
 
         <SavedLooksModal
+          locale={profile.language}
           open={looksModalOpen}
           looks={savedLooks}
           currentConfig={studioConfig}
@@ -1892,6 +1898,7 @@ export default function App() {
             orderMetaMap={orderMetaMap}
             reviews={reviews}
             currency={profile.currency}
+            fx={fxSnapshot}
             onProductsUpdated={(nextList) =>
               setProducts(attachMarketplaceMedia(nextList.filter((p) => !p.hiddenFromStore && p.status !== 'archived')))
             }
@@ -2089,6 +2096,7 @@ export default function App() {
         open={aiDrawerOpen}
         products={products}
         currency={profile.currency}
+        fx={fxSnapshot}
         onClose={() => setAiDrawerOpen(false)}
         onViewProduct={(p) => {
           setAiDrawerOpen(false);
@@ -2112,6 +2120,7 @@ export default function App() {
       )}
 
       <Catalog3DMockupModal
+          locale={profile.language}
         open={catalog3DOpen}
         initialGarment={studioConfig.garment}
         initialColor={studioConfig.color}

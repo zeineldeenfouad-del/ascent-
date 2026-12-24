@@ -62,6 +62,7 @@ import {
   adjustProductStock,
   assertStockAvailable,
   quoteOrder,
+  readOrderQuantity,
   type OrderLineInput,
   type ShippingMethod,
 } from './src/lib/orderPricing.ts';
@@ -502,7 +503,7 @@ async function startServer() {
             res.status(400).json({ error: check.reason || `"${matched.title}" is currently unavailable.` });
             return;
           }
-          const qty = Math.min(MAX_ITEM_QUANTITY, Math.max(1, Math.round(Number(item.quantity) || 1)));
+          const qty = readOrderQuantity(item.quantity);
           requestedByProductId.set(matched.id, (requestedByProductId.get(matched.id) ?? 0) + qty);
         }
       }

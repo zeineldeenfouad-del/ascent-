@@ -11,8 +11,11 @@ import {
   type UnifiedCatalogSpec,
 } from '../data/designs';
 import type { GarmentColor } from '../types/studio';
+import { phrasesFor } from '../lib/uiPhrases';
+import type { LocaleCode } from '../types/marketplace';
 
 interface Catalog40ModalProps {
+  locale?: LocaleCode;
   open: boolean;
   currentColor: GarmentColor;
   activeDesignId?: string | null;
@@ -35,12 +38,14 @@ const COLLECTION_TABS: { id: DesignCollection; label: string }[] = [
 ];
 
 export function Catalog40Modal({
+  locale = 'en',
   open,
   currentColor,
   activeDesignId,
   onClose,
   onApplyDesign,
 }: Catalog40ModalProps) {
+  const tr = phrasesFor(locale);
   const [collectionTab, setCollectionTab] = useState<DesignCollection>('all');
   const [backdrop, setBackdrop] = useState<BackdropMode>('transparent');
   const [searchQuery, setSearchQuery] = useState('');
@@ -84,7 +89,7 @@ export function Catalog40Modal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="ASCENT 173 Studio Illustration Catalog"
+      aria-label={tr('ASCENT 173 Studio Illustration Catalog')}
       className="fixed inset-0 z-50 bg-[#060A1F]/97 flex flex-col"
     >
       {/* Top Editorial Gallery Bar */}
@@ -92,27 +97,27 @@ export function Catalog40Modal({
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-xs text-[#C084FC] font-mono-tabular">
-              <span>ASCENT 173 STUDIO ARTWORK VAULT</span>
+              <span>{tr('ASCENT 173 STUDIO ARTWORK VAULT')}</span>
               <span aria-hidden="true">·</span>
-              <span>#01–#173 ZERO-BACKGROUND CUTOUTS</span>
+              <span>{tr('#01–#173 ZERO-BACKGROUND CUTOUTS')}</span>
             </div>
             <h2 className="font-display text-xl sm:text-2xl font-bold text-[#F3F1FF] mt-0.5">
-              173 Original Apparel Graphics
+              {tr('173 Original Apparel Graphics')}
             </h2>
           </div>
 
           <div className="flex items-center gap-3">
             <span className="hidden md:inline text-xs text-[#A7B0D6]">
-              Auto-isolated DTF plates · Transparent PNG ready
+              {tr('Auto-isolated DTF plates · Transparent PNG ready')}
             </span>
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close catalog"
+              aria-label={tr('Close catalog')}
               className="min-h-[42px] px-3.5 rounded-xl border border-[#232E66] bg-[#0B1130] text-[#F3F1FF] hover:border-[#A855F7] inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
             >
               <X className="w-4 h-4" />
-              <span>Close</span>
+              <span>{tr('Close')}</span>
             </button>
           </div>
         </div>
@@ -132,7 +137,7 @@ export function Catalog40Modal({
                     : 'bg-[#0B1130] text-[#A7B0D6] border-[#232E66] hover:text-[#F3F1FF] hover:border-[#A855F7]'
                 }`}
               >
-                {tab.label}
+                {tr(tab.label)}
               </button>
             ))}
           </div>
@@ -145,7 +150,7 @@ export function Catalog40Modal({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search #number, name or theme..."
+                placeholder={tr('Search #number, name or theme...')}
                 className="w-full min-h-[40px] pl-8 pr-3 text-xs bg-[#0B1130] text-[#F3F1FF] border border-[#232E66] rounded-xl focus:outline-none focus:border-[#A855F7]"
               />
             </div>
@@ -153,7 +158,7 @@ export function Catalog40Modal({
             <div
               className="flex items-center p-1 bg-[#0B1130] border border-[#232E66] rounded-xl"
               role="group"
-              aria-label="Artwork sheet backdrop"
+              aria-label={tr('Artwork sheet backdrop')}
             >
               {(
                 [
@@ -172,7 +177,7 @@ export function Catalog40Modal({
                       : 'text-[#A7B0D6] hover:text-[#F3F1FF]'
                   }`}
                 >
-                  {mode.label}
+                  {tr(mode.label)}
                 </button>
               ))}
             </div>
@@ -185,7 +190,7 @@ export function Catalog40Modal({
         <div className="max-w-7xl mx-auto">
           {visibleSpecs.length === 0 ? (
             <div className="py-20 text-center text-sm text-[#A7B0D6]">
-              No designs match &ldquo;{searchQuery}&rdquo;. Clear search to view all 173 graphics.
+              {tr('No designs match “{q}”. Clear search to view all 173 graphics.', { q: searchQuery })}
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -221,7 +226,7 @@ export function Catalog40Modal({
                       {previewUrl ? (
                         <img
                           src={previewUrl}
-                          alt={`Design ${numStr}: ${spec.name} — ${spec.styleTitle}`}
+                          alt={tr('Design {n}: {v}', { n: numStr, v: `${spec.name} — ${spec.styleTitle}` })}
                           referrerPolicy="no-referrer"
                           loading="lazy"
                           className="w-full h-full object-contain"
@@ -238,7 +243,7 @@ export function Catalog40Modal({
                             #{numStr}
                           </span>
                           <div className="flex items-center gap-1.5 text-[11px] font-mono-tabular text-[#A7B0D6]">
-                            <span className="capitalize">{spec.category}</span>
+                            <span className="capitalize">{tr(spec.category.charAt(0).toUpperCase() + spec.category.slice(1))}</span>
                             <span aria-hidden="true">·</span>
                             <span className="capitalize">{spec.finish}</span>
                           </div>
@@ -261,13 +266,13 @@ export function Catalog40Modal({
                           className="flex-1 min-h-[40px] px-3 text-xs font-semibold bg-[#9333EA] text-white rounded-lg hover:bg-[#A855F7] transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <Sparkles className="w-3.5 h-3.5" />
-                          <span>Apply to 3D</span>
+                          <span>{tr('Apply to 3D')}</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDownloadPng(spec)}
-                          title={`Download #${numStr} ${spec.name} transparent PNG`}
-                          aria-label={`Download PNG for Design ${numStr} ${spec.name}`}
+                          title={tr('Download #{n} {v} transparent PNG', { n: numStr, v: spec.name })}
+                          aria-label={tr('Download #{n} {v} transparent PNG', { n: numStr, v: spec.name })}
                           className="min-h-[40px] min-w-[40px] px-2.5 text-xs font-medium text-[#F3F1FF] bg-[#060A1F] border border-[#232E66] rounded-lg hover:border-[#A855F7] inline-flex items-center justify-center cursor-pointer"
                         >
                           <Download className="w-3.5 h-3.5" />

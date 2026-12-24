@@ -638,6 +638,7 @@ export async function requestOrderCancelOrReturnApi(
 export interface AdminOverviewData {
   kpis: {
     totalRevenueUsd: number;
+    totalRevenueIqd?: number;
     totalOrders: number;
     totalProducts: number;
     activeDealsCount?: number;
@@ -667,6 +668,7 @@ export interface AdminCustomerSummary {
   cities: string[];
   ordersCount: number;
   totalSpentUsd: number;
+  totalSpentIqd?: number;
   lastOrderAt: number;
 }
 

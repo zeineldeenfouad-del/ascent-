@@ -13,8 +13,14 @@ import {
 } from '../lib/garmentManifest';
 import { normalizedToPhysicalPlacement } from '../lib/printCoordinates';
 import type { DesignSide, GarmentSize, GarmentType, PlacedDesign } from '../types/studio';
+import { localizeSideLabel } from '../lib/catalogLocalization';
+import { phrasesFor } from '../lib/uiPhrases';
+import type { LocaleCode } from '../types/marketplace';
 
 interface PrintProofModalProps {
+  locale?: LocaleCode;
+  /** Shows a dollar amount in the shopper's currency. */
+  money: (usd: number) => string;
   open: boolean;
   garment: GarmentType;
   garmentLabel: string;
@@ -46,6 +52,8 @@ async function getOptionalAuthHeaders(): Promise<Record<string, string>> {
 }
 
 export function PrintProofModal({
+  locale = 'en',
+  money,
   open,
   garment,
   garmentLabel,
@@ -57,6 +65,7 @@ export function PrintProofModal({
   onTechniqueChange,
   onClose,
 }: PrintProofModalProps) {
+  const tr = phrasesFor(locale);
   const [technique, setTechnique] = useState<PrintTechniqueId>(printTechnique ?? 'dtg');
   const [quantity, setQuantity] = useState(1);
   const [busy, setBusy] = useState(false);
@@ -172,10 +181,10 @@ export function PrintProofModal({
         }),
       });
       const data = await res.json();
-      if (!res.ok || !data?.ok) throw new Error(data?.error || 'Export failed.');
+      if (!res.ok || !data?.ok) throw new Error(data?.error || tr('Export failed.'));
       setGenerated({ ...data.job, accessToken: data.accessToken });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to export production files.');
+      setError(err instanceof Error ? err.message : tr('Unable to export production files.'));
     } finally {
       setBusy(false);
     }
@@ -186,22 +195,22 @@ export function PrintProofModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#040713]/85 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label="Print Technique & Production Files"
+      aria-label={tr('Print Technique & Production Files')}
     >
       <div className="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#232E66] bg-[#0B1130] text-[#F3F1FF] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[#232E66] px-5 py-4">
           <div>
             <h2 className="font-display text-lg font-bold">
-              Print Technique &amp; Production Proof
+              {tr('Print Technique & Production Proof')}
             </h2>
             <p className="text-xs text-[#A7B0D6]">
-              {garmentLabel} ({size}) · {zone.label}: {zone.widthMm}×{zone.heightMm} mm · Bleed {zone.bleedMm} mm · Safe {zone.safeMarginMm} mm
+              {garmentLabel} ({size}) · {tr(zone.label)}: {zone.widthMm}×{zone.heightMm} {tr('mm')} · {tr('Bleed')} {zone.bleedMm} {tr('mm')} · {tr('Safe')} {zone.safeMarginMm} {tr('mm')}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close print proof modal"
+            aria-label={tr('Close print proof modal')}
             className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#232E66] text-[#A7B0D6] hover:bg-[#121A44] hover:text-white"
           >
             <X className="h-4 w-4" />
@@ -211,7 +220,7 @@ export function PrintProofModal({
         <div className="space-y-4 p-5">
           <div>
             <label className="text-xs font-semibold uppercase tracking-[0.06em] text-[#93C5FD]">
-              Select Printing Technique
+              {tr('Select Printing Technique')}
             </label>
             <div className="mt-2 grid grid-cols-3 gap-2">
               {PRINT_TECHNIQUES.map((item) => (
@@ -244,11 +253,11 @@ export function PrintProofModal({
           {/* Physical mm layer placement preview */}
           <div className="rounded-xl border border-[#232E66] bg-[#060A1F] p-3 text-xs">
             <div className="font-semibold text-[#F3F1FF]">
-              Physical Coordinates ({activeSide}, size {size})
+              {tr('Physical Coordinates')} ({localizeSideLabel(activeSide, locale)}, {tr('Size')} {size})
             </div>
             {sideLayers.length === 0 ? (
               <p className="mt-1 text-[11px] text-[#94A3B8]">
-                No layers placed on this side yet. You can still generate a template production sheet.
+                {tr('No layers placed on this side yet. You can still generate a template production sheet.')}
               </p>
             ) : (
               <div className="mt-2 space-y-1">
@@ -259,8 +268,8 @@ export function PrintProofModal({
                     <div key={l.id} className="flex flex-wrap justify-between gap-2 font-mono-tabular text-[11px] text-[#CBD5E1]">
                       <span>{l.label || l.customText || l.designId}</span>
                       <span>
-                        ({p.centerXmm}, {p.centerYmm}) mm · {p.widthMm}×{p.heightMm} mm ·{' '}
-                        {p.withinSafeBounds ? 'Safe OK' : 'Outside Safe'} · +${surcharge.toFixed(2)}
+                        ({p.centerXmm}, {p.centerYmm}) {tr('mm')} · {p.widthMm}×{p.heightMm} {tr('mm')} ·{' '}
+                        {p.withinSafeBounds ? tr('Safe OK') : tr('Outside Safe')} · +{money(surcharge)}
                       </span>
                     </div>
                   );
@@ -272,7 +281,7 @@ export function PrintProofModal({
           {/* Quantity & server-verified total */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#232E66] bg-[#060A1F] px-4 py-3">
             <label className="flex items-center gap-2 text-xs">
-              <span className="text-[#94A3B8]">Run Qty:</span>
+              <span className="text-[#94A3B8]">{tr('Run Qty')}:</span>
               <input
                 type="number"
                 min={1}
@@ -285,10 +294,10 @@ export function PrintProofModal({
             {serverPrice && (
               <div className="text-right">
                 <div className="font-mono-tabular text-lg font-extrabold text-white">
-                  ${serverPrice.totalUsd.toFixed(2)}
+                  {money(serverPrice.totalUsd)}
                 </div>
                 <div className="text-[10.5px] text-[#94A3B8]">
-                  Server-verified · ${serverPrice.unitPriceUsd.toFixed(2)} / unit
+                  {tr('Server-verified')} · {money(serverPrice.unitPriceUsd)} / {tr('unit')}
                 </div>
               </div>
             )}
@@ -305,15 +314,15 @@ export function PrintProofModal({
             <Printer className="h-4 w-4" />
             <span>
               {busy
-                ? 'Generating PNG, PDF, SVG & CMYK TIFF…'
-                : 'Generate Production Files (PNG · PDF · SVG · CMYK TIFF)'}
+                ? tr('Generating PNG, PDF, SVG & CMYK TIFF…')
+                : tr('Generate Production Files (PNG · PDF · SVG · CMYK TIFF)')}
             </span>
           </button>
 
           {generated && (
             <div className="space-y-2 rounded-xl border border-emerald-500/40 bg-emerald-950/20 p-4">
               <div className="text-xs font-semibold text-emerald-300">
-                Production Bundle Ready ({generated.id})
+                {tr('Production Bundle Ready')} ({generated.id})
               </div>
               {generated.dpiWarnings.length > 0 && (
                 <div className="text-[11px] text-amber-300">

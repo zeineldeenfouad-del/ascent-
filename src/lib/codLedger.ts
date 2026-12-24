@@ -1,8 +1,28 @@
 import type { MarketplaceOrderMeta } from '../../server/marketplaceStore.ts';
 import type { CourierCodRecord, CourierCodStatus } from '../types/marketplace.ts';
 import type { OrderRecord } from '../types/studio.ts';
+import { convertUsdToIqd, type FormatMoneyOptions } from './i18n.ts';
 
 const money = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Dinars for part or all of an order, at the rate the customer agreed to when ordering.
+ * Today's rate is only used for old orders that never saved one.
+ */
+export function orderUsdToIqd(
+  order: Pick<OrderRecord, 'totalAmount' | 'lockedUsdToIqdRate' | 'totalIqdAtOrder'>,
+  amountUsd: number,
+  current?: FormatMoneyOptions,
+): number {
+  if (order.totalIqdAtOrder && money(amountUsd) === money(Number(order.totalAmount) || 0)) {
+    return order.totalIqdAtOrder;
+  }
+  return convertUsdToIqd(
+    amountUsd,
+    order.lockedUsdToIqdRate ?? current?.usdToIqdRate,
+    current?.iqdRoundingStep,
+  );
+}
 
 export function isCodOrder(order: Pick<OrderRecord, 'paymentMethod'>): boolean {
   return order.paymentMethod === 'cash_whatsapp';
@@ -140,7 +160,24 @@ export function recordCourierCodUpdate(
   };
 }
 
-export interface CourierCodSummaryRow {
+/** The same totals in dinars, each order counted at its own locked rate. */
+export interface CourierCodIqdTotals {
+  expectedIqd: number;
+  collectedIqd: number;
+  settledIqd: number;
+  owedToShopIqd: number;
+  uncollectedIqd: number;
+}
+
+const emptyIqdTotals = (): CourierCodIqdTotals => ({
+  expectedIqd: 0,
+  collectedIqd: 0,
+  settledIqd: 0,
+  owedToShopIqd: 0,
+  uncollectedIqd: 0,
+});
+
+export interface CourierCodSummaryRow extends CourierCodIqdTotals {
   courierName: string;
   orderCount: number;
   expectedUsd: number;
@@ -157,13 +194,16 @@ export interface CourierCodLedgerSummary {
   totalSettledUsd: number;
   totalOwedToShopUsd: number;
   totalUncollectedUsd: number;
+  totalsIqd: CourierCodIqdTotals;
   couriers: CourierCodSummaryRow[];
 }
 
 export function summarizeCourierCodLedger(
   orders: OrderRecord[],
   orderMetaMap: Record<string, MarketplaceOrderMeta | undefined>,
+  currentRate?: FormatMoneyOptions,
 ): CourierCodLedgerSummary {
+  const totalsIqd = emptyIqdTotals();
   const byCourier = new Map<string, CourierCodSummaryRow>();
   let totalOrders = 0;
   let totalExpectedUsd = 0;
@@ -193,6 +233,7 @@ export function summarizeCourierCodLedger(
       settledUsd: 0,
       owedToShopUsd: 0,
       uncollectedUsd: 0,
+      ...emptyIqdTotals(),
     };
     row.orderCount += 1;
     row.expectedUsd = money(row.expectedUsd + rec.expectedUsd);
@@ -200,6 +241,16 @@ export function summarizeCourierCodLedger(
     row.settledUsd = money(row.settledUsd + rec.settledUsd);
     row.owedToShopUsd = money(row.owedToShopUsd + owedToShopUsd);
     row.uncollectedUsd = money(row.uncollectedUsd + uncollectedUsd);
+    const expectedIqd = orderUsdToIqd(order, rec.expectedUsd, currentRate);
+    const collectedIqd = orderUsdToIqd(order, rec.collectedUsd, currentRate);
+    const settledIqd = orderUsdToIqd(order, rec.settledUsd, currentRate);
+    for (const sums of [row, totalsIqd]) {
+      sums.expectedIqd += expectedIqd;
+      sums.collectedIqd += collectedIqd;
+      sums.settledIqd += settledIqd;
+      sums.owedToShopIqd += Math.max(0, collectedIqd - settledIqd);
+      sums.uncollectedIqd += Math.max(0, expectedIqd - collectedIqd);
+    }
     byCourier.set(courierKey, row);
 
     totalOrders += 1;
@@ -221,6 +272,7 @@ export function summarizeCourierCodLedger(
     totalSettledUsd,
     totalOwedToShopUsd,
     totalUncollectedUsd,
+    totalsIqd,
     couriers,
   };
 }

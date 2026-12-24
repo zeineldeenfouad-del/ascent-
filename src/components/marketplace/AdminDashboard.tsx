@@ -66,6 +66,7 @@ import { ORDER_STATUS_SEQUENCE } from '../../lib/marketplace';
 import {
   getEffectiveCodRecord,
   isCodOrder,
+  orderUsdToIqd,
   summarizeCourierCodLedger,
 } from '../../lib/codLedger';
 import { IRAQ_GOVERNORATES, sanitizeIraqDeliveryZones } from '../../lib/deliveryZones';
@@ -173,6 +174,7 @@ interface AdminDashboardProps {
   orderMetaMap: Record<string, MarketplaceOrderMeta>;
   reviews: ReviewRecord[];
   currency: CurrencyCode;
+  fx?: FxRateSnapshot | null;
   onProductsUpdated: (products: MarketplaceProduct[]) => void;
   onSettingsUpdated: (settings: PlatformSettings) => void;
   onOrderMetaUpdated: (meta: MarketplaceOrderMeta) => void;
@@ -236,6 +238,7 @@ export function AdminDashboard({
   orderMetaMap,
   reviews: initialReviews,
   currency,
+  fx = null,
   onProductsUpdated,
   onSettingsUpdated,
   onOrderMetaUpdated,
@@ -253,7 +256,15 @@ export function AdminDashboard({
   const [sessionCheckError, setSessionCheckError] = useState<string | null>(null);
   const [passcodeOwner, setPasscodeOwner] = useState<{ email: string; displayName: string } | null>(null);
   const [overview, setOverview] = useState<AdminOverviewData | null>(null);
-  const [fxState, setFxState] = useState<FxRateSnapshot | null>(null);
+  const [savedFx, setFxState] = useState<FxRateSnapshot | null>(null);
+  const fxState = savedFx ?? fx;
+  const fxOpts = useMemo(
+    () =>
+      fxState
+        ? { usdToIqdRate: fxState.effectiveRate, iqdRoundingStep: fxState.iqdRoundingStep }
+        : undefined,
+    [fxState],
+  );
   const [adminProducts, setAdminProducts] = useState<MarketplaceProduct[]>(storefrontProducts);
   const [customers, setCustomers] = useState<AdminCustomerSummary[]>([]);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
@@ -980,9 +991,14 @@ export function AdminDashboard({
   };
 
   const codLedger = useMemo(
-    () => summarizeCourierCodLedger(orders, orderMetaMap),
-    [orders, orderMetaMap],
+    () => summarizeCourierCodLedger(orders, orderMetaMap, fxOpts),
+    [orders, orderMetaMap, fxOpts],
   );
+  /** Shows dinars already added up at each order's own rate, or the dollar amount. */
+  const showMoney = (usd: number, iqd?: number) =>
+    currency === 'IQD' && iqd !== undefined
+      ? `IQD ${iqd.toLocaleString('en-US')}`
+      : formatMoney(usd, currency, fxOpts);
 
   const handleSaveOrderCod = async (
     order: OrderRecord,
@@ -1113,7 +1129,7 @@ export function AdminDashboard({
         p.id,
         p.sku,
         p.title,
-        p.garmentCategory || p.primaryCategory,
+        p.primaryCategory,
         p.price.toFixed(2),
         (p.previousPrice && p.previousPrice > p.price ? p.previousPrice : p.price).toFixed(2),
         p.dealLabel || '',
@@ -1506,7 +1522,7 @@ export function AdminDashboard({
             <>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                 {[
-                  { label: 'Total Revenue', val: formatMoney(overview.kpis.totalRevenueUsd, currency) },
+                  { label: 'Total Revenue', val: showMoney(overview.kpis.totalRevenueUsd, overview.kpis.totalRevenueIqd) },
                   { label: 'Total Orders', val: String(overview.kpis.totalOrders) },
                   { label: 'Active Cloth Deals', val: String(overview.kpis.activeDealsCount ?? activeDealsCount) },
                   { label: 'Active Discount Codes', val: String(overview.kpis.activeCouponsCount ?? overview.coupons.filter((c) => c.active).length) },
@@ -2278,10 +2294,10 @@ export function AdminDashboard({
                     Expected COD
                   </div>
                   <div className="mt-0.5 font-mono-tabular text-[15px] font-extrabold">
-                    {formatMoney(codLedger.totalExpectedUsd, currency)}
+                    {showMoney(codLedger.totalExpectedUsd, codLedger.totalsIqd.expectedIqd)}
                   </div>
                   <div className="text-[10.5px] text-[#64748B] dark:text-[#94A3B8]">
-                    Uncollected: {formatMoney(codLedger.totalUncollectedUsd, currency)}
+                    Uncollected: {showMoney(codLedger.totalUncollectedUsd, codLedger.totalsIqd.uncollectedIqd)}
                   </div>
                 </div>
                 <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 dark:border-[#232E66] dark:bg-[#121A44]">
@@ -2289,7 +2305,7 @@ export function AdminDashboard({
                     Collected by Couriers
                   </div>
                   <div className="mt-0.5 font-mono-tabular text-[15px] font-extrabold text-[#2563EB] dark:text-[#60A5FA]">
-                    {formatMoney(codLedger.totalCollectedUsd, currency)}
+                    {showMoney(codLedger.totalCollectedUsd, codLedger.totalsIqd.collectedIqd)}
                   </div>
                 </div>
                 <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 dark:border-[#232E66] dark:bg-[#121A44]">
@@ -2297,7 +2313,7 @@ export function AdminDashboard({
                     Settled to Shop
                   </div>
                   <div className="mt-0.5 font-mono-tabular text-[15px] font-extrabold text-emerald-600 dark:text-emerald-400">
-                    {formatMoney(codLedger.totalSettledUsd, currency)}
+                    {showMoney(codLedger.totalSettledUsd, codLedger.totalsIqd.settledIqd)}
                   </div>
                 </div>
                 <div className="rounded-xl border border-amber-300/80 bg-amber-50/70 p-3 dark:border-amber-800/70 dark:bg-amber-950/30">
@@ -2305,7 +2321,7 @@ export function AdminDashboard({
                     Still Owed by Couriers
                   </div>
                   <div className="mt-0.5 font-mono-tabular text-[15px] font-extrabold text-amber-700 dark:text-amber-300">
-                    {formatMoney(codLedger.totalOwedToShopUsd, currency)}
+                    {showMoney(codLedger.totalOwedToShopUsd, codLedger.totalsIqd.owedToShopIqd)}
                   </div>
                 </div>
               </div>
@@ -2329,13 +2345,13 @@ export function AdminDashboard({
                           <td className="px-3 py-2 font-bold">{c.courierName}</td>
                           <td className="px-3 py-2 font-mono-tabular">{c.orderCount}</td>
                           <td className="px-3 py-2 text-right font-mono-tabular">
-                            {formatMoney(c.expectedUsd, currency)}
+                            {showMoney(c.expectedUsd, c.expectedIqd)}
                           </td>
                           <td className="px-3 py-2 text-right font-mono-tabular text-[#2563EB] dark:text-[#60A5FA]">
-                            {formatMoney(c.collectedUsd, currency)}
+                            {showMoney(c.collectedUsd, c.collectedIqd)}
                           </td>
                           <td className="px-3 py-2 text-right font-mono-tabular text-emerald-600 dark:text-emerald-400">
-                            {formatMoney(c.settledUsd, currency)}
+                            {showMoney(c.settledUsd, c.settledIqd)}
                           </td>
                           <td
                             className={`px-3 py-2 text-right font-mono-tabular font-extrabold ${
@@ -2344,7 +2360,7 @@ export function AdminDashboard({
                                 : 'text-[#64748B] dark:text-[#94A3B8]'
                             }`}
                           >
-                            {formatMoney(c.owedToShopUsd, currency)}
+                            {showMoney(c.owedToShopUsd, c.owedToShopIqd)}
                           </td>
                         </tr>
                       ))}
@@ -2394,7 +2410,7 @@ export function AdminDashboard({
                     </div>
                     <div className="text-right">
                       <div className="font-mono-tabular text-[16px] font-extrabold">
-                        {formatMoney(o.totalAmount, currency)}
+                        {showMoney(o.totalAmount, orderUsdToIqd(o, o.totalAmount, fxOpts))}
                       </div>
                       <div className="text-[11px] uppercase text-[#64748B]">
                         {o.paymentMethod.replace(/_/g, ' ')}
@@ -2581,7 +2597,11 @@ export function AdminDashboard({
                             </span>
                             {owedUsd > 0 && (
                               <span className="rounded-md bg-amber-100 px-2 py-0.5 font-mono-tabular text-[11px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                                Still owed: {formatMoney(owedUsd, currency)}
+                                Still owed: {showMoney(
+                                  owedUsd,
+                                  orderUsdToIqd(o, effectiveCod.collectedUsd, fxOpts) -
+                                    orderUsdToIqd(o, effectiveCod.settledUsd, fxOpts),
+                                )}
                               </span>
                             )}
                           </div>
@@ -2623,6 +2643,8 @@ export function AdminDashboard({
                             aria-label="Courier name"
                             className="h-8 rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12px] dark:border-[#232E66] dark:bg-[#121A44]"
                           />
+                          <label className="flex items-center gap-1.5 text-[10.5px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                          Collected&nbsp;$
                           <input
                             type="number"
                             min={0}
@@ -2632,8 +2654,11 @@ export function AdminDashboard({
                             onChange={(e) => setCodDraft({ collectedUsd: e.target.value })}
                             placeholder="Collected ($)"
                             aria-label="Collected cash USD"
-                            className="h-8 rounded-lg border border-[#CBD5E1] bg-white px-2.5 font-mono-tabular text-[12px] dark:border-[#232E66] dark:bg-[#121A44]"
+                            className="h-8 rounded-lg border border-[#CBD5E1] bg-white px-2.5 font-mono-tabular text-[12px] dark:border-[#232E66] dark:bg-[#121A44] w-full"
                           />
+                          </label>
+                          <label className="flex items-center gap-1.5 text-[10.5px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                          Settled&nbsp;$
                           <input
                             type="number"
                             min={0}
@@ -2643,8 +2668,9 @@ export function AdminDashboard({
                             onChange={(e) => setCodDraft({ settledUsd: e.target.value })}
                             placeholder="Settled ($)"
                             aria-label="Settled cash USD"
-                            className="h-8 rounded-lg border border-[#CBD5E1] bg-white px-2.5 font-mono-tabular text-[12px] dark:border-[#232E66] dark:bg-[#121A44]"
+                            className="h-8 rounded-lg border border-[#CBD5E1] bg-white px-2.5 font-mono-tabular text-[12px] dark:border-[#232E66] dark:bg-[#121A44] w-full"
                           />
+                          </label>
                           <input
                             type="text"
                             value={codDraft.note}
@@ -2790,7 +2816,7 @@ export function AdminDashboard({
                         <td className="px-3 py-3">{c.cities.join(', ') || '—'}</td>
                         <td className="px-3 py-3 font-mono-tabular font-bold">{c.ordersCount}</td>
                         <td className="px-4 py-3 text-right font-mono-tabular font-extrabold text-[#2563EB]">
-                          {formatMoney(c.totalSpentUsd, currency)}
+                          {showMoney(c.totalSpentUsd, c.totalSpentIqd)}
                         </td>
                       </tr>
                     ))}

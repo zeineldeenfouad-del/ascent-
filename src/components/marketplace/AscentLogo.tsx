@@ -2,10 +2,13 @@ export function AscentLogo({
   compact = false,
   lightText = true,
   slogan,
+  wordmarkClass = '',
 }: {
   compact?: boolean;
   lightText?: boolean;
   slogan?: string;
+  /** Extra classes for the name beside the mark, e.g. to hide it on very narrow phones. */
+  wordmarkClass?: string;
 }) {
   return (
     <div className="inline-flex items-center gap-2.5 shrink-0 select-none">
@@ -23,7 +26,7 @@ export function AscentLogo({
           />
         </svg>
       </div>
-      <div className="leading-none">
+      <div className={`leading-none ${wordmarkClass}`}>
         <div
           className={`text-[15px] font-extrabold tracking-[0.09em] whitespace-nowrap ${
             lightText ? 'text-white' : 'text-[#0F172A] dark:text-white'

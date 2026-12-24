@@ -5,6 +5,7 @@ import type { OrderRecord } from '../types/studio.ts';
 import {
   getEffectiveCodRecord,
   isCodOrder,
+  orderUsdToIqd,
   recordCourierCodUpdate,
   summarizeCourierCodLedger,
 } from './codLedger.ts';
@@ -217,4 +218,34 @@ test('cash taken before a cancellation stays in the ledger until the courier han
   const settled = recordCourierCodUpdate(order, cancelled, { settledUsd: 40 }, 'owner@ascent.shop');
   assert.equal(settled.paymentState, 'pending_cod');
   assert.equal(summarizeCourierCodLedger([order], { [order.id]: settled }).totalOwedToShopUsd, 0);
+});
+
+test('dinar totals use the rate each order was placed at, not today\'s rate', () => {
+  const orders = [
+    makeOrder({ id: 'a', totalAmount: 44.45, lockedUsdToIqdRate: 1520, totalIqdAtOrder: 67_500 }),
+    makeOrder({ id: 'b', totalAmount: 100, lockedUsdToIqdRate: 1400, totalIqdAtOrder: 140_000 }),
+    makeOrder({ id: 'c', totalAmount: 10 }),
+  ];
+  const now = { usdToIqdRate: 1600, iqdRoundingStep: 250 };
+  const meta = {
+    a: makeMeta({ orderId: 'a', carrier: 'Baran' }),
+    b: recordCourierCodUpdate(
+      orders[1],
+      makeMeta({ orderId: 'b', carrier: 'Baran' }),
+      { collectedUsd: 100, settledUsd: 50 },
+      'owner@ascent.shop',
+    ),
+    c: makeMeta({ orderId: 'c', carrier: 'Baran' }),
+  };
+  const { totalsIqd, couriers } = summarizeCourierCodLedger(orders, meta, now);
+
+  assert.equal(orderUsdToIqd(orders[0], 44.45, now), 67_500);
+  assert.equal(orderUsdToIqd(orders[1], 50, now), 70_000);
+  assert.equal(totalsIqd.expectedIqd, 67_500 + 140_000 + 16_000);
+  assert.equal(totalsIqd.collectedIqd, 140_000);
+  assert.equal(totalsIqd.settledIqd, 70_000);
+  assert.equal(totalsIqd.owedToShopIqd, 70_000);
+  assert.equal(totalsIqd.uncollectedIqd, 67_500 + 16_000);
+  assert.equal(couriers.length, 1);
+  assert.equal(couriers[0].owedToShopIqd, 70_000);
 });

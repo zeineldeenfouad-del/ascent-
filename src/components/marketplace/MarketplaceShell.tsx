@@ -27,6 +27,7 @@ import {
   LOCALE_OPTIONS,
 } from '../../lib/i18n';
 import { localizeCategory, localizeProductTitle } from '../../lib/catalogLocalization';
+import { phrasesFor } from '../../lib/uiPhrases';
 import {
   getEventDiscountPercent,
   type EvaluatedActiveEvent,
@@ -169,6 +170,88 @@ export function MarketplaceShell({
     onSubmitSearch(searchQuery.trim());
   };
 
+  const tr = phrasesFor(locale);
+
+  /** Country, language and currency: the same choices in the desktop menu and the phone one. */
+  const regionPanel = (
+    <div className="space-y-3">
+      <div>
+        <label className="block text-[11px] font-semibold text-[#64748B] uppercase dark:text-[#94A3B8]">
+          {tr('Shipping Country')}
+        </label>
+        <select
+          value={country}
+          onChange={(e) => onChangeCountry(e.target.value as CountryCode)}
+          className="mt-1 h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
+        >
+          {COUNTRIES.map((c) => (
+            <option key={c.code} value={c.code}>
+              {c.name} ({c.shippingDays})
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label className="block text-[11px] font-semibold text-[#64748B] uppercase dark:text-[#94A3B8]">
+          {tr('Language')}
+        </label>
+        <select
+          value={locale}
+          onChange={(e) => onChangeLocale(e.target.value as LocaleCode)}
+          className="mt-1 h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
+        >
+          {visibleLocales.map((l) => (
+            <option key={l.code} value={l.code}>
+              {l.label} ({l.dir.toUpperCase()})
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label className="block text-[11px] font-semibold text-[#64748B] uppercase dark:text-[#94A3B8]">
+          {tr('Currency')}
+        </label>
+        <select
+          value={currency}
+          onChange={(e) => onChangeCurrency(e.target.value as CurrencyCode)}
+          className="mt-1 h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
+        >
+          {Object.values(CURRENCIES).map((c) => (
+            <option key={c.code} value={c.code}>
+              {c.code} — {c.label}
+            </option>
+          ))}
+        </select>
+        {currency === 'IQD' && fx && (
+          <div className="mt-2 rounded-lg bg-[#F1F5F9] p-2 text-[11px] text-[#334155] dark:bg-[#121A44] dark:text-[#CBD5E1]">
+            <div className="flex items-center justify-between font-semibold">
+              <span>
+                {fx.source === 'live_api'
+                  ? t.liveRateLabel
+                  : fx.source === 'market_override'
+                    ? t.marketRateLabel
+                    : t.manualRateLabel}
+              </span>
+              <span dir="ltr" className="font-mono-tabular">1 USD = {Math.round(fx.effectiveRate).toLocaleString()} IQD</span>
+            </div>
+            {fx.isStale && (
+              <p className="mt-1 font-semibold text-amber-600 dark:text-amber-400">
+                {t.staleRateWarning}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+      <button
+        type="button"
+        onClick={() => setRegionOpen(false)}
+        className="h-9 w-full rounded-lg bg-[#2563EB] text-[12.5px] font-semibold text-white hover:bg-[#1D4ED8]"
+      >
+        {tr('Done')}
+      </button>
+    </div>
+  );
+
   return (
     <div
       dir={dir}
@@ -191,7 +274,7 @@ export function MarketplaceShell({
             </span>
             {getEventDiscountPercent(activeEvent.event) > 0 && (
               <span className="me-2 rounded bg-[#16A34A] px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-white">
-                {getEventDiscountPercent(activeEvent.event)}% OFF ALL ITEMS
+                {tr('{n}% OFF ALL ITEMS', { n: getEventDiscountPercent(activeEvent.event) })}
               </span>
             )}
             <span>{activeEvent.event.customHeadline?.trim() || activeEvent.event.titles[locale]}</span>
@@ -232,7 +315,7 @@ export function MarketplaceShell({
                 <AscentLogo slogan={t.brandSlogan} />
               </span>
               <span className="inline-flex sm:hidden">
-                <AscentLogo compact />
+                <AscentLogo compact wordmarkClass={isAdmin ? 'max-[419px]:hidden' : 'max-[359px]:hidden'} />
               </span>
             </button>
 
@@ -251,11 +334,16 @@ export function MarketplaceShell({
               )}
               <button
                 type="button"
-                onClick={onToggleTheme}
-                aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                onClick={() => {
+                  setRegionOpen((v) => !v);
+                  setNotifOpen(false);
+                }}
+                aria-label={tr('Language and currency')}
+                aria-expanded={regionOpen}
+                data-testid="mobile-header-language-btn"
                 className="flex h-8.5 w-8.5 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-white"
               >
-                {theme === 'dark' ? <Sun className="h-4 w-4 text-[#93C5FD]" /> : <Moon className="h-4 w-4 text-[#C084FC]" />}
+                <Globe className="h-4 w-4 text-[#60A5FA]" />
               </button>
               <button
                 type="button"
@@ -281,10 +369,24 @@ export function MarketplaceShell({
                   </span>
                 )}
               </button>
+              {regionOpen && (
+                <div className="absolute left-3 right-3 top-14 z-50 rounded-2xl border border-[#E2E8F0] bg-white p-4 text-[#0F172A] shadow-2xl md:hidden dark:border-[#232E66] dark:bg-[#0B1130] dark:text-white">
+                  {/* The phone header has no room for a separate theme button. */}
+                  <button
+                    type="button"
+                    onClick={onToggleTheme}
+                    className="mb-3 flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-[#CBD5E1] text-[13px] font-semibold dark:border-[#232E66]"
+                  >
+                    {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                    {theme === 'dark' ? tr('Switch to light mode') : tr('Switch to dark mode')}
+                  </button>
+                  {regionPanel}
+                </div>
+              )}
               {notifOpen && (
-                <div className="fixed left-3 right-3 top-14 z-50 overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white text-[#0F172A] shadow-2xl md:hidden dark:border-[#232E66] dark:bg-[#0B1130] dark:text-white">
+                <div className="absolute left-3 right-3 top-14 z-50 overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white text-[#0F172A] shadow-2xl md:hidden dark:border-[#232E66] dark:bg-[#0B1130] dark:text-white">
                   <div className="flex items-center justify-between border-b border-[#E2E8F0] px-4 py-3 dark:border-[#232E66]">
-                    <span className="text-[13px] font-bold">Notifications</span>
+                    <span className="text-[13px] font-bold">{tr('Notifications')}</span>
                     <button
                       type="button"
                       onClick={() => setNotifOpen(false)}
@@ -296,7 +398,9 @@ export function MarketplaceShell({
                   <div className="max-h-72 overflow-y-auto divide-y divide-[#F1F5F9] dark:divide-[#1E2952]">
                     {notifications.length === 0 ? (
                       <div className="p-5 text-center text-[12.5px] text-[#64748B] dark:text-[#94A3B8]">
-                        No notifications yet. Order updates, shipping alerts, and price alerts appear here.
+                        {tr(
+                          'No notifications yet. Order updates, shipping alerts, and price alerts appear here.',
+                        )}
                       </div>
                     ) : (
                       notifications.slice(0, 12).map((n) => (
@@ -461,7 +565,7 @@ export function MarketplaceShell({
                   setNotifOpen(false);
                 }}
                 className="flex h-10 items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 text-[12px] font-medium text-white transition-colors hover:bg-white/15 whitespace-nowrap shrink-0"
-                aria-label="Language and currency"
+                aria-label={tr('Language and currency')}
               >
                 <Globe className="h-4 w-4 text-[#60A5FA]" />
                 <span>{country}</span>
@@ -470,83 +574,8 @@ export function MarketplaceShell({
               </button>
 
               {regionOpen && (
-                <div className="absolute right-0 top-12 z-50 w-72 rounded-2xl border border-[#E2E8F0] bg-white p-4 text-[#0F172A] shadow-2xl dark:border-[#232E66] dark:bg-[#0B1130] dark:text-white">
-                  <div className="space-y-3">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[#64748B] uppercase dark:text-[#94A3B8]">
-                        Shipping Country
-                      </label>
-                      <select
-                        value={country}
-                        onChange={(e) => onChangeCountry(e.target.value as CountryCode)}
-                        className="mt-1 h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
-                      >
-                        {COUNTRIES.map((c) => (
-                          <option key={c.code} value={c.code}>
-                            {c.name} ({c.shippingDays})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[#64748B] uppercase dark:text-[#94A3B8]">
-                        Language
-                      </label>
-                      <select
-                        value={locale}
-                        onChange={(e) => onChangeLocale(e.target.value as LocaleCode)}
-                        className="mt-1 h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
-                      >
-                        {visibleLocales.map((l) => (
-                          <option key={l.code} value={l.code}>
-                            {l.label} ({l.dir.toUpperCase()})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[#64748B] uppercase dark:text-[#94A3B8]">
-                        Currency
-                      </label>
-                      <select
-                        value={currency}
-                        onChange={(e) => onChangeCurrency(e.target.value as CurrencyCode)}
-                        className="mt-1 h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
-                      >
-                        {Object.values(CURRENCIES).map((c) => (
-                          <option key={c.code} value={c.code}>
-                            {c.code} — {c.label}
-                          </option>
-                        ))}
-                      </select>
-                      {currency === 'IQD' && fx && (
-                        <div className="mt-2 rounded-lg bg-[#F1F5F9] p-2 text-[11px] text-[#334155] dark:bg-[#121A44] dark:text-[#CBD5E1]">
-                          <div className="flex items-center justify-between font-semibold">
-                            <span>
-                              {fx.source === 'live_api'
-                                ? t.liveRateLabel
-                                : fx.source === 'market_override'
-                                  ? t.marketRateLabel
-                                  : t.manualRateLabel}
-                            </span>
-                            <span className="font-mono-tabular">1 USD = {Math.round(fx.effectiveRate).toLocaleString()} IQD</span>
-                          </div>
-                          {fx.isStale && (
-                            <p className="mt-1 font-semibold text-amber-600 dark:text-amber-400">
-                              {t.staleRateWarning}
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setRegionOpen(false)}
-                      className="h-9 w-full rounded-lg bg-[#2563EB] text-[12.5px] font-semibold text-white hover:bg-[#1D4ED8]"
-                    >
-                      Done
-                    </button>
-                  </div>
+                <div className="absolute end-0 top-12 z-50 w-72 rounded-2xl border border-[#E2E8F0] bg-white p-4 text-[#0F172A] shadow-2xl dark:border-[#232E66] dark:bg-[#0B1130] dark:text-white">
+                  {regionPanel}
                 </div>
               )}
             </div>
@@ -599,7 +628,7 @@ export function MarketplaceShell({
               {notifOpen && (
                 <div className="absolute right-0 top-12 z-50 w-80 overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white text-[#0F172A] shadow-2xl dark:border-[#232E66] dark:bg-[#0B1130] dark:text-white">
                   <div className="flex items-center justify-between border-b border-[#E2E8F0] px-4 py-3 dark:border-[#232E66]">
-                    <span className="text-[13px] font-bold">Notifications</span>
+                    <span className="text-[13px] font-bold">{tr('Notifications')}</span>
                     <button
                       type="button"
                       onClick={() => setNotifOpen(false)}
@@ -780,7 +809,7 @@ export function MarketplaceShell({
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   className="inline-flex items-center gap-1.5 text-[#94A3B8] transition-colors hover:text-white"
-                  title="Change country, language, or currency"
+                  title={tr('Language and currency')}
                 >
                   <Globe className="h-3.5 w-3.5" />
                   <span>{country} · {currency}</span>

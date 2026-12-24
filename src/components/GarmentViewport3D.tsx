@@ -62,6 +62,8 @@ import {
   type PrintSurfaceMode,
 } from '../three/fabricTextures';
 import { buildGarmentModel, type BuiltGarment } from '../three/garmentBuilder';
+import { phrasesFor } from '../lib/uiPhrases';
+import type { LocaleCode } from '../types/marketplace';
 import { copyGarment, exportGarmentGlb } from '../three/arExport';
 import { isModelReady, isModelled, loadModel, sleeveTone } from '../three/modelledGarments';
 
@@ -83,6 +85,7 @@ export interface GarmentViewportHandle {
 export type StageTheme = 'studio' | 'obsidian';
 
 interface GarmentViewport3DProps {
+  locale?: LocaleCode;
   garment: GarmentType;
   color: GarmentColor;
   size: GarmentSize;
@@ -2255,6 +2258,7 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
   function GarmentViewport3D(props, ref) {
     const webglAvailable = useMemo(() => isWebGLAvailable(), []);
     const isSoftwareGl = useMemo(() => detectSoftwareWebGL(), []);
+    const tr = phrasesFor(props.locale ?? 'en');
     const [glError, setGlError] = useState(false);
     const sceneApiRef = useRef<SceneApi | null>(null);
     const controlsLockRef = useRef<(locked: boolean) => void>(() => {});
@@ -2585,7 +2589,7 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
                 handleDomRefs.current[corner] = el;
               }}
               type="button"
-              aria-label={`Drag corner to resize graphic (${corner})`}
+              aria-label={`${tr('Drag corner to resize graphic')} (${corner})`}
               onPointerDown={(e) => startCornerDrag('scale', e)}
               onPointerMove={moveCornerDrag}
               onPointerUp={endCornerDrag}
@@ -2601,7 +2605,7 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
               handleDomRefs.current.rotKnob = el;
             }}
             type="button"
-            aria-label="Drag handle to rotate graphic"
+            aria-label={tr('Drag handle to rotate graphic')}
             onPointerDown={(e) => startCornerDrag('rotate', e)}
             onPointerMove={moveCornerDrag}
             onPointerUp={endCornerDrag}
@@ -2622,7 +2626,7 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
             >
               <button
                 type="button"
-                aria-label="Shrink selected design"
+                aria-label={tr('Shrink selected design')}
                 onClick={() =>
                   props.onDesignTransform?.(selectedLayer.id, {
                     scale: Number(Math.max(0.25, selectedLayer.scale - 0.1).toFixed(2)),
@@ -2634,7 +2638,7 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
               </button>
               <button
                 type="button"
-                aria-label="Enlarge selected design"
+                aria-label={tr('Enlarge selected design')}
                 onClick={() =>
                   props.onDesignTransform?.(selectedLayer.id, {
                     scale: Number(Math.min(1.65, selectedLayer.scale + 0.1).toFixed(2)),
@@ -2646,7 +2650,7 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
               </button>
               <button
                 type="button"
-                aria-label="Rotate selected design 15 degrees"
+                aria-label={tr('Rotate selected design 15 degrees')}
                 onClick={() =>
                   props.onDesignTransform?.(selectedLayer.id, {
                     rotation: wrapDegrees(selectedLayer.rotation + 15),
@@ -2660,8 +2664,8 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
                 !(selectedLayer.kind && isKitTextKind(selectedLayer.kind)) && (
                   <button
                     type="button"
-                    aria-label="Toggle cutout background removal"
-                    title={selectedLayer.removeBg !== false ? 'BG Stripped' : 'Remove BG'}
+                    aria-label={tr('Toggle cutout background removal')}
+                    title={selectedLayer.removeBg !== false ? tr('BG Cutout ✓') : tr('Remove BG')}
                     onClick={() =>
                       props.onDesignTransform?.(selectedLayer.id, {
                         removeBg: selectedLayer.removeBg === false,
@@ -2674,18 +2678,18 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
                     }`}
                   >
                     <Eraser className="w-3.5 h-3.5" />
-                    <span>BG</span>
+                    <span>{props.locale && props.locale !== 'en' ? tr('Background') : 'BG'}</span>
                   </button>
                 )}
               {props.onDeleteLayer && (
                 <button
                   type="button"
-                  aria-label="Delete selected design"
+                  aria-label={tr('Delete selected design')}
                   onClick={() => props.onDeleteLayer?.(selectedLayer.id)}
                   className="px-2 min-h-[32px] text-[11px] font-semibold rounded-lg bg-red-600/90 hover:bg-red-500 text-white inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete</span>
+                  <span>{tr('Delete')}</span>
                 </button>
               )}
             </div>
@@ -2700,22 +2704,22 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
 
         {modelStatus === 'loading' && (
           <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 rounded-lg bg-[#080F2B]/90 border border-[#2563EB]/60 text-[11px] font-semibold text-[#93C5FD] shadow-lg">
-            Loading custom 3D model…
+            {tr('Loading custom 3D model…')}
           </div>
         )}
 
         {modelStatus === 'error' && (
           <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 rounded-lg bg-[#080F2B]/90 border border-amber-500/60 text-[11px] font-semibold text-amber-200 shadow-lg">
-            Custom GLB unavailable — showing built-in 3D garment
+            {tr('Custom GLB unavailable — showing built-in 3D garment')}
           </div>
         )}
 
         {contextLost && (
           <div className="absolute inset-0 flex items-center justify-center bg-[#060A1F] text-[#F3F1FF] p-6">
             <div className="max-w-sm text-center space-y-2">
-              <p className="font-display text-lg font-semibold">3D Graphics Context Paused</p>
+              <p className="font-display text-lg font-semibold">{tr('3D Graphics Context Paused')}</p>
               <p className="text-sm text-[#A7B0D6]">
-                Restoring the garment studio viewport. Please reload if the display stays paused.
+                {tr('Restoring the garment studio viewport. Please reload if the display stays paused.')}
               </p>
             </div>
           </div>
