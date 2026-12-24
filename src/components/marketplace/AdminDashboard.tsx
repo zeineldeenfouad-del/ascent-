@@ -1263,8 +1263,8 @@ export function AdminDashboard({
       <div className="flex min-h-[760px]">
         {/* Desktop Midnight-Navy Sidebar */}
         <aside className="hidden w-[248px] shrink-0 flex-col border-r border-[#17214C] bg-[#050A1F] lg:flex">
-          <div className="flex h-[74px] items-center border-b border-[#17214C] px-5">
-            <AscentLogo lightText />
+          <div className="flex h-[82px] items-center border-b border-[#17214C] px-5">
+            <AscentLogo lightText sizeClass="h-14" />
           </div>
           <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4" aria-label="Owner Panel Navigation">
             {navItems.map((item) => {
@@ -1319,8 +1319,8 @@ export function AdminDashboard({
             }}
           >
             <aside className="flex h-full w-[264px] flex-col border-r border-[#1E295A] bg-[#050A1F] text-white shadow-2xl">
-              <div className="flex h-[68px] items-center justify-between border-b border-[#17214C] px-4">
-                <AscentLogo compact lightText />
+              <div className="flex h-[74px] items-center justify-between border-b border-[#17214C] px-4">
+                <AscentLogo compact lightText sizeClass="h-12" />
                 <button
                   type="button"
                   onClick={() => setMobileNavOpen(false)}

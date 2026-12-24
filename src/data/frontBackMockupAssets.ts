@@ -305,7 +305,9 @@ export function getFrontBackPhotoSliceUrl(
       const p = idx * 4;
       const lum = (d[p] * 0.299 + d[p + 1] * 0.587 + d[p + 2] * 0.114) / 255;
       const sat = (Math.max(d[p], d[p + 1], d[p + 2]) - Math.min(d[p], d[p + 1], d[p + 2])) / 255;
-      if (lum > 0.90 && sat < 0.08) {
+      // Only treat true studio-white backdrop pixels as background so light-colored garments
+      // (like light-gray hoodies, white tees, and socks) never bleed into white patches.
+      if (lum > 0.975 && sat < 0.03) {
         isBg[idx] = 1;
         queue[qTail++] = idx;
       }
@@ -342,13 +344,23 @@ export function getFrontBackPhotoSliceUrl(
       const b = d[i + 2];
       const lum = (r * 0.299 + g * 0.587 + b * 0.114) / 255;
 
+      // Soften 1px silhouette border adjacent to background to eliminate jagged edges
+      const px = idx % sw;
+      const py = (idx - px) / sw;
+      const touchesBg =
+        (px > 0 && isBg[idx - 1]) ||
+        (px + 1 < sw && isBg[idx + 1]) ||
+        (py > 0 && isBg[idx - sw]) ||
+        (py + 1 < sh && isBg[idx + sw]);
+
       // Normalize garment fold shading against native color luminance
-      const fold = Math.min(1.38, Math.max(0.28, lum / Math.max(0.24, nativeLum)));
-      const shadeMul = targetLum < 0.22 ? 0.48 + fold * 0.58 : fold;
+      const fold = Math.min(1.32, Math.max(0.28, lum / Math.max(0.24, nativeLum)));
+      const shadeMul = targetLum < 0.22 ? 0.45 + fold * 0.52 : fold;
       const outR = Math.min(255, Math.max(0, tr * shadeMul));
       const outG = Math.min(255, Math.max(0, tg * shadeMul));
       const outB = Math.min(255, Math.max(0, tb * shadeMul));
-      const blend = nativeLum > 0.72 && targetLum < 0.25 ? 0.94 : 0.86;
+      const baseBlend = nativeLum > 0.72 && targetLum < 0.25 ? 0.95 : 0.88;
+      const blend = touchesBg ? baseBlend * 0.65 : baseBlend;
       d[i] = Math.round(r * (1 - blend) + outR * blend);
       d[i + 1] = Math.round(g * (1 - blend) + outG * blend);
       d[i + 2] = Math.round(b * (1 - blend) + outB * blend);

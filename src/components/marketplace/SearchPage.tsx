@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { ArrowLeft, Loader2, Search, Sparkles, X } from 'lucide-react';
-import { getTranslations } from '../../lib/i18n';
+import { formatI18nTemplate, getTranslations } from '../../lib/i18n';
 import { localizeCategory, localizeColorName } from '../../lib/catalogLocalization';
 import { filterAndSortProducts, MARKETPLACE_CATEGORIES } from '../../lib/marketplace';
 import { runAiSearchApi } from '../../lib/marketplaceApi';
+import type { SearchFilterState } from '../../lib/navigationRestore';
 import type {
   CurrencyCode,
   FxRateSnapshot,
@@ -21,6 +22,8 @@ interface SearchPageProps {
   fx?: FxRateSnapshot | null;
   wishlistIds: Set<string>;
   recentSearches: string[];
+  filterState?: SearchFilterState;
+  onChangeFilterState?: (patch: Partial<SearchFilterState>) => void;
   onBack: () => void;
   onSubmitSearch: (q: string) => void;
   onViewProduct: (p: MarketplaceProduct) => void;
@@ -37,6 +40,8 @@ export function SearchPage({
   fx,
   wishlistIds,
   recentSearches,
+  filterState,
+  onChangeFilterState,
   onBack,
   onSubmitSearch,
   onViewProduct,
@@ -45,13 +50,36 @@ export function SearchPage({
   onCustomize,
 }: SearchPageProps) {
   const t = getTranslations(locale);
-  const [category, setCategory] = useState<MarketplaceCategoryId | 'all'>('all');
-  const [size, setSize] = useState<string>('all');
-  const [color, setColor] = useState<string>('all');
-  const [minRating, setMinRating] = useState<number>(0);
-  const [maxPrice, setMaxPrice] = useState<number>(500);
-  const [inStockOnly, setInStockOnly] = useState(false);
-  const [sortBy, setSortBy] = useState<'relevance' | 'newest' | 'price_asc' | 'price_desc' | 'popularity'>('relevance');
+  const [localCategory, setLocalCategory] = useState<MarketplaceCategoryId | 'all'>('all');
+  const [localSize, setLocalSize] = useState<string>('all');
+  const [localColor, setLocalColor] = useState<string>('all');
+  const [localMinRating, setLocalMinRating] = useState<number>(0);
+  const [localMaxPrice, setLocalMaxPrice] = useState<number>(500);
+  const [localInStockOnly, setLocalInStockOnly] = useState(false);
+  const [localSortBy, setLocalSortBy] = useState<SearchFilterState['sortBy']>('relevance');
+
+  const category = filterState ? filterState.category : localCategory;
+  const size = filterState ? filterState.size : localSize;
+  const color = filterState ? filterState.color : localColor;
+  const minRating = filterState ? filterState.minRating : localMinRating;
+  const maxPrice = filterState ? filterState.maxPrice : localMaxPrice;
+  const inStockOnly = filterState ? filterState.inStockOnly : localInStockOnly;
+  const sortBy = filterState ? filterState.sortBy : localSortBy;
+
+  const setCategory = (next: MarketplaceCategoryId | 'all') =>
+    onChangeFilterState ? onChangeFilterState({ category: next }) : setLocalCategory(next);
+  const setSize = (next: string) =>
+    onChangeFilterState ? onChangeFilterState({ size: next }) : setLocalSize(next);
+  const setColor = (next: string) =>
+    onChangeFilterState ? onChangeFilterState({ color: next }) : setLocalColor(next);
+  const setMinRating = (next: number) =>
+    onChangeFilterState ? onChangeFilterState({ minRating: next }) : setLocalMinRating(next);
+  const setMaxPrice = (next: number) =>
+    onChangeFilterState ? onChangeFilterState({ maxPrice: next }) : setLocalMaxPrice(next);
+  const setInStockOnly = (next: boolean) =>
+    onChangeFilterState ? onChangeFilterState({ inStockOnly: next }) : setLocalInStockOnly(next);
+  const setSortBy = (next: SearchFilterState['sortBy']) =>
+    onChangeFilterState ? onChangeFilterState({ sortBy: next }) : setLocalSortBy(next);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiResult, setAiResult] = useState<{ summary: string; productIds: string[]; queryUsed: string } | null>(null);
@@ -65,7 +93,7 @@ export function SearchPage({
       const res = await runAiSearchApi(q);
       setAiResult({ ...res, queryUsed: q });
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'AI Search is currently unavailable.');
+      setAiError(err instanceof Error ? err.message : t.aiSearchUnavailable);
     } finally {
       setAiLoading(false);
     }
@@ -217,7 +245,7 @@ export function SearchPage({
         </select>
         <div className="flex flex-col justify-center">
           <span className="text-[10.5px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
-            Max ${maxPrice}
+            {formatI18nTemplate(t.maxPriceLabel, { price: `$${maxPrice}` })}
           </span>
           <input
             type="range"

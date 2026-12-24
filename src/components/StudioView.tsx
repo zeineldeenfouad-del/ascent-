@@ -217,6 +217,8 @@ interface StudioViewProps {
   onOpenSizeGuide: () => void;
   onOpenAccountModal: (tab?: 'inbox' | 'orders' | 'owner' | 'profile' | 'track') => void;
   onBackToWelcome: () => void;
+  unifiedCartCount?: number;
+  onOpenUnifiedCart?: () => void;
 }
 
 type ActiveSheet = 'designs' | 'cloth' | 'adjust' | null;
@@ -262,6 +264,8 @@ export function StudioView({
   onOpenSizeGuide,
   onOpenAccountModal,
   onBackToWelcome,
+  unifiedCartCount,
+  onOpenUnifiedCart,
 }: StudioViewProps) {
   const t = getTranslations(locale);
   const tr = phrasesFor(locale);
@@ -495,7 +499,7 @@ export function StudioView({
     [cart, appliedPromoCode, priceOverrides, resolvedCustomPricing, bulkPricingTiers],
   );
 
-  const cartCount = cartOrderSummary.itemsCount;
+  const cartCount = typeof unifiedCartCount === 'number' ? unifiedCartCount : cartOrderSummary.itemsCount;
   const delivery = deliveryFor(cartOrderSummary.subtotalAmount, country, city);
   const deliveryUsd = cartOrderSummary.itemsCount > 0 ? delivery.shippingUsd + delivery.taxUsd : 0;
   // What the customer pays: items after promo, plus shipping and tax.
@@ -1509,6 +1513,10 @@ export function StudioView({
           <button
             type="button"
             onClick={() => {
+              if (onOpenUnifiedCart) {
+                onOpenUnifiedCart();
+                return;
+              }
               setConfirmedOrder(null);
               setCartDrawerOpen(true);
             }}
@@ -1708,6 +1716,10 @@ export function StudioView({
           <button
             type="button"
             onClick={() => {
+              if (onOpenUnifiedCart) {
+                onOpenUnifiedCart();
+                return;
+              }
               setConfirmedOrder(null);
               setCartDrawerOpen(true);
             }}

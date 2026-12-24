@@ -4,6 +4,10 @@ import catFootwear from '../../assets/images/cat_footwear_athletic_1797609558734
 import catElectronics from '../../assets/images/cat_electronics_tech_1797609560836.jpg';
 import catWatches from '../../assets/images/cat_watches_accessories_1797609560898.jpg';
 import catHome from '../../assets/images/cat_home_living_1797609560722.jpg';
+import catBeauty from '../../assets/images/cat_beauty_studio.webp';
+import catAccessories from '../../assets/images/cat_accessories_studio.webp';
+import catGaming from '../../assets/images/cat_gaming_studio.webp';
+import catLifestyle from '../../assets/images/cat_lifestyle_studio.webp';
 
 import kidsFleeceHoodie from '../../assets/images/kids_fleece_hoodie_1797610670886.jpg';
 import kidsBasketballSet from '../../assets/images/kids_basketball_set_1797610669463.jpg';
@@ -24,6 +28,10 @@ export const MARKETPLACE_MEDIA = {
   electronics: catElectronics,
   watches: catWatches,
   home: catHome,
+  beauty: catBeauty,
+  accessories: catAccessories,
+  gaming: catGaming,
+  lifestyle: catLifestyle,
   kidsHoodie: kidsFleeceHoodie,
   kidsBackpack: kidsSchoolBackpack,
 } as const;

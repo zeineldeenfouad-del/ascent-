@@ -5,29 +5,81 @@ import {
   createTicketApi,
   replyTicketApi,
 } from '../../lib/marketplaceApi';
-import { getTranslations } from '../../lib/i18n';
-import type { LocaleCode, SupportTicket } from '../../types/marketplace';
+import { formatI18nTemplate, getTranslations } from '../../lib/i18n';
+import { resolveDeliveryPromise } from '../../lib/deliveryPromise';
+import { localizeTicketStatus } from '../../lib/catalogLocalization';
+import type {
+  CountryCode,
+  LocaleCode,
+  PlatformSettings,
+  SupportTicket,
+} from '../../types/marketplace';
 import type { UserAccount } from '../../types/studio';
 
 interface HelpCenterPageProps {
   account: UserAccount | null;
   tickets: SupportTicket[];
   locale?: LocaleCode;
+  country?: CountryCode;
+  governorateOrCity?: string;
+  settings?: PlatformSettings;
   onTicketCreated: (t: SupportTicket) => void;
   onTicketUpdated: (t: SupportTicket) => void;
   onToast: (msg: string) => void;
 }
 
-const FAQS_BY_LOCALE: Record<LocaleCode, Array<{ q: string; a: string }>> = {
-  en: [
-    {
-      q: 'How long does delivery take?',
-      a: 'Delivery time depends on your governorate or country. Every shipped order displays live tracking milestones in Account → My Orders.',
-    },
-    {
-      q: 'Which countries support Cash on Delivery?',
-      a: 'Cash on Delivery is currently supported in Iraq, UAE, Saudi Arabia, and Turkey. Availability updates automatically based on your checkout country.',
-    },
+function buildLocalizedFaqs(
+  locale: LocaleCode,
+  country: CountryCode,
+  governorateOrCity?: string,
+  settings?: PlatformSettings,
+): Array<{ q: string; a: string }> {
+  const t = getTranslations(locale);
+  const promise = resolveDeliveryPromise({
+    country,
+    governorateOrCity,
+    settings,
+    locale,
+  });
+  const deliveryAnswer = formatI18nTemplate(t.helpDeliveryFaqAnswer, {
+    destination: promise.destinationLabel,
+    estimate: promise.estimate,
+  });
+  const codAnswer = formatI18nTemplate(t.helpCodCountriesFaqAnswer, {
+    countries: promise.codCountries.formattedList,
+  });
+
+  if (locale === 'ar') {
+    return [
+      { q: 'كم يستغرق التوصيل؟', a: deliveryAnswer },
+      { q: 'ما هي الدول التي تدعم الدفع عند الاستلام؟', a: codAnswer },
+      {
+        q: 'هل يمكنني إرجاع الملابس أو القمصان المخصصة ثلاثية الأبعاد؟',
+        a: 'الملابس القياسية غير الملبوسة مؤهلة للإرجاع خلال 30 يوماً. القطع المطبوعة حسب الطلب مؤهلة للاستبدال المجاني في حال وجود عيب في الطباعة أو المقاس.',
+      },
+      {
+        q: 'كيف تعمل نقاط مكافآت Ascent؟',
+        a: 'تكسب نقطة واحدة مقابل كل دولار على الطلبات المؤهلة بالإضافة إلى 15 نقطة لكل تقييم منتج من عملية شراء موثقة.',
+      },
+    ];
+  }
+  if (locale === 'ckb') {
+    return [
+      { q: 'گەیاندن چەند کات دەخایەنێت؟', a: deliveryAnswer },
+      { q: 'کام وڵاتانە پارەدان لە کاتی گەیاندن پشتگیری دەکەن؟', a: codAnswer },
+      {
+        q: 'دەتوانم جلوبەرگی دیزاینکراو یان درێسی ناودار بگەڕێنمەوە؟',
+        a: 'جلوبەرگە سادەکان کە لەبەر نەکراون تا 30 ڕۆژ دەکرێت بگەڕێنرێنەوە. بەرهەمە چاپکراوە تایبەتەکان لە کاتی بوونی کێشەی چاپ یان قەبارەدا بێبەرامبەر دەگۆڕدرێن.',
+      },
+      {
+        q: 'خاڵەکانی خەڵاتی Ascent چۆن کار دەکەن؟',
+        a: 'بۆ هەر دۆلارێک خاڵێک بەدەست دەهێنیت، لەگەڵ 15 خاڵ بۆ هەر هەڵسەنگاندنێکی بەرهەم دوای کڕینی پشتڕاستکراو.',
+      },
+    ];
+  }
+  return [
+    { q: 'How long does delivery take?', a: deliveryAnswer },
+    { q: 'Which countries support Cash on Delivery?', a: codAnswer },
     {
       q: 'Can I return customized 3D garments or jerseys?',
       a: 'Standard blank garments are eligible for 30-day unworn returns. Custom printed items and personalized jerseys qualify for free replacement if a print or sizing defect occurs.',
@@ -36,55 +88,22 @@ const FAQS_BY_LOCALE: Record<LocaleCode, Array<{ q: string; a: string }>> = {
       q: 'How do Ascent Rewards points work?',
       a: 'Earn 1 point per $1 spent on eligible orders (up to 2× at Apex Violet tier) plus 15 points per verified-purchase product review.',
     },
-  ],
-  ar: [
-    {
-      q: 'كم يستغرق التوصيل؟',
-      a: 'تعتمد مدة التوصيل على محافظتك أو بلدك. يعرض كل طلب مشحون مراحل التتبع المباشرة داخل الحساب ← طلباتي.',
-    },
-    {
-      q: 'ما هي الدول التي تدعم الدفع عند الاستلام؟',
-      a: 'الدفع عند الاستلام متاح حالياً في العراق والإمارات والسعودية وتركيا، ويتم تحديثه تلقائياً حسب بلد التوصيل.',
-    },
-    {
-      q: 'هل يمكنني إرجاع الملابس أو القمصان المخصصة ثلاثية الأبعاد؟',
-      a: 'الملابس القياسية غير الملبوسة مؤهلة للإرجاع خلال 30 يوماً. القطع المطبوعة حسب الطلب مؤهلة للاستبدال المجاني في حال وجود عيب في الطباعة أو المقاس.',
-    },
-    {
-      q: 'كيف تعمل نقاط مكافآت Ascent؟',
-      a: 'تكسب نقطة واحدة مقابل كل دولار على الطلبات المؤهلة بالإضافة إلى 15 نقطة لكل تقييم منتج من عملية شراء موثقة.',
-    },
-  ],
-  ckb: [
-    {
-      q: 'گەیاندن چەند کات دەخایەنێت؟',
-      a: 'کاتی گەیاندن بەگوێرەی پارێزگا یان وڵاتەکەت دەگۆڕێت. هەموو داواکارییە نێردراوەکان قۆناغەکانی بەدواداچوونیان لە هەژمار ← داواکارییەکانم نیشان دەدرێت.',
-    },
-    {
-      q: 'کام وڵاتانە پارەدان لە کاتی گەیاندن پشتگیری دەکەن؟',
-      a: 'پارەدان لە کاتی گەیاندن ئێستا لە عێراق، ئیمارات، سعودیە و تورکیا بەردەستە و بە شێوەی خۆکار بەگوێرەی وڵات نوێ دەبێتەوە.',
-    },
-    {
-      q: 'دەتوانم جلوبەرگی دیزاینکراو یان درێسی ناودار بگەڕێنمەوە؟',
-      a: 'جلوبەرگە سادەکان کە لەبەر نەکراون تا 30 ڕۆژ دەکرێت بگەڕێنرێنەوە. بەرهەمە چاپکراوە تایبەتەکان لە کاتی بوونی کێشەی چاپ یان قەبارەدا بێبەرامبەر دەگۆڕدرێن.',
-    },
-    {
-      q: 'خاڵەکانی خەڵاتی Ascent چۆن کار دەکەن؟',
-      a: 'بۆ هەر دۆلارێک خاڵێک بەدەست دەهێنیت، لەگەڵ 15 خاڵ بۆ هەر هەڵسەنگاندنێکی بەرهەم دوای کڕینی پشتڕاستکراو.',
-    },
-  ],
-};
+  ];
+}
 
 export function HelpCenterPage({
   account,
   tickets,
   locale = 'en',
+  country = 'IQ',
+  governorateOrCity,
+  settings,
   onTicketCreated,
   onTicketUpdated,
   onToast,
 }: HelpCenterPageProps) {
   const t = getTranslations(locale);
-  const faqs = FAQS_BY_LOCALE[locale] ?? FAQS_BY_LOCALE.en;
+  const faqs = buildLocalizedFaqs(locale, country, governorateOrCity, settings);
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiAnswer, setAiAnswer] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -107,7 +126,7 @@ export function HelpCenterPage({
       const res = await askAiSupportAssistantApi(aiPrompt.trim());
       setAiAnswer(res.reply);
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'AI support is unavailable right now.');
+      setAiError(err instanceof Error ? err.message : t.aiSupportUnavailable);
     } finally {
       setAiLoading(false);
     }
@@ -116,7 +135,7 @@ export function HelpCenterPage({
   const handleCreateTicket = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!subject.trim() || !message.trim() || !(account?.email || email.includes('@'))) {
-      onToast('Please enter a subject, email, and message.');
+      onToast(t.ticketRequiredFieldsToast);
       return;
     }
     setSubmitting(true);
@@ -133,9 +152,9 @@ export function HelpCenterPage({
       setSubject('');
       setOrderNumber('');
       setMessage('');
-      onToast('Support ticket submitted.');
+      onToast(t.ticketSubmittedToast);
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Unable to submit ticket.');
+      onToast(err instanceof Error ? err.message : t.ticketFailedToast);
     } finally {
       setSubmitting(false);
     }
@@ -273,19 +292,19 @@ export function HelpCenterPage({
               {account ? t.yourTickets + ': 0' : t.signInPrompt}
             </div>
           ) : (
-            tickets.map((t) => (
+            tickets.map((ticket) => (
               <div
-                key={t.id}
+                key={ticket.id}
                 className="rounded-2xl border border-[#E2E8F0] bg-white p-4 space-y-2 dark:border-[#232E66] dark:bg-[#0B1130]"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[14px] font-bold">{t.subject}</span>
+                  <span className="text-[14px] font-bold">{ticket.subject}</span>
                   <span className="text-[11px] font-semibold uppercase text-[#2563EB] dark:text-[#60A5FA]">
-                    {t.status.replace('_', ' ')}
+                    {localizeTicketStatus(ticket.status, locale)}
                   </span>
                 </div>
-                <p className="text-[12.5px] text-[#475569] dark:text-[#CBD5E1]">{t.message}</p>
-                {t.replies.map((r) => (
+                <p className="text-[12.5px] text-[#475569] dark:text-[#CBD5E1]">{ticket.message}</p>
+                {ticket.replies.map((r) => (
                   <div key={r.id} className="rounded-xl bg-[#F8FAFC] p-2.5 text-[12px] dark:bg-[#121A44]">
                     <strong>{r.senderName}:</strong> {r.body}
                   </div>
@@ -294,27 +313,27 @@ export function HelpCenterPage({
                   <div className="flex gap-2 pt-1">
                     <input
                       type="text"
-                      value={replyMap[t.id] ?? ''}
-                      onChange={(e) => setReplyMap((m) => ({ ...m, [t.id]: e.target.value }))}
-                      placeholder="Add a follow-up reply..."
+                      value={replyMap[ticket.id] ?? ''}
+                      onChange={(e) => setReplyMap((m) => ({ ...m, [ticket.id]: e.target.value }))}
+                      placeholder={t.replyPlaceholder}
                       className="h-9 flex-1 rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]"
                     />
                     <button
                       type="button"
                       onClick={async () => {
-                        const body = (replyMap[t.id] ?? '').trim();
+                        const body = (replyMap[ticket.id] ?? '').trim();
                         if (!body) return;
                         try {
-                          const updated = await replyTicketApi(t.id, body);
+                          const updated = await replyTicketApi(ticket.id, body);
                           onTicketUpdated(updated);
-                          setReplyMap((m) => ({ ...m, [t.id]: '' }));
+                          setReplyMap((m) => ({ ...m, [ticket.id]: '' }));
                         } catch (err) {
-                          onToast(err instanceof Error ? err.message : 'Unable to send reply.');
+                          onToast(err instanceof Error ? err.message : t.replyFailedToast);
                         }
                       }}
                       className="h-9 rounded-lg bg-[#2563EB] px-3 text-[12px] font-semibold text-white"
                     >
-                      Reply
+                      {t.replyLabel}
                     </button>
                   </div>
                 )}

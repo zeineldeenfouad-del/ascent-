@@ -289,7 +289,7 @@ export function OwnerAdminGate({
   return (
     <div className="mx-auto max-w-xl overflow-hidden rounded-3xl border border-[#233266] bg-[#080F2B] p-6 text-white shadow-2xl sm:p-8">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E2A55] pb-5">
-        <AscentLogo />
+        <AscentLogo sizeClass="h-16" />
         <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#93C5FD]">
           <Shield className="h-4 w-4" />
           Owner Admin Panel Only

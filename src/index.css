@@ -215,6 +215,104 @@
   animation: ascentPulseRing 2s ease-in-out infinite;
 }
 
+@keyframes ascentLogoSheen {
+  0% {
+    transform: translate3d(-120px, 0, 0);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.9;
+  }
+  60% {
+    transform: translate3d(340px, 0, 0);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(340px, 0, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes ascentMetallicSweep {
+  0% {
+    background-position: 180% 50%;
+  }
+  100% {
+    background-position: -80% 50%;
+  }
+}
+
+@keyframes ascentStageDrift {
+  0% {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.1) translate3d(-1%, -1.5%, 0);
+  }
+}
+
+@keyframes ascentCampaignPan {
+  0% {
+    transform: scale(1.03) translate3d(-0.8%, 0, 0);
+  }
+  100% {
+    transform: scale(1.11) translate3d(0.8%, -0.6%, 0);
+  }
+}
+
+@keyframes ascentMonolithStroke {
+  0% {
+    stroke-dashoffset: 380;
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.9;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0.9;
+  }
+}
+
+.ascent-metallic-wordmark {
+  background: linear-gradient(
+    115deg,
+    #64748b 0%,
+    #e2e8f0 18%,
+    #94a3b8 32%,
+    #ffffff 48%,
+    #cbd5e1 62%,
+    #60a5fa 78%,
+    #c084fc 90%,
+    #94a3b8 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 6px 26px rgba(3, 5, 15, 0.95))
+    drop-shadow(0 0 18px rgba(96, 165, 250, 0.25));
+  animation: ascentMetallicSweep 4.6s cubic-bezier(0.22, 1, 0.36, 1) 1.6s both;
+}
+
+.ascent-logo-sheen {
+  animation: ascentLogoSheen 3.1s cubic-bezier(0.22, 1, 0.36, 1) 0.45s both;
+}
+
+.ascent-monolith-stroke {
+  stroke-dasharray: 380;
+  stroke-dashoffset: 380;
+  animation: ascentMonolithStroke 1.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.ascent-stage-drift {
+  animation: ascentStageDrift 11s ease-out both;
+}
+
+.ascent-campaign-pan {
+  animation: ascentCampaignPan 3.4s ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ascent-sheet-in,
   .ascent-drawer-in,
@@ -226,7 +324,12 @@
   .ascent-stitch-draw,
   .ascent-orbital-ring,
   .ascent-pulse-ring,
-  .ascent-skeleton {
+  .ascent-skeleton,
+  .ascent-metallic-wordmark,
+  .ascent-logo-sheen,
+  .ascent-monolith-stroke,
+  .ascent-stage-drift,
+  .ascent-campaign-pan {
     animation: none;
     stroke-dashoffset: 0;
   }

@@ -12,20 +12,34 @@ import {
   LogOut,
   MapPin,
   Package,
+  Play,
   Plus,
   Shield,
   Trash2,
   User,
 } from 'lucide-react';
 import { auth } from '../../lib/firebase';
-import { COUNTRIES, CURRENCIES, formatMoney, getTranslations, LOCALE_OPTIONS } from '../../lib/i18n';
-import { localizeOrderStatus, localizeProductTitle } from '../../lib/catalogLocalization';
+import {
+  COUNTRIES,
+  CURRENCIES,
+  formatI18nTemplate,
+  formatMoney,
+  getTranslations,
+  LOCALE_OPTIONS,
+  localizeCountryName,
+  localizeCurrencyLabel,
+} from '../../lib/i18n';
+import {
+  localizeNotificationPrefKey,
+  localizeOrderStatus,
+  localizeProductTitle,
+  localizeRewardTier,
+} from '../../lib/catalogLocalization';
 import {
   canCustomerCancelOrder,
   canCustomerRequestReturn,
   computeRewardTier,
   getStatusIndex,
-  ORDER_STATUS_LABELS,
   ORDER_STATUS_SEQUENCE,
   REWARD_TIERS,
 } from '../../lib/marketplace';
@@ -90,6 +104,7 @@ interface AccountDashboardProps {
   onOpenAuth: () => void;
   onOpenAdmin: () => void;
   onOpenHelp: () => void;
+  onReplayIntro?: () => void;
   onViewProduct: (p: MarketplaceProduct) => void;
   onAddToCart: (p: MarketplaceProduct) => void;
   onWishlistChange: (cols: WishlistCollection[]) => void;
@@ -120,6 +135,7 @@ export function AccountDashboard({
   onOpenAuth,
   onOpenAdmin,
   onOpenHelp,
+  onReplayIntro,
   onViewProduct,
   onAddToCart,
   onWishlistChange,
@@ -159,7 +175,7 @@ export function AccountDashboard({
             className="inline-flex h-11 items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-50 px-5 text-[14px] font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-400/35 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25"
           >
             <Shield className="h-4 w-4" />
-            Owner Admin Sign-In
+            {t.ownerAdminSignIn}
           </button>
           <button
             type="button"
@@ -168,6 +184,16 @@ export function AccountDashboard({
           >
             {t.helpCenterTitle}
           </button>
+          {onReplayIntro && (
+            <button
+              type="button"
+              onClick={onReplayIntro}
+              className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#2563EB]/40 bg-[#EFF6FF] px-5 text-[14px] font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] dark:border-[#60A5FA]/35 dark:bg-[#121A44] dark:text-[#93C5FD] dark:hover:bg-[#1A255C]"
+            >
+              <Play className="h-4 w-4" />
+              {t.replayIntroLabel}
+            </button>
+          )}
         </div>
       </div>
     );
@@ -192,7 +218,7 @@ export function AccountDashboard({
     { id: 'reviews', label: t.reviews, icon: Clock },
     { id: 'notifications', label: t.notifications, icon: Bell },
     { id: 'preferences', label: t.settingsLabel, icon: Globe },
-    { id: 'security', label: 'Security & Privacy', icon: Lock },
+    { id: 'security', label: t.securityPrivacy, icon: Lock },
   ];
 
   const handleAddAddress = (e: React.FormEvent) => {
@@ -200,7 +226,7 @@ export function AccountDashboard({
     if (!addrStreet.trim() || !addrCity.trim()) return;
     const next: UserAddress = {
       id: `addr_${Date.now()}`,
-      label: addrLabel || 'Address',
+      label: addrLabel || t.addresses,
       recipientName: account.displayName,
       phone: addrPhone || account.phone || '',
       street: addrStreet.trim(),
@@ -214,22 +240,22 @@ export function AccountDashboard({
     setAddrStreet('');
     setAddrCity('');
     setAddrPhone('');
-    onToast('Address saved.');
+    onToast(t.addressSavedToast);
   };
 
   const handleOrderAction = async (orderId: string, type: 'cancel' | 'return') => {
     const reason = (reasonDrafts[orderId] ?? '').trim();
     if (!reason) {
-      onToast('Please enter a short reason first.');
+      onToast(t.enterReasonFirstToast);
       return;
     }
     try {
       const meta = await requestOrderCancelOrReturnApi(orderId, type, reason);
       onOrderMetaUpdated(meta);
       setReasonDrafts((d) => ({ ...d, [orderId]: '' }));
-      onToast(type === 'cancel' ? 'Cancellation requested.' : 'Return requested.');
+      onToast(type === 'cancel' ? t.cancelRequestedToast : t.returnRequestedToast);
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Unable to submit request.');
+      onToast(err instanceof Error ? err.message : t.requestFailedToast);
     }
   };
 
@@ -269,7 +295,7 @@ export function AccountDashboard({
               className="mt-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#0B122E] text-[12px] font-bold text-[#93C5FD] hover:bg-[#1E2952] dark:bg-gradient-to-r dark:from-[#2563EB] dark:to-[#7C3AED] dark:text-white"
             >
               <Shield className="h-3.5 w-3.5" />
-              Administrator Dashboard
+              {t.administratorDashboard}
             </button>
           )}
         </div>
@@ -311,7 +337,7 @@ export function AccountDashboard({
             <h2 className="text-[20px] font-extrabold">{t.accountOverview}</h2>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="text-[12px] font-semibold text-[#64748B]">First name</label>
+                <label className="text-[12px] font-semibold text-[#64748B]">{t.firstNameLabel}</label>
                 <input
                   type="text"
                   value={profile.firstName}
@@ -320,7 +346,7 @@ export function AccountDashboard({
                 />
               </div>
               <div>
-                <label className="text-[12px] font-semibold text-[#64748B]">Last name</label>
+                <label className="text-[12px] font-semibold text-[#64748B]">{t.lastNameLabel}</label>
                 <input
                   type="text"
                   value={profile.lastName}
@@ -329,7 +355,7 @@ export function AccountDashboard({
                 />
               </div>
               <div>
-                <label className="text-[12px] font-semibold text-[#64748B]">Username</label>
+                <label className="text-[12px] font-semibold text-[#64748B]">{t.usernameLabel}</label>
                 <input
                   type="text"
                   value={profile.username}
@@ -338,30 +364,30 @@ export function AccountDashboard({
                 />
               </div>
               <div>
-                <label className="text-[12px] font-semibold text-[#64748B]">Email Verification</label>
+                <label className="text-[12px] font-semibold text-[#64748B]">{t.emailVerificationLabel}</label>
                 <div className="mt-1 flex h-10 items-center justify-between rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]">
-                  <span>{account.emailVerified ? 'Verified' : 'Unverified'}</span>
+                  <span>{account.emailVerified ? t.verifiedLabel : t.unverifiedLabel}</span>
                   {!account.emailVerified && auth.currentUser && (
                     <button
                       type="button"
                       onClick={async () => {
                         try {
                           await sendEmailVerification(auth.currentUser!);
-                          onToast('Verification email sent.');
+                          onToast(t.verificationSentToast);
                         } catch {
-                          onToast('Could not send verification email right now.');
+                          onToast(t.verificationFailedToast);
                         }
                       }}
                       className="font-semibold text-[#2563EB]"
                     >
-                      Verify
+                      {t.verifyLabel}
                     </button>
                   )}
                 </div>
               </div>
             </div>
             <div>
-              <label className="text-[12px] font-semibold text-[#64748B]">Profile Photo</label>
+              <label className="text-[12px] font-semibold text-[#64748B]">{t.profilePhotoLabel}</label>
               <input
                 type="file"
                 accept="image/*"
@@ -372,7 +398,7 @@ export function AccountDashboard({
                   reader.onload = () => {
                     if (typeof reader.result === 'string') {
                       onUpdateProfile({ photoDataUrl: reader.result });
-                      onToast('Profile photo updated.');
+                      onToast(t.profilePhotoUpdatedToast);
                     }
                   };
                   reader.readAsDataURL(file);
@@ -424,11 +450,11 @@ export function AccountDashboard({
                           {ord.orderNumber}
                         </div>
                         <div className="text-[12px] text-[#64748B] dark:text-[#94A3B8]">
-                          {new Date(ord.createdAt).toLocaleDateString()} · {ord.itemsCount} item(s) · {formatMoney(ord.totalAmount, profile.currency, ord.lockedUsdToIqdRate ? { usdToIqdRate: ord.lockedUsdToIqdRate, iqdRoundingStep: fx?.iqdRoundingStep } : fxOpts)}
+                          {new Date(ord.createdAt).toLocaleDateString()} · {ord.itemsCount} {t.itemsCountLabel} · {formatMoney(ord.totalAmount, profile.currency, ord.lockedUsdToIqdRate ? { usdToIqdRate: ord.lockedUsdToIqdRate, iqdRoundingStep: fx?.iqdRoundingStep } : fxOpts)}
                         </div>
                         {ord.lockedUsdToIqdRate && (
                           <div className="mt-0.5 text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">
-                            Locked FX: 1 USD = {Math.round(ord.lockedUsdToIqdRate).toLocaleString()} IQD
+                            {t.lockedFxLabel} 1 USD = {Math.round(ord.lockedUsdToIqdRate).toLocaleString()} IQD
                             {ord.totalIqdAtOrder ? ` · ${ord.totalIqdAtOrder.toLocaleString()} IQD` : ''}
                           </div>
                         )}
@@ -470,8 +496,8 @@ export function AccountDashboard({
                     {/* Artwork review notice for customer */}
                     {meta?.artworkReview?.status === 'rejected' && (
                       <div className="rounded-xl bg-red-50 px-3.5 py-2.5 text-[12px] text-red-800 dark:bg-red-950/40 dark:text-red-200">
-                        <span className="font-semibold">Artwork update needed:</span>{' '}
-                        {meta.artworkReview.note || 'Please contact support regarding your print artwork.'}
+                        <span className="font-semibold">{t.artworkUpdateNeeded}</span>{' '}
+                        {meta.artworkReview.note || t.artworkUpdateFallback}
                       </div>
                     )}
 
@@ -539,7 +565,7 @@ export function AccountDashboard({
         {section === 'wishlist' && (
           <div className="space-y-5">
             <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
-              <h2 className="text-[19px] font-extrabold">Wishlist &amp; Collections</h2>
+              <h2 className="text-[19px] font-extrabold">{t.wishlistCollectionsTitle}</h2>
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -548,9 +574,9 @@ export function AccountDashboard({
                     const col = await createWishlistApi(newCollectionName.trim());
                     onWishlistChange([col, ...wishlistCollections]);
                     setNewCollectionName('');
-                    onToast('Collection created.');
+                    onToast(t.collectionCreatedToast);
                   } catch (err) {
-                    onToast(err instanceof Error ? err.message : 'Sign in with a verified account to sync collections.');
+                    onToast(err instanceof Error ? err.message : t.collectionSyncError);
                   }
                 }}
                 className="mt-3 flex gap-2"
@@ -559,7 +585,7 @@ export function AccountDashboard({
                   type="text"
                   value={newCollectionName}
                   onChange={(e) => setNewCollectionName(e.target.value)}
-                  placeholder="New collection name (e.g. Summer Kits)"
+                  placeholder={t.newCollectionPlaceholder}
                   className="h-10 flex-1 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
                 />
                 <button
@@ -567,16 +593,16 @@ export function AccountDashboard({
                   className="inline-flex h-10 items-center gap-1 rounded-xl bg-[#2563EB] px-4 text-[13px] font-bold text-white"
                 >
                   <Plus className="h-4 w-4" />
-                  Create
+                  {t.createLabel}
                 </button>
               </form>
             </div>
 
             {/* Quick Saved Favorites */}
             <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
-              <h3 className="text-[15px] font-bold">Saved Favorites ({quickWishlistIds.length})</h3>
+              <h3 className="text-[15px] font-bold">{t.savedFavoritesTitle} ({quickWishlistIds.length})</h3>
               {quickWishlistIds.length === 0 ? (
-                <p className="mt-2 text-[12.5px] text-[#64748B]">Tap the heart icon on any product to save it here.</p>
+                <p className="mt-2 text-[12.5px] text-[#64748B]">{t.savedFavoritesHint}</p>
               ) : (
                 <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
                   {quickWishlistIds
@@ -610,18 +636,18 @@ export function AccountDashboard({
                       type="button"
                       onClick={async () => {
                         await navigator.clipboard.writeText(`${window.location.origin}/?collection=${col.shareToken}`);
-                        onToast('Share link copied.');
+                        onToast(t.shareLinkCopiedToast);
                       }}
                       className="text-[12px] font-semibold text-[#2563EB]"
                     >
-                      Share
+                      {t.share}
                     </button>
                     <button
                       type="button"
                       onClick={async () => {
                         await deleteWishlistApi(col.id);
                         onWishlistChange(wishlistCollections.filter((c) => c.id !== col.id));
-                        onToast('Collection deleted.');
+                        onToast(t.collectionDeletedToast);
                       }}
                       className="text-red-500"
                     >
@@ -637,7 +663,7 @@ export function AccountDashboard({
                       .map((p) => (
                         <div key={p.id} className="flex items-center gap-2 rounded-lg border border-[#E2E8F0] px-2.5 py-1.5 text-[12px] dark:border-[#232E66]">
                           <button type="button" onClick={() => onViewProduct(p)} className="font-semibold hover:text-[#2563EB]">
-                            {p.title}
+                            {localizeProductTitle(p, locale)}
                           </button>
                           <button
                             type="button"
@@ -664,7 +690,7 @@ export function AccountDashboard({
           <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4 dark:border-[#232E66] dark:bg-[#0B1130]">
             <h2 className="text-[20px] font-extrabold">{t.addresses}</h2>
             <form onSubmit={handleAddAddress} className="grid gap-2.5 sm:grid-cols-2">
-              <input value={addrLabel} onChange={(e) => setAddrLabel(e.target.value)} placeholder="Label (Home / Office)" className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]" />
+              <input value={addrLabel} onChange={(e) => setAddrLabel(e.target.value)} placeholder={t.addressLabelPlaceholder} className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]" />
               <input value={addrPhone} onChange={(e) => setAddrPhone(e.target.value)} placeholder={t.phoneNumber} className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]" />
               <input value={addrStreet} onChange={(e) => setAddrStreet(e.target.value)} placeholder={t.shippingAddress} className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] sm:col-span-2 dark:border-[#232E66] dark:bg-[#121A44]" />
               <input value={addrCity} onChange={(e) => setAddrCity(e.target.value)} placeholder={t.cityLabel} className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]" />
@@ -674,7 +700,7 @@ export function AccountDashboard({
               {profile.addresses.map((a) => (
                 <div key={a.id} className="flex items-center justify-between rounded-xl border border-[#E2E8F0] p-3 text-[13px] dark:border-[#232E66]">
                   <div>
-                    <strong>{a.label}</strong> — {a.street}, {a.city} ({a.country})
+                    <strong>{a.label}</strong> — {a.street}, {a.city} ({localizeCountryName(a.country, locale)})
                   </div>
                   <button
                     type="button"
@@ -691,46 +717,61 @@ export function AccountDashboard({
 
         {section === 'payments' && (
           <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-3 dark:border-[#232E66] dark:bg-[#0B1130]">
-            <h2 className="text-[20px] font-extrabold">Payment Methods</h2>
+            <h2 className="text-[20px] font-extrabold">{t.paymentMethodsTitle}</h2>
             <p className="text-[13px] text-[#64748B] dark:text-[#A7B0D6]">
-              Pay cash when your order arrives. Cash on Delivery is available in Iraq, the United Arab Emirates, Saudi Arabia and Turkey. Card payment is not available yet.
+              {t.paymentMethodsCodDesc}
             </p>
           </div>
         )}
 
-        {section === 'rewards' && (
+        {section === 'rewards' && (() => {
+          const currentTierLoc = localizeRewardTier(tierInfo.current.id, tierInfo.current.name, tierInfo.current.perk, locale);
+          const nextTierLoc = tierInfo.next
+            ? localizeRewardTier(tierInfo.next.id, tierInfo.next.name, tierInfo.next.perk, locale)
+            : null;
+          return (
           <div className="space-y-4">
             <div className="rounded-3xl bg-gradient-to-br from-[#070C24] via-[#0B122E] to-[#4C1D95] p-6 text-white">
               <div className="text-[11px] font-bold tracking-[0.2em] text-[#93C5FD] uppercase">
-                ASCENT REWARDS
+                {t.rewards}
               </div>
               <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
                 <div>
                   <div className="font-mono-tabular text-[38px] font-extrabold">{rewards.balance}</div>
-                  <div className="text-[13px] text-[#CBD5E1]">Available Points · {tierInfo.current.name}</div>
+                  <div className="text-[13px] text-[#CBD5E1]">{t.availablePointsLabel} · {currentTierLoc.name}</div>
                 </div>
-                <div className="text-right text-[12px] text-[#E2E8F0]">
-                  <div>Referral code: <strong className="font-mono-tabular">{profile.referralCode}</strong></div>
-                  <div>{tierInfo.next ? `${tierInfo.next.minPoints - rewards.lifetimeEarned} pts to ${tierInfo.next.name}` : 'Highest tier unlocked'}</div>
+                <div className="text-end text-[12px] text-[#E2E8F0]">
+                  <div>{t.referralCodeLabel} <strong className="font-mono-tabular">{profile.referralCode}</strong></div>
+                  <div>
+                    {tierInfo.next && nextTierLoc
+                      ? formatI18nTemplate(t.ptsToNextTier, {
+                          pts: tierInfo.next.minPoints - rewards.lifetimeEarned,
+                          tier: nextTierLoc.name,
+                        })
+                      : t.highestTierUnlocked}
+                  </div>
                 </div>
               </div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {REWARD_TIERS.map((t) => (
-                <div key={t.id} className="rounded-2xl border border-[#E2E8F0] bg-white p-4 dark:border-[#232E66] dark:bg-[#0B1130]">
-                  <div className="text-[13.5px] font-bold">{t.name}</div>
-                  <div className="font-mono-tabular text-[12px] text-[#2563EB]">{t.minPoints}+ pts</div>
-                  <p className="mt-1 text-[11.5px] text-[#64748B] dark:text-[#A7B0D6]">{t.perk}</p>
+              {REWARD_TIERS.map((tier) => {
+                const locTier = localizeRewardTier(tier.id, tier.name, tier.perk, locale);
+                return (
+                <div key={tier.id} className="rounded-2xl border border-[#E2E8F0] bg-white p-4 dark:border-[#232E66] dark:bg-[#0B1130]">
+                  <div className="text-[13.5px] font-bold">{locTier.name}</div>
+                  <div className="font-mono-tabular text-[12px] text-[#2563EB]">{tier.minPoints}+ {t.ptsShort}</div>
+                  <p className="mt-1 text-[11.5px] text-[#64748B] dark:text-[#A7B0D6]">{locTier.perk}</p>
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
-              <h3 className="text-[15px] font-bold">Available Coupons</h3>
+              <h3 className="text-[15px] font-bold">{t.availableCouponsTitle}</h3>
               {coupons.filter((c) => c.active).length === 0 ? (
                 <p className="mt-2 text-[12.5px] text-[#64748B] dark:text-[#94A3B8]">
-                  No active discount codes right now. Check back during seasonal events.
+                  {t.noCouponsNotice}
                 </p>
               ) : (
                 <div className="mt-2.5 grid gap-2 sm:grid-cols-3">
@@ -747,16 +788,16 @@ export function AccountDashboard({
             </div>
 
             <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
-              <h3 className="text-[15px] font-bold">Points History</h3>
+              <h3 className="text-[15px] font-bold">{t.pointsHistoryTitle}</h3>
               {rewards.transactions.length === 0 ? (
-                <p className="mt-2 text-[12.5px] text-[#64748B]">Earn points on completed orders and verified product reviews.</p>
+                <p className="mt-2 text-[12.5px] text-[#64748B]">{t.pointsHistoryEmpty}</p>
               ) : (
                 <div className="mt-2 divide-y divide-[#E2E8F0] text-[13px] dark:divide-[#232E66]">
                   {rewards.transactions.map((tx) => (
                     <div key={tx.id} className="flex justify-between py-2">
                       <span>{tx.description}</span>
                       <span className="font-mono-tabular font-bold text-[#2563EB]">
-                        {tx.points > 0 ? `+${tx.points}` : tx.points} pts
+                        {tx.points > 0 ? `+${tx.points}` : tx.points} {t.ptsShort}
                       </span>
                     </div>
                   ))}
@@ -764,13 +805,14 @@ export function AccountDashboard({
               )}
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {section === 'reviews' && (
           <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-3 dark:border-[#232E66] dark:bg-[#0B1130]">
-            <h2 className="text-[20px] font-extrabold">My Reviews ({myReviews.length})</h2>
+            <h2 className="text-[20px] font-extrabold">{t.myReviewsTitle} ({myReviews.length})</h2>
             {myReviews.length === 0 ? (
-              <p className="text-[13px] text-[#64748B]">You haven&rsquo;t published any product reviews yet.</p>
+              <p className="text-[13px] text-[#64748B]">{t.noMyReviewsYet}</p>
             ) : (
               myReviews.map((r) => (
                 <div key={r.id} className="rounded-xl border border-[#E2E8F0] p-3.5 dark:border-[#232E66]">
@@ -784,11 +826,11 @@ export function AccountDashboard({
 
         {section === 'notifications' && (
           <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4 dark:border-[#232E66] dark:bg-[#0B1130]">
-            <h2 className="text-[20px] font-extrabold">Notifications &amp; Preferences</h2>
+            <h2 className="text-[20px] font-extrabold">{t.notificationsPrefsTitle}</h2>
             <div className="grid gap-2 sm:grid-cols-2">
               {Object.entries(profile.notificationPrefs).map(([key, val]) => (
                 <label key={key} className="flex items-center justify-between rounded-xl border border-[#E2E8F0] px-3.5 py-2.5 text-[13px] dark:border-[#232E66]">
-                  <span className="capitalize">{key.replace(/([A-Z])/g, ' $1')}</span>
+                  <span>{localizeNotificationPrefKey(key, locale)}</span>
                   <input
                     type="checkbox"
                     checked={val}
@@ -804,7 +846,7 @@ export function AccountDashboard({
             </div>
             <div className="space-y-2">
               {notifications.length === 0 ? (
-                <p className="text-[12.5px] text-[#64748B]">No alerts yet.</p>
+                <p className="text-[12.5px] text-[#64748B]">{t.noAlertsYet}</p>
               ) : (
                 notifications.map((n) => (
                   <div key={n.id} className="rounded-xl bg-[#F8FAFC] p-3 text-[12.5px] dark:bg-[#121A44]">
@@ -824,7 +866,7 @@ export function AccountDashboard({
               <div>
                 <label className="text-[12px] font-semibold text-[#64748B]">{t.countryLabel}</label>
                 <select value={profile.country} onChange={(e) => onUpdateCountry(e.target.value as CountryCode)} className="mt-1 h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]">
-                  {COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+                  {COUNTRIES.map((c) => <option key={c.code} value={c.code}>{localizeCountryName(c.code, locale)}</option>)}
                 </select>
               </div>
               <div>
@@ -836,11 +878,17 @@ export function AccountDashboard({
               <div>
                 <label className="text-[12px] font-semibold text-[#64748B]">USD / IQD</label>
                 <select value={profile.currency} onChange={(e) => onUpdateCurrency(e.target.value as CurrencyCode)} className="mt-1 h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]">
-                  {Object.values(CURRENCIES).map((c) => <option key={c.code} value={c.code}>{c.code} — {c.label}</option>)}
+                  {Object.values(CURRENCIES).map((c) => <option key={c.code} value={c.code}>{c.code} — {localizeCurrencyLabel(c.code, locale)}</option>)}
                 </select>
                 {profile.currency === 'IQD' && fx && (
                   <p className="mt-1 text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-                    1 USD = {Math.round(fx.effectiveRate).toLocaleString()} IQD ({fx.source.replace(/_/g, ' ')})
+                    1 USD = {Math.round(fx.effectiveRate).toLocaleString()} IQD (
+                    {fx.source === 'live_api'
+                      ? t.liveRateLabel
+                      : fx.source === 'market_override'
+                        ? t.marketRateLabel
+                        : t.manualRateLabel}
+                    )
                   </p>
                 )}
               </div>
@@ -864,36 +912,56 @@ export function AccountDashboard({
                 </div>
               </div>
             </div>
+            {onReplayIntro && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] p-4 dark:border-[#232E66]">
+                <div>
+                  <div className="text-[14px] font-bold">{t.replayIntroLabel}</div>
+                  <div className="text-[12px] text-[#64748B] dark:text-[#94A3B8]">
+                    {t.replayIntroDesc}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onReplayIntro}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#2563EB]/45 bg-[#EFF6FF] px-5 text-[13px] font-bold text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE] dark:border-[#60A5FA]/40 dark:bg-[#121A44] dark:text-[#93C5FD] dark:hover:bg-[#1A255C] whitespace-nowrap cursor-pointer"
+                >
+                  <Play className="h-4 w-4" />
+                  <span>{t.replayIntroLabel}</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
 
         {section === 'security' && (
           <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 space-y-4 dark:border-[#232E66] dark:bg-[#0B1130]">
-            <h2 className="text-[20px] font-extrabold">Login, Security &amp; Privacy</h2>
+            <h2 className="text-[20px] font-extrabold">{t.loginSecurityTitle}</h2>
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2E8F0] p-4 dark:border-[#232E66]">
               <div>
-                <div className="text-[14px] font-bold">Password Reset</div>
-                <div className="text-[12px] text-[#64748B]">Send a secure reset link to {account.email}.</div>
+                <div className="text-[14px] font-bold">{t.passwordResetTitle}</div>
+                <div className="text-[12px] text-[#64748B]">
+                  {formatI18nTemplate(t.passwordResetHint, { email: account.email })}
+                </div>
               </div>
               <button
                 type="button"
                 onClick={async () => {
                   try {
                     await sendPasswordResetEmail(auth, account.email);
-                    onToast('Password reset email sent.');
+                    onToast(t.passwordResetSentToast);
                   } catch {
-                    onToast('Unable to send password reset right now.');
+                    onToast(t.passwordResetFailedToast);
                   }
                 }}
                 className="h-9 rounded-lg bg-[#2563EB] px-4 text-[12.5px] font-bold text-white"
               >
-                Send Link
+                {t.sendLinkLabel}
               </button>
             </div>
             <label className="flex items-center justify-between rounded-xl border border-[#E2E8F0] p-4 text-[13px] dark:border-[#232E66]">
               <div>
-                <div className="font-bold">Two-Factor Authentication Preference</div>
-                <div className="text-[12px] text-[#64748B]">SMS/TOTP enrollment requires Firebase Identity Platform MFA enabled in Console.</div>
+                <div className="font-bold">{t.twoFactorTitle}</div>
+                <div className="text-[12px] text-[#64748B]">{t.twoFactorHint}</div>
               </div>
               <input
                 type="checkbox"
@@ -903,7 +971,7 @@ export function AccountDashboard({
               />
             </label>
             <label className="flex items-center justify-between rounded-xl border border-[#E2E8F0] p-4 text-[13px] dark:border-[#232E66]">
-              <span>Marketing &amp; promotional emails</span>
+              <span>{t.marketingEmailsLabel}</span>
               <input
                 type="checkbox"
                 checked={profile.marketingOptIn}
@@ -912,9 +980,9 @@ export function AccountDashboard({
               />
             </label>
             <div className="rounded-xl border border-red-200 bg-red-50 p-4 dark:border-red-900/50 dark:bg-red-950/30">
-              <div className="text-[14px] font-bold text-red-700 dark:text-red-300">Delete Account Data</div>
+              <div className="text-[14px] font-bold text-red-700 dark:text-red-300">{t.deleteAccountTitle}</div>
               <p className="mt-1 text-[12px] text-red-600 dark:text-red-400">
-                Deletes your saved wishlists, notifications, and looks from the backend and signs you out.
+                {t.deleteAccountDesc}
               </p>
               <button
                 type="button"
@@ -922,14 +990,14 @@ export function AccountDashboard({
                   try {
                     await deleteAccountDataApi();
                     onSignOut();
-                    onToast('Account data deleted.');
+                    onToast(t.accountDeletedToast);
                   } catch (err) {
-                    onToast(err instanceof Error ? err.message : 'Unable to delete account data.');
+                    onToast(err instanceof Error ? err.message : t.accountDeleteFailedToast);
                   }
                 }}
                 className="mt-3 h-9 rounded-lg bg-red-600 px-4 text-[12.5px] font-bold text-white hover:bg-red-700"
               >
-                Delete My Data &amp; Sign Out
+                {t.deleteAccountBtn}
               </button>
             </div>
           </div>

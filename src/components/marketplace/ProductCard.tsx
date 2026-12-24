@@ -2,6 +2,7 @@ import { Heart, ShoppingBag, Sparkles, Star, TrendingUp } from 'lucide-react';
 import { ClothProductThumbnail } from '../ClothProductThumbnail';
 import { formatMoney, getTranslations } from '../../lib/i18n';
 import { localizeProductSubtitle, localizeProductTitle } from '../../lib/catalogLocalization';
+import { localizeDealLabel } from '../../lib/events';
 import { computeTrendScore, getAverageRating } from '../../lib/marketplace';
 import type { CurrencyCode, FxRateSnapshot, LocaleCode, MarketplaceProduct } from '../../types/marketplace';
 import { MARKETPLACE_MEDIA } from './marketplaceMedia';
@@ -108,7 +109,7 @@ export function ProductCard({
             )}
             {product.dealLabel && (
               <span className="rounded-md bg-[#7C3AED] px-2 py-0.5 text-[10px] font-bold tracking-wide text-white">
-                {product.dealLabel}
+                {localizeDealLabel(product.dealLabel, locale)}
               </span>
             )}
           </div>

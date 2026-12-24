@@ -1,13 +1,20 @@
 import { useState } from 'react';
 import { Loader2, Send, Sparkles, X } from 'lucide-react';
-import { formatMoney } from '../../lib/i18n';
+import { formatMoney, getLocaleDir, getTranslations } from '../../lib/i18n';
+import { localizeProductTitle } from '../../lib/catalogLocalization';
 import { askAiShoppingAssistantApi } from '../../lib/marketplaceApi';
-import type { CurrencyCode, FxRateSnapshot, MarketplaceProduct } from '../../types/marketplace';
+import type {
+  CurrencyCode,
+  FxRateSnapshot,
+  LocaleCode,
+  MarketplaceProduct,
+} from '../../types/marketplace';
 
 interface AiAssistantDrawerProps {
   open: boolean;
   products: MarketplaceProduct[];
   currency: CurrencyCode;
+  locale?: LocaleCode;
   fx?: FxRateSnapshot | null;
   onClose: () => void;
   onViewProduct: (p: MarketplaceProduct) => void;
@@ -23,18 +30,16 @@ export function AiAssistantDrawer({
   open,
   products,
   currency,
+  locale = 'en',
   fx = null,
   onClose,
   onViewProduct,
 }: AiAssistantDrawerProps) {
+  const t = getTranslations(locale);
+  const dir = getLocaleDir(locale);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      role: 'assistant',
-      text: 'Ask me to recommend outfits, compare garments, suggest gifts under a budget, or find custom football and basketball jerseys strictly from the live Ascent Shop catalog.',
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
 
   if (!open) return null;
 
@@ -59,7 +64,7 @@ export function AiAssistantDrawer({
         ...prev,
         {
           role: 'error',
-          text: err instanceof Error ? err.message : 'Unable to reach AI Shopping Assistant right now.',
+          text: err instanceof Error ? err.message : t.aiDrawerError,
         },
       ]);
     } finally {
@@ -68,20 +73,20 @@ export function AiAssistantDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-[#060A1F]/60 backdrop-blur-sm">
+    <div dir={dir} className="fixed inset-0 z-50 flex justify-end bg-[#060A1F]/60 backdrop-blur-sm">
       <div className="ascent-drawer-in flex h-full w-full max-w-md flex-col bg-white shadow-2xl dark:bg-[#0B1130] dark:text-white">
         <div className="flex items-center justify-between border-b border-[#E2E8F0] bg-[#0B122E] px-5 py-4 text-white dark:border-[#232E66]">
           <div className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-[#C084FC]" />
             <div>
-              <h2 className="text-[15px] font-bold">AI Shopping Assistant</h2>
-              <p className="text-[11px] text-[#93C5FD]">Grounded in live Ascent Shop inventory</p>
+              <h2 className="text-[15px] font-bold">{t.aiAssistant}</h2>
+              <p className="text-[11px] text-[#93C5FD]">{t.aiDrawerSubtitle}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close AI Assistant"
+            aria-label={t.closeLabel}
             className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-white/15"
           >
             <X className="h-4 w-4" />
@@ -90,11 +95,7 @@ export function AiAssistantDrawer({
 
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
           <div className="flex flex-wrap gap-1.5">
-            {[
-              'Suggest a streetwear outfit under $60',
-              'Compare football and basketball jerseys',
-              'Best outerwear for cold weather',
-            ].map((chip) => (
+            {[t.aiDrawerChip1, t.aiDrawerChip2, t.aiDrawerChip3].map((chip) => (
               <button
                 key={chip}
                 type="button"
@@ -106,8 +107,14 @@ export function AiAssistantDrawer({
             ))}
           </div>
 
+          <div className="space-y-2 text-start">
+            <div className="inline-block max-w-[90%] rounded-2xl bg-[#F1F5F9] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#0F172A] dark:bg-[#121A44] dark:text-[#F3F1FF]">
+              {t.aiDrawerWelcome}
+            </div>
+          </div>
+
           {messages.map((m, idx) => (
-            <div key={idx} className={`space-y-2 ${m.role === 'user' ? 'text-right' : 'text-left'}`}>
+            <div key={idx} className={`space-y-2 ${m.role === 'user' ? 'text-end' : 'text-start'}`}>
               <div
                 className={`inline-block max-w-[90%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed ${
                   m.role === 'user'
@@ -133,10 +140,10 @@ export function AiAssistantDrawer({
                           onViewProduct(prod);
                           onClose();
                         }}
-                        className="flex items-center justify-between rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-left text-[12.5px] hover:border-[#2563EB] dark:border-[#232E66] dark:bg-[#060A1F]"
+                        className="flex items-center justify-between rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-start text-[12.5px] hover:border-[#2563EB] dark:border-[#232E66] dark:bg-[#060A1F]"
                       >
                         <div className="min-w-0">
-                          <div className="truncate font-semibold">{prod.title}</div>
+                          <div className="truncate font-semibold">{localizeProductTitle(prod, locale)}</div>
                           <div className="truncate text-[11px] text-[#64748B] dark:text-[#94A3B8]">
                             {prod.brand}
                           </div>
@@ -160,7 +167,7 @@ export function AiAssistantDrawer({
           {loading && (
             <div className="inline-flex items-center gap-2 rounded-2xl bg-[#F1F5F9] px-3.5 py-2 text-[12.5px] dark:bg-[#121A44]">
               <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2563EB]" />
-              Checking live catalog...
+              {t.aiDrawerChecking}
             </div>
           )}
         </div>
@@ -176,16 +183,16 @@ export function AiAssistantDrawer({
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask about products, sizes, or jerseys..."
+            placeholder={t.aiDrawerPlaceholder}
             className="h-10 flex-1 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
           />
           <button
             type="submit"
             disabled={loading || !input.trim()}
-            aria-label="Send message"
+            aria-label={t.aiDrawerSendLabel}
             className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2563EB] text-white hover:bg-[#1D4ED8] disabled:opacity-50"
           >
-            <Send className="h-4 w-4" />
+            <Send className="h-4 w-4 rtl:rotate-180" />
           </button>
         </form>
       </div>

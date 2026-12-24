@@ -79,7 +79,7 @@ export const MARKETPLACE_CATEGORIES: MarketplaceCategoryMeta[] = [
     description: 'Eyewear, headwear, winter sets, and everyday carry accents curated by Ascent Shop Official.',
     subcategories: ['Eyewear', 'Headwear', 'Travel Gear'],
     accentHex: '#4F46E5',
-    imageKey: 'watches',
+    imageKey: 'accessories',
   },
   {
     id: 'bags',
@@ -115,7 +115,7 @@ export const MARKETPLACE_CATEGORIES: MarketplaceCategoryMeta[] = [
     description: 'Precision peripherals, headsets, controllers, and desk setup upgrades.',
     subcategories: ['Headsets', 'Keyboards', 'Controllers', 'Desk Gear'],
     accentHex: '#9333EA',
-    imageKey: 'electronics',
+    imageKey: 'gaming',
   },
   {
     id: 'home-living',
@@ -133,6 +133,7 @@ export const MARKETPLACE_CATEGORIES: MarketplaceCategoryMeta[] = [
     description: 'Skincare essentials, grooming tools, and clean fragrance offerings from Ascent Shop Official.',
     subcategories: ['Skincare', 'Grooming', 'Fragrance', 'Tools'],
     accentHex: '#A855F7',
+    imageKey: 'beauty',
   },
   {
     id: 'lifestyle',
@@ -141,7 +142,7 @@ export const MARKETPLACE_CATEGORIES: MarketplaceCategoryMeta[] = [
     description: 'Daily carry, insulated drinkware, studio notebooks, and minimalist travel companions.',
     subcategories: ['Daily Carry', 'Wellness', 'Travel', 'Stationery'],
     accentHex: '#2563EB',
-    imageKey: 'home',
+    imageKey: 'lifestyle',
   },
   {
     id: 'new-arrivals',
@@ -763,21 +764,30 @@ export function filterAndSortProducts(
   return [...filtered].sort((a, b) => {
     switch (sortBy) {
       case 'price_asc':
-        return a.price - b.price;
+        return a.price - b.price || a.id.localeCompare(b.id);
       case 'price_desc':
-        return b.price - a.price;
+        return b.price - a.price || a.id.localeCompare(b.id);
       case 'newest':
-        return b.createdAt - a.createdAt;
+        return b.createdAt - a.createdAt || a.id.localeCompare(b.id);
       case 'rating':
         return (
           getAverageRating(b.stats) - getAverageRating(a.stats) ||
           b.stats.reviewCount - a.stats.reviewCount ||
-          a.title.localeCompare(b.title)
+          a.title.localeCompare(b.title) ||
+          a.id.localeCompare(b.id)
         );
       case 'purchases':
-        return b.stats.purchases - a.stats.purchases || computeTrendScore(b.stats) - computeTrendScore(a.stats);
+        return (
+          b.stats.purchases - a.stats.purchases ||
+          computeTrendScore(b.stats) - computeTrendScore(a.stats) ||
+          a.id.localeCompare(b.id)
+        );
       case 'popularity':
-        return computeTrendScore(b.stats) - computeTrendScore(a.stats) || b.createdAt - a.createdAt;
+        return (
+          computeTrendScore(b.stats) - computeTrendScore(a.stats) ||
+          b.createdAt - a.createdAt ||
+          a.id.localeCompare(b.id)
+        );
       case 'relevance':
       default: {
         if (tokens.length > 0) {
@@ -788,7 +798,8 @@ export function filterAndSortProducts(
         return (
           (b.isSponsored ? 1 : 0) - (a.isSponsored ? 1 : 0) ||
           computeTrendScore(b.stats) - computeTrendScore(a.stats) ||
-          b.createdAt - a.createdAt
+          b.createdAt - a.createdAt ||
+          a.id.localeCompare(b.id)
         );
       }
     }

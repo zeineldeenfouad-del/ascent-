@@ -1,29 +1,68 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { AnimatedIntro } from './components/AnimatedIntro';
-import { Catalog40Modal } from './components/Catalog40Modal';
-import { Catalog3DMockupModal } from './components/Catalog3DMockupModal';
-import { SavedLooksModal } from './components/SavedLooksModal';
-import { SizeGuideModal } from './components/SizeGuideModal';
-import { StudioView } from './components/StudioView';
-import { AccountDashboard } from './components/marketplace/AccountDashboard';
-import { AdminDashboard } from './components/marketplace/AdminDashboard';
-import { AiAssistantDrawer } from './components/marketplace/AiAssistantDrawer';
-import { CartDrawer, CheckoutFlow } from './components/marketplace/CartCheckoutFlow';
-import {
-  CategoriesPage,
-  CategoryDetailView,
-  CustomerFavoritesPage,
-  RisingProductsPage,
-  TrendingNowPage,
-} from './components/marketplace/DiscoveryPages';
-import { HelpCenterPage } from './components/marketplace/HelpCenterPage';
 import { HomePage } from './components/marketplace/HomePage';
 import { MarketplaceShell } from './components/marketplace/MarketplaceShell';
-import { ProductDetailPage } from './components/marketplace/ProductDetailPage';
-import { SearchPage } from './components/marketplace/SearchPage';
+import { QuickOptionPickerModal } from './components/marketplace/QuickOptionPickerModal';
 import { attachMarketplaceMedia } from './components/marketplace/marketplaceMedia';
-import { WelcomeAuthScreen } from './components/marketplace/WelcomeAuthScreen';
+
+const Catalog40Modal = lazy(() =>
+  import('./components/Catalog40Modal').then((m) => ({ default: m.Catalog40Modal })),
+);
+const Catalog3DMockupModal = lazy(() =>
+  import('./components/Catalog3DMockupModal').then((m) => ({ default: m.Catalog3DMockupModal })),
+);
+const SavedLooksModal = lazy(() =>
+  import('./components/SavedLooksModal').then((m) => ({ default: m.SavedLooksModal })),
+);
+const SizeGuideModal = lazy(() =>
+  import('./components/SizeGuideModal').then((m) => ({ default: m.SizeGuideModal })),
+);
+const StudioView = lazy(() =>
+  import('./components/StudioView').then((m) => ({ default: m.StudioView })),
+);
+const AccountDashboard = lazy(() =>
+  import('./components/marketplace/AccountDashboard').then((m) => ({ default: m.AccountDashboard })),
+);
+const AdminDashboard = lazy(() =>
+  import('./components/marketplace/AdminDashboard').then((m) => ({ default: m.AdminDashboard })),
+);
+const AiAssistantDrawer = lazy(() =>
+  import('./components/marketplace/AiAssistantDrawer').then((m) => ({ default: m.AiAssistantDrawer })),
+);
+const CartDrawer = lazy(() =>
+  import('./components/marketplace/CartCheckoutFlow').then((m) => ({ default: m.CartDrawer })),
+);
+const CheckoutFlow = lazy(() =>
+  import('./components/marketplace/CartCheckoutFlow').then((m) => ({ default: m.CheckoutFlow })),
+);
+const CategoriesPage = lazy(() =>
+  import('./components/marketplace/DiscoveryPages').then((m) => ({ default: m.CategoriesPage })),
+);
+const CategoryDetailView = lazy(() =>
+  import('./components/marketplace/DiscoveryPages').then((m) => ({ default: m.CategoryDetailView })),
+);
+const CustomerFavoritesPage = lazy(() =>
+  import('./components/marketplace/DiscoveryPages').then((m) => ({ default: m.CustomerFavoritesPage })),
+);
+const RisingProductsPage = lazy(() =>
+  import('./components/marketplace/DiscoveryPages').then((m) => ({ default: m.RisingProductsPage })),
+);
+const TrendingNowPage = lazy(() =>
+  import('./components/marketplace/DiscoveryPages').then((m) => ({ default: m.TrendingNowPage })),
+);
+const HelpCenterPage = lazy(() =>
+  import('./components/marketplace/HelpCenterPage').then((m) => ({ default: m.HelpCenterPage })),
+);
+const ProductDetailPage = lazy(() =>
+  import('./components/marketplace/ProductDetailPage').then((m) => ({ default: m.ProductDetailPage })),
+);
+const SearchPage = lazy(() =>
+  import('./components/marketplace/SearchPage').then((m) => ({ default: m.SearchPage })),
+);
+const WelcomeAuthScreen = lazy(() =>
+  import('./components/marketplace/WelcomeAuthScreen').then((m) => ({ default: m.WelcomeAuthScreen })),
+);
 import {
   GRAPHIC_DESIGNS,
   formatDesignLabel,
@@ -39,6 +78,31 @@ import {
   saveLookToBackendApi,
 } from './lib/backendApi';
 import { deliveryCharges, type OrderLineInput } from './lib/orderPricing';
+import { resolveSelectedSize } from './lib/cartSelection';
+import {
+  countUnifiedCartItems,
+  mergeLegacyStudioCartIntoMarketplaceCart,
+  removeUnifiedCartItem,
+  updateUnifiedCartItemQuantity,
+} from './lib/unifiedCart';
+import {
+  buildShopUrl,
+  createDefaultShopRoute,
+  parseShopUrl,
+  shouldSkipIntroForLocation,
+  type ShopRouteState,
+} from './lib/shopRouter';
+import {
+  createDefaultListFilterMemory,
+  getCategoryFilterState,
+  getSavedScrollPosition,
+  popReturnSnapshot,
+  pushReturnSnapshot,
+  saveScrollPosition,
+  updateCategoryFilterState,
+  type ListFilterMemory,
+  type ReturnSnapshot,
+} from './lib/navigationRestore';
 import {
   auth,
   createOrderInFirestore,
@@ -66,10 +130,17 @@ import {
 import {
   DEFAULT_STORE_COUNTRY,
   DEFAULT_STORE_CURRENCY,
+  formatI18nTemplate,
   getLocaleDir,
+  getTranslations,
   resolveStoreCountry,
   resolveStoreCurrency,
 } from './lib/i18n';
+import {
+  localizeGarmentLabel,
+  localizeProductTitle,
+} from './lib/catalogLocalization';
+import { getDefaultCustomerGovernorate } from './lib/deliveryPromise';
 import type { EvaluatedActiveEvent } from './lib/events';
 import {
   getPrintTechnique,
@@ -293,7 +364,8 @@ function migrateLegacyCartItem(item: CartItem): CartItem {
   };
 }
 
-function formatAuthError(err: unknown): { code: string; message: string } {
+function formatAuthError(err: unknown, locale: LocaleCode = 'en'): { code: string; message: string } {
+  const t = getTranslations(locale);
   const raw = err instanceof Error ? err.message : String(err);
   const objCode =
     err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
@@ -304,63 +376,88 @@ function formatAuthError(err: unknown): { code: string; message: string } {
   const host = typeof window !== 'undefined' ? window.location.hostname : '';
   switch (code) {
     case 'auth/email-already-in-use':
-      return { code, message: 'An account with this email already exists. Sign in instead.' };
+      return { code, message: t.authEmailExistsError };
     case 'auth/invalid-email':
-      return { code, message: 'Please enter a valid email address.' };
+      return { code, message: t.authValidEmailError };
     case 'auth/weak-password':
-      return { code, message: 'Password must be at least 6 characters long.' };
+      return { code, message: t.authWeakPasswordError };
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
-      return { code, message: 'Incorrect password for this email address.' };
+      return { code, message: t.authWrongPasswordError };
     case 'auth/user-not-found':
-      return { code, message: 'No account found for this email. Create an account first.' };
+      return { code, message: t.authUserNotFoundError };
     case 'auth/popup-closed-by-user':
-      return { code, message: 'Google sign-in popup was closed before finishing. Click the button again to continue.' };
+      return { code, message: t.authPopupClosedError };
     case 'auth/popup-blocked':
-      return { code, message: 'Your browser blocked the Google sign-in popup. Allow popups for this site and try again.' };
+      return { code, message: t.authPopupBlockedError };
     case 'auth/cancelled-popup-request':
-      return { code, message: 'Another sign-in window is already open. Close it and try again.' };
+      return { code, message: t.authPopupClosedError };
     case 'auth/unauthorized-domain':
       return {
         code,
-        message: `This domain${host ? ` (${host})` : ''} is not authorized for Google Sign-In in Firebase Console → Authentication → Settings → Authorized domains.`,
+        message:
+          locale === 'en'
+            ? `This domain${host ? ` (${host})` : ''} is not authorized for Google Sign-In in Firebase Console → Authentication → Settings → Authorized domains.`
+            : t.authGoogleFailedError,
       };
     case 'auth/operation-not-allowed':
       return {
         code,
-        message: 'Google Sign-In is disabled in Firebase Console → Authentication → Sign-in method. Enable the Google provider and try again.',
+        message:
+          locale === 'en'
+            ? 'Google Sign-In is disabled in Firebase Console → Authentication → Sign-in method. Enable the Google provider and try again.'
+            : t.authGoogleFailedError,
       };
     case 'auth/account-exists-with-different-credential':
       return {
         code,
-        message: 'An account already exists with this email using a different sign-in method. Sign in with your email and password first.',
+        message: t.authEmailExistsError,
       };
     case 'auth/network-request-failed':
-      return { code, message: 'Network error while contacting Google Sign-In. Check your connection and try again.' };
+      return { code, message: t.authNetworkError };
     case 'auth/web-storage-unsupported':
     case 'auth/missing-initial-state':
       return {
         code,
-        message: 'Browser storage is blocked in this embedded window. Allow third-party cookies/storage or open the app in a new tab to sign in with Google.',
+        message: t.authGoogleFailedError,
       };
     default:
-      return { code, message: raw || 'Authentication failed. Please try again.' };
+      return { code, message: locale === 'en' ? raw || t.authGenericError : t.authGenericError };
   }
 }
 
 export default function App() {
-  const [showIntro, setShowIntro] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? !/autostart=1|arGarment=/.test(window.location.search) : true,
+  const initialRoute = useMemo(
+    () =>
+      typeof window !== 'undefined'
+        ? parseShopUrl(window.location.pathname, window.location.search)
+        : createDefaultShopRoute(),
+    [],
   );
 
-  // Navigation state
-  const [activeTab, setActiveTab] = useState<MarketplaceTab>('home');
-  const [secondaryView, setSecondaryView] = useState<SecondaryView>('none');
+  const [showIntro, setShowIntro] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? !shouldSkipIntroForLocation(window.location.pathname, window.location.search)
+      : true,
+  );
+
+  // Navigation state (synced with browser URL & Back/Forward history)
+  const [activeTab, setActiveTab] = useState<MarketplaceTab>(initialRoute.activeTab);
+  const [secondaryView, setSecondaryView] = useState<SecondaryView>(initialRoute.secondaryView);
   const openArOnStart = useRef(false);
-  const [selectedCategoryId, setSelectedCategoryId] = useState<MarketplaceCategoryId>('mens-clothing');
-  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [submittedSearch, setSubmittedSearch] = useState('');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<MarketplaceCategoryId>(
+    initialRoute.selectedCategoryId,
+  );
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(
+    initialRoute.selectedProductId,
+  );
+  const [searchQuery, setSearchQuery] = useState(initialRoute.submittedSearch);
+  const [submittedSearch, setSubmittedSearch] = useState(initialRoute.submittedSearch);
+  const [listFilters, setListFilters] = useState<ListFilterMemory>(createDefaultListFilterMemory);
+  const skipNextHistoryPushRef = useRef(true);
+  const returnStackRef = useRef<ReturnSnapshot[]>([]);
+  const scrollPositionsRef = useRef<Map<string, number>>(new Map());
+  const pendingScrollRestoreRef = useRef<number | null>(null);
 
   // Drawers & modals
   const [cartOpen, setCartOpen] = useState(false);
@@ -372,6 +469,12 @@ export default function App() {
   const [looksCapturePreview, setLooksCapturePreview] = useState('');
   const [savingLook, setSavingLook] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [quickOptionTarget, setQuickOptionTarget] = useState<{
+    product: MarketplaceProduct;
+    mode: 'cart' | 'buy_now';
+    initialColor?: string;
+    initialQuantity?: number;
+  } | null>(null);
 
   // Checkout promo carry-over
   const [checkoutPromo, setCheckoutPromo] = useState<{ code?: string; discount?: number }>({});
@@ -450,10 +553,15 @@ export default function App() {
     transactions: RewardTransaction[];
   }>({ balance: 0, lifetimeEarned: 0, transactions: [] });
 
-  // Client-persisted shopping state
-  const [marketplaceCart, setMarketplaceCart] = useState<MarketplaceCartItem[]>(() =>
-    readJsonStorage<MarketplaceCartItem[]>(MP_CART_KEY, []),
-  );
+  // Single unified shopping cart (migrating any legacy Studio cart items without data loss)
+  const [marketplaceCart, setMarketplaceCart] = useState<MarketplaceCartItem[]>(() => {
+    const savedMp = readJsonStorage<MarketplaceCartItem[]>(MP_CART_KEY, []);
+    const rawStudio = readJsonStorage<CartItem[]>(CART_STORAGE_KEY, []);
+    const migratedStudio = rawStudio
+      .map(migrateLegacyCartItem)
+      .filter((item) => VALID_GARMENT_TYPES.includes(item.config?.garment));
+    return mergeLegacyStudioCartIntoMarketplaceCart(savedMp, migratedStudio);
+  });
   const [savedForLater, setSavedForLater] = useState<MarketplaceCartItem[]>(() =>
     readJsonStorage<MarketplaceCartItem[]>(MP_SAVED_LATER_KEY, []),
   );
@@ -476,12 +584,6 @@ export default function App() {
     activeSide: 'front',
     layers: [],
     selectedLayerId: null,
-  });
-  const [studioCart, setStudioCart] = useState<CartItem[]>(() => {
-    const raw = readJsonStorage<CartItem[]>(CART_STORAGE_KEY, []);
-    return raw
-      .map(migrateLegacyCartItem)
-      .filter((item) => VALID_GARMENT_TYPES.includes(item.config?.garment));
   });
   const [savedLooks, setSavedLooks] = useState<SavedLookRecord[]>(() =>
     readJsonStorage<SavedLookRecord[]>(LOCAL_LOOKS_KEY, []),
@@ -551,9 +653,95 @@ export default function App() {
     if (secondaryView === 'studio') openArOnStart.current = false;
   }, [secondaryView]);
 
+  // Take manual scroll restoration so Back/Forward and in-app Back restore exact scrollY reliably
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('scrollRestoration' in window.history)) return;
+    const prev = window.history.scrollRestoration;
+    window.history.scrollRestoration = 'manual';
+    return () => {
+      window.history.scrollRestoration = prev;
+    };
+  }, []);
+
+  // Keep browser address bar in sync with active page (supports refresh, copied links, Back/Forward)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const nextUrl = buildShopUrl(
+      {
+        activeTab,
+        secondaryView,
+        selectedCategoryId,
+        selectedProductId,
+        submittedSearch,
+      },
+      window.location.search,
+    );
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (skipNextHistoryPushRef.current) {
+      skipNextHistoryPushRef.current = false;
+      if (nextUrl !== currentUrl) {
+        window.history.replaceState({ shopRoute: true }, '', nextUrl);
+      }
+      return;
+    }
+    if (nextUrl !== currentUrl) {
+      window.history.pushState({ shopRoute: true }, '', nextUrl);
+    }
+  }, [activeTab, secondaryView, selectedCategoryId, selectedProductId, submittedSearch]);
+
+  // Restore saved scroll position after a Back/Forward or "Back to store" transition renders
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const targetY = pendingScrollRestoreRef.current;
+    if (targetY === null) return;
+    pendingScrollRestoreRef.current = null;
+    let frame2 = 0;
+    const frame1 = window.requestAnimationFrame(() => {
+      frame2 = window.requestAnimationFrame(() => {
+        window.scrollTo({ top: targetY, behavior: 'auto' });
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(frame1);
+      if (frame2) window.cancelAnimationFrame(frame2);
+    };
+  }, [activeTab, secondaryView, selectedCategoryId, selectedProductId, submittedSearch]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      const parsed = parseShopUrl(window.location.pathname, window.location.search);
+      const targetKey = buildShopUrl(parsed);
+      if (pendingScrollRestoreRef.current === null) {
+        const savedY = getSavedScrollPosition(scrollPositionsRef.current, targetKey);
+        if (savedY !== null) {
+          pendingScrollRestoreRef.current = savedY;
+        }
+      }
+      // Keep returnStack aligned when user navigates back with the browser Back button
+      const top = returnStackRef.current[returnStackRef.current.length - 1];
+      if (top && top.routeKey === targetKey) {
+        returnStackRef.current = popReturnSnapshot(returnStackRef.current).nextStack;
+      }
+      skipNextHistoryPushRef.current = true;
+      setActiveTab(parsed.activeTab);
+      setSecondaryView(parsed.secondaryView);
+      setSelectedCategoryId(parsed.selectedCategoryId);
+      setSelectedProductId(parsed.selectedProductId);
+      setSubmittedSearch(parsed.submittedSearch);
+      setSearchQuery(parsed.submittedSearch);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
   useEffect(() => {
     try {
       localStorage.setItem(MP_CART_KEY, JSON.stringify(marketplaceCart));
+      // Clear legacy separate studio cart key once persisted in the unified cart
+      if (localStorage.getItem(CART_STORAGE_KEY) !== null) {
+        localStorage.removeItem(CART_STORAGE_KEY);
+      }
     } catch {
       // Ignore quota
     }
@@ -590,14 +778,6 @@ export default function App() {
       // Ignore quota
     }
   }, [recentSearches]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(studioCart));
-    } catch {
-      // Ignore quota
-    }
-  }, [studioCart]);
 
   useEffect(() => {
     try {
@@ -790,7 +970,7 @@ export default function App() {
   }, [quickWishlistIds, wishlistCollections]);
 
   const totalCartCount = useMemo(
-    () => marketplaceCart.reduce((sum, item) => sum + item.quantity, 0),
+    () => countUnifiedCartItems(marketplaceCart),
     [marketplaceCart],
   );
 
@@ -807,28 +987,50 @@ export default function App() {
   const isAdmin = Boolean(account && isAuthorizedAdminEmail(account.email));
 
   // Navigation handlers
+  const getCurrentRouteState = (): ShopRouteState => ({
+    activeTab,
+    secondaryView,
+    selectedCategoryId,
+    selectedProductId,
+    submittedSearch,
+  });
+
+  const rememberCurrentScroll = () => {
+    if (typeof window === 'undefined') return;
+    const currentKey = buildShopUrl(getCurrentRouteState());
+    scrollPositionsRef.current = saveScrollPosition(
+      scrollPositionsRef.current,
+      currentKey,
+      window.scrollY,
+    );
+  };
+
   const scrollTopSmooth = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSelectTab = (tab: MarketplaceTab) => {
+    rememberCurrentScroll();
     setActiveTab(tab);
     setSecondaryView('none');
     scrollTopSmooth();
   };
 
   const handleOpenSecondary = (view: SecondaryView) => {
+    rememberCurrentScroll();
     setSecondaryView(view);
     if (view !== 'studio') scrollTopSmooth();
   };
 
   const handleOpenCategory = (categoryId: MarketplaceCategoryId) => {
+    rememberCurrentScroll();
     setSelectedCategoryId(categoryId);
     setSecondaryView('category_detail');
     scrollTopSmooth();
   };
 
   const handleSubmitSearch = (q: string) => {
+    rememberCurrentScroll();
     const trimmed = q.trim();
     setSearchQuery(trimmed);
     setSubmittedSearch(trimmed);
@@ -845,6 +1047,27 @@ export default function App() {
   };
 
   const handleViewProduct = (product: MarketplaceProduct) => {
+    const currentRoute = getCurrentRouteState();
+    const currentKey = buildShopUrl(currentRoute);
+    const currentY = typeof window !== 'undefined' ? window.scrollY : 0;
+    scrollPositionsRef.current = saveScrollPosition(
+      scrollPositionsRef.current,
+      currentKey,
+      currentY,
+    );
+    const nextKey = buildShopUrl({
+      ...currentRoute,
+      secondaryView: 'product_detail',
+      selectedProductId: product.id,
+    });
+    if (currentKey !== nextKey) {
+      returnStackRef.current = pushReturnSnapshot(returnStackRef.current, {
+        route: currentRoute,
+        scrollY: currentY,
+        routeKey: currentKey,
+        pushedHistory: true,
+      });
+    }
     setSelectedProductId(product.id);
     setSecondaryView('product_detail');
     setRecentlyViewedIds((prev) => [product.id, ...prev.filter((id) => id !== product.id)].slice(0, 12));
@@ -854,21 +1077,50 @@ export default function App() {
       categoryId: product.primaryCategory,
       userUid: account?.uid,
     });
-    setProducts((prev) =>
-      prev.map((p) =>
-        p.id === product.id
-          ? { ...p, stats: { ...p.stats, views: p.stats.views + 1 } }
-          : p,
-      ),
-    );
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  };
+
+  const handleBackFromProduct = () => {
+    const { entry, nextStack } = popReturnSnapshot(returnStackRef.current);
+    returnStackRef.current = nextStack;
+    if (entry) {
+      pendingScrollRestoreRef.current = entry.scrollY;
+      if (entry.pushedHistory && typeof window !== 'undefined') {
+        window.history.back();
+        return;
+      }
+      setActiveTab(entry.route.activeTab);
+      setSecondaryView(entry.route.secondaryView);
+      setSelectedCategoryId(entry.route.selectedCategoryId);
+      setSelectedProductId(entry.route.selectedProductId);
+      setSubmittedSearch(entry.route.submittedSearch);
+      setSearchQuery(entry.route.submittedSearch);
+      return;
+    }
+    setSecondaryView('none');
     scrollTopSmooth();
   };
 
   const handleAddMarketplaceItem = (
     product: MarketplaceProduct,
     options?: { size?: string; color?: string; quantity?: number },
-  ) => {
-    const selectedSize = options?.size ?? product.sizes[0];
+  ): boolean => {
+    if (product.availability === 'out_of_stock' || product.stockQty === 0) {
+      return false;
+    }
+    const sizeResolution = resolveSelectedSize(product, options?.size);
+    if (!sizeResolution.ok) {
+      setQuickOptionTarget({
+        product,
+        mode: 'cart',
+        initialColor: options?.color,
+        initialQuantity: options?.quantity,
+      });
+      return false;
+    }
+    const selectedSize = sizeResolution.size;
     const selectedColor = options?.color ?? product.colors[0];
     const addQty = Math.min(MAX_ITEM_QUANTITY, Math.max(1, Math.round(Number(options?.quantity) || 1)));
     const matchKey = `${product.id}__${selectedSize ?? ''}__${selectedColor ?? ''}`;
@@ -911,21 +1163,37 @@ export default function App() {
       categoryId: product.primaryCategory,
       userUid: account?.uid,
     });
-    setProducts((prev) =>
-      prev.map((p) =>
-        p.id === product.id
-          ? { ...p, stats: { ...p.stats, cartAdds: p.stats.cartAdds + 1 } }
-          : p,
-      ),
+    showToast(
+      formatI18nTemplate(getTranslations(profile.language).addedToCartToast, {
+        qty: addQty > 1 ? `${addQty}× ` : '',
+        title: localizeProductTitle(product, profile.language),
+      }),
     );
-    showToast(`Added ${addQty > 1 ? `${addQty}× ` : ''}"${product.title}" to cart.`);
+    return true;
   };
 
   const handleBuyNow = (
     product: MarketplaceProduct,
     options?: { size?: string; color?: string; quantity?: number },
   ) => {
-    handleAddMarketplaceItem(product, options);
+    if (product.availability === 'out_of_stock' || product.stockQty === 0) {
+      return;
+    }
+    const sizeResolution = resolveSelectedSize(product, options?.size);
+    if (!sizeResolution.ok) {
+      setQuickOptionTarget({
+        product,
+        mode: 'buy_now',
+        initialColor: options?.color,
+        initialQuantity: options?.quantity,
+      });
+      return;
+    }
+    const added = handleAddMarketplaceItem(product, {
+      ...options,
+      size: sizeResolution.size,
+    });
+    if (!added) return;
     setCheckoutPromo({});
     setSecondaryView('checkout');
     scrollTopSmooth();
@@ -942,7 +1210,13 @@ export default function App() {
         try {
           const updated = await updateWishlistApi(col.id, { productIds: nextIds });
           setWishlistCollections((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-          showToast(exists ? `Removed from ${col.name}.` : `Saved to ${col.name}.`);
+          const tLoc = getTranslations(profile.language);
+          showToast(
+            formatI18nTemplate(
+              exists ? tLoc.removedFromCollectionToast : tLoc.savedToCollectionToast,
+              { name: col.name },
+            ),
+          );
           return;
         } catch {
           // Fall through to local quick toggle
@@ -954,6 +1228,8 @@ export default function App() {
     setQuickWishlistIds((prev) =>
       adding ? [product.id, ...prev] : prev.filter((id) => id !== product.id),
     );
+    const tLoc = getTranslations(profile.language);
+    const localizedTitle = localizeProductTitle(product, profile.language);
     if (adding) {
       void recordAnalyticsEventApi({
         type: 'wishlist_add',
@@ -961,16 +1237,9 @@ export default function App() {
         categoryId: product.primaryCategory,
         userUid: account?.uid,
       });
-      setProducts((prev) =>
-        prev.map((p) =>
-          p.id === product.id
-            ? { ...p, stats: { ...p.stats, wishlistAdds: p.stats.wishlistAdds + 1 } }
-            : p,
-        ),
-      );
-      showToast(`Saved "${product.title}" to your wishlist.`);
+      showToast(formatI18nTemplate(tLoc.savedToWishlistToast, { title: localizedTitle }));
     } else {
-      showToast(`Removed "${product.title}" from wishlist.`);
+      showToast(formatI18nTemplate(tLoc.removedFromWishlistToast, { title: localizedTitle }));
     }
   };
 
@@ -1009,41 +1278,62 @@ export default function App() {
     setSecondaryView('studio');
   };
 
-  // Cart drawer actions
+  // Unified cart drawer actions (covers both plain shop items and custom Studio items)
   const handleUpdateMarketplaceCartQty = (id: string, delta: number) => {
-    setMarketplaceCart((prev) =>
-      prev
-        .map((it) =>
-          it.id === id
-            ? { ...it, quantity: Math.min(MAX_ITEM_QUANTITY, it.quantity + delta) }
-            : it,
-        )
-        .filter((it) => it.quantity > 0),
-    );
-    const matchingStudio = studioCart.find((it) => it.id === id);
-    if (matchingStudio) {
-      handleUpdateStudioCartQty(id, delta);
+    const existing = marketplaceCart.find((it) => it.id === id);
+    const nextQty = existing ? Math.min(MAX_ITEM_QUANTITY, existing.quantity + delta) : 0;
+    setMarketplaceCart((prev) => updateUnifiedCartItemQuantity(prev, id, delta, MAX_ITEM_QUANTITY));
+    if (existing?.studioConfig && account && !account.isLocalFallback) {
+      if (nextQty <= 0) {
+        void deleteCartItemFromFirestore(account.uid, id).catch(() => {});
+      } else {
+        void updateCartItemQtyInFirestore(account.uid, id, nextQty, existing.studioConfig.size).catch(() => {});
+      }
     }
   };
 
   const handleRemoveMarketplaceCartItem = (id: string) => {
-    setMarketplaceCart((prev) => prev.filter((it) => it.id !== id));
-    const matchingStudio = studioCart.find((it) => it.id === id);
-    if (matchingStudio) {
-      handleRemoveStudioCartItem(id);
+    const existing = marketplaceCart.find((it) => it.id === id);
+    setMarketplaceCart((prev) => removeUnifiedCartItem(prev, id));
+    if (existing?.studioConfig && account && !account.isLocalFallback) {
+      void deleteCartItemFromFirestore(account.uid, id).catch(() => {});
     }
   };
 
   const handleSaveForLater = (item: MarketplaceCartItem) => {
     setMarketplaceCart((prev) => prev.filter((it) => it.id !== item.id));
     setSavedForLater((prev) => [item, ...prev.filter((it) => it.id !== item.id)]);
-    showToast(`Saved "${item.title}" for later.`);
+    const localizedTitle = localizeProductTitle(
+      {
+        id: item.productId,
+        title: item.title,
+        garmentType: item.garmentType,
+      },
+      profile.language,
+    );
+    showToast(
+      formatI18nTemplate(getTranslations(profile.language).savedForLaterToast, {
+        title: localizedTitle,
+      }),
+    );
   };
 
   const handleMoveToCart = (item: MarketplaceCartItem) => {
     setSavedForLater((prev) => prev.filter((it) => it.id !== item.id));
     setMarketplaceCart((prev) => [item, ...prev]);
-    showToast(`Moved "${item.title}" back to cart.`);
+    const localizedTitle = localizeProductTitle(
+      {
+        id: item.productId,
+        title: item.title,
+        garmentType: item.garmentType,
+      },
+      profile.language,
+    );
+    showToast(
+      formatI18nTemplate(getTranslations(profile.language).movedToCartToast, {
+        title: localizedTitle,
+      }),
+    );
   };
 
   // Auth handlers
@@ -1057,13 +1347,14 @@ export default function App() {
     dateOfBirth: string;
     gender: Gender;
   }): Promise<{ ok: boolean; notice?: string; error?: string }> => {
+    const tLoc = getTranslations(profile.language);
     const normalizedEmail = params.email.trim().toLowerCase();
     const displayName = `${params.firstName.trim()} ${params.lastName.trim()}`.trim() || params.username.trim();
     if (!isValidEmailFormat(normalizedEmail)) {
-      return { ok: false, error: 'Please enter a valid email address.' };
+      return { ok: false, error: tLoc.authValidEmailError };
     }
     if (params.password.length < 6) {
-      return { ok: false, error: 'Password must be at least 6 characters.' };
+      return { ok: false, error: tLoc.authWeakPasswordError };
     }
 
     const updateProfileFields = () => {
@@ -1089,15 +1380,15 @@ export default function App() {
       updateProfileFields();
       await hydrateAuthenticatedMarketplaceData(newAcc);
       setSecondaryView('none');
-      showToast('Welcome to Ascent Shop!');
+      showToast(tLoc.welcomeToast);
       return {
         ok: true,
         notice: verificationSent
-          ? `Account created! Verification email sent to ${normalizedEmail}.`
-          : 'Account created successfully.',
+          ? tLoc.authAccountCreatedNotice
+          : tLoc.welcomeToast,
       };
     } catch (err) {
-      const parsed = formatAuthError(err);
+      const parsed = formatAuthError(err, profile.language);
       if (parsed.code === 'auth/operation-not-allowed') {
         try {
           const localAcc = await registerLocalCredential({
@@ -1109,10 +1400,10 @@ export default function App() {
           setAccount(localAcc);
           updateProfileFields();
           setSecondaryView('none');
-          showToast('Account created locally.');
-          return { ok: true, notice: 'Account created!' };
+          showToast(tLoc.accountCreatedLocalToast);
+          return { ok: true, notice: tLoc.accountCreatedLocalToast };
         } catch (localErr) {
-          return { ok: false, error: formatAuthError(localErr).message };
+          return { ok: false, error: formatAuthError(localErr, profile.language).message };
         }
       }
       return { ok: false, error: parsed.message };
@@ -1125,12 +1416,13 @@ export default function App() {
     _remember: boolean,
     opts?: { stayOnAdmin?: boolean },
   ): Promise<{ ok: boolean; error?: string; account?: UserAccount }> => {
+    const tLoc = getTranslations(profile.language);
     const normalizedEmail = email.trim().toLowerCase();
     if (!isValidEmailFormat(normalizedEmail)) {
-      return { ok: false, error: 'Please enter a valid email address.' };
+      return { ok: false, error: tLoc.authValidEmailError };
     }
     if (password.length < 6) {
-      return { ok: false, error: 'Password must be at least 6 characters.' };
+      return { ok: false, error: tLoc.authWeakPasswordError };
     }
 
     try {
@@ -1140,10 +1432,10 @@ export default function App() {
       if (!opts?.stayOnAdmin) {
         setSecondaryView('none');
       }
-      showToast(`Signed in as ${signedIn.displayName}`);
+      showToast(formatI18nTemplate(tLoc.signedInAsToast, { name: signedIn.displayName }));
       return { ok: true, account: signedIn };
     } catch (err) {
-      const parsed = formatAuthError(err);
+      const parsed = formatAuthError(err, profile.language);
       if (
         parsed.code === 'auth/operation-not-allowed' ||
         parsed.code === 'auth/invalid-credential' ||
@@ -1156,10 +1448,10 @@ export default function App() {
           if (!opts?.stayOnAdmin) {
             setSecondaryView('none');
           }
-          showToast(`Signed in as ${verifiedLocal.displayName}`);
+          showToast(formatI18nTemplate(tLoc.signedInAsToast, { name: verifiedLocal.displayName }));
           return { ok: true, account: verifiedLocal };
         } catch (localErr) {
-          const localParsed = formatAuthError(localErr);
+          const localParsed = formatAuthError(localErr, profile.language);
           if (
             parsed.code !== 'auth/operation-not-allowed' &&
             localParsed.code === 'auth/user-not-found'
@@ -1177,6 +1469,7 @@ export default function App() {
     stayOnAdmin?: boolean;
     loginHint?: string;
   }): Promise<{ ok: boolean; error?: string; account?: UserAccount }> => {
+    const tLoc = getTranslations(profile.language);
     try {
       const signedIn = await loginWithGoogle('male', { loginHint: opts?.loginHint });
       setAccount(signedIn);
@@ -1184,10 +1477,10 @@ export default function App() {
       if (!opts?.stayOnAdmin) {
         setSecondaryView('none');
       }
-      showToast(`Signed in with Google as ${signedIn.displayName}`);
+      showToast(formatI18nTemplate(tLoc.signedInGoogleAsToast, { name: signedIn.displayName }));
       return { ok: true, account: signedIn };
     } catch (err) {
-      return { ok: false, error: formatAuthError(err).message };
+      return { ok: false, error: formatAuthError(err, profile.language).message };
     }
   };
 
@@ -1207,7 +1500,7 @@ export default function App() {
     setTickets([]);
     setOrderMetaMap({});
     localStorage.removeItem(LOCAL_ACCOUNT_KEY);
-    showToast('Signed out.');
+    showToast(getTranslations(profile.language).signedOutToast);
   };
 
   // Preserved 3D Studio helpers
@@ -1302,40 +1595,22 @@ export default function App() {
         basePrice: breakdown.basePrice,
         customizationTotal: breakdown.customizationTotal,
       },
+      studioConfig: newItem.config,
       addedAt: Date.now(),
     };
 
-    setStudioCart((prev) => [newItem, ...prev]);
     setMarketplaceCart((prev) => [mpItem, ...prev]);
-    showToast(`Added Custom ${garmentLabel} to cart.`);
+    showToast(
+      formatI18nTemplate(getTranslations(profile.language).addedToCartToast, {
+        qty: '',
+        title: localizeGarmentLabel(studioConfig.garment, profile.language),
+      }),
+    );
 
     if (account && !account.isLocalFallback) {
       void syncCartItemToFirestore(account.uid, newItem).catch((err) => {
         console.error('Cart Firestore sync error:', err);
       });
-    }
-  };
-
-  const handleUpdateStudioCartQty = (id: string, delta: number) => {
-    const target = studioCart.find((item) => item.id === id);
-    if (!target) return;
-    const nextQty = Math.min(MAX_ITEM_QUANTITY, target.quantity + delta);
-    if (nextQty <= 0) {
-      handleRemoveStudioCartItem(id);
-      return;
-    }
-    setStudioCart((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, quantity: nextQty } : item)),
-    );
-    if (account && !account.isLocalFallback) {
-      void updateCartItemQtyInFirestore(account.uid, id, nextQty, target.config.size).catch(() => {});
-    }
-  };
-
-  const handleRemoveStudioCartItem = (id: string) => {
-    setStudioCart((prev) => prev.filter((item) => item.id !== id));
-    if (account && !account.isLocalFallback) {
-      void deleteCartItemFromFirestore(account.uid, id).catch(() => {});
     }
   };
 
@@ -1424,7 +1699,7 @@ export default function App() {
       if (account && !account.isLocalFallback) {
         void saveLookToFirestore(account.uid, saved).catch(() => {});
       }
-      showToast(`Saved look "${name}".`);
+      showToast(formatI18nTemplate(getTranslations(profile.language).savedLookToast, { name }));
     } finally {
       setSavingLook(false);
     }
@@ -1471,22 +1746,31 @@ export default function App() {
   }): Promise<OrderRecord> => {
     const now = Date.now();
     const orderNumber = `ASC-${Math.floor(100000 + Math.random() * 900000)}`;
-    const lines: OrderLineInput[] = payload.studioOnly
-      ? studioCart.map((it) => ({ id: it.id, quantity: it.quantity, config: it.config }))
-      : marketplaceCart.map((it) => {
-          const design = studioCart.find((si) => si.id === it.id);
-          if (it.customizationMeta && !design) {
-            throw new Error(`The design for "${it.title}" is missing. Remove it and add it again.`);
-          }
-          return {
-            id: it.id,
-            productId: it.productId,
-            quantity: it.quantity,
-            size: it.selectedSize,
-            color: it.selectedColor,
-            ...(design ? { config: design.config } : {}),
-          };
-        });
+    const lines: OrderLineInput[] = marketplaceCart.map((it) => {
+      if (it.customizationMeta && !it.studioConfig) {
+        const localizedTitle = localizeProductTitle(
+          {
+            id: it.productId,
+            title: it.title,
+            garmentType: it.garmentType,
+          },
+          profile.language,
+        );
+        throw new Error(
+          formatI18nTemplate(getTranslations(profile.language).missingDesignError, {
+            title: localizedTitle,
+          }),
+        );
+      }
+      return {
+        id: it.id,
+        productId: it.productId,
+        quantity: it.quantity,
+        size: it.selectedSize,
+        color: it.selectedColor,
+        ...(it.studioConfig ? { config: it.studioConfig } : {}),
+      };
+    });
     const orderedIds = new Set(lines.map((l) => l.id));
 
     const cleanPhone = sanitizePhoneForFirestore(payload.phone);
@@ -1533,7 +1817,9 @@ export default function App() {
         recordOrderInOwnerDirectory(savedOrder, account.uid).catch(() => {}),
         createOrderInFirestore(account.uid, savedOrder).catch(() => {}),
         recordInboxEmail(account.uid, emailMsg).catch(() => {}),
-        ...studioCart.filter((item) => orderedIds.has(item.id)).map((item) => deleteCartItemFromFirestore(account.uid, item.id).catch(() => {})),
+        ...marketplaceCart
+          .filter((item) => item.studioConfig && orderedIds.has(item.id))
+          .map((item) => deleteCartItemFromFirestore(account.uid, item.id).catch(() => {})),
       ]);
     } else if (account?.isLocalFallback) {
       await recordOrderInOwnerDirectory(savedOrder, account.uid).catch(() => {});
@@ -1574,9 +1860,12 @@ export default function App() {
     setOrders((prev) => [savedOrder, ...prev]);
     setAllCustomerOrders((prev) => [savedOrder, ...prev]);
     setMarketplaceCart((prev) => prev.filter((it) => !orderedIds.has(it.id)));
-    setStudioCart((prev) => prev.filter((it) => !orderedIds.has(it.id)));
     setCheckoutPromo({});
-    showToast(`Order ${savedOrder.orderNumber} placed.`);
+    showToast(
+      formatI18nTemplate(getTranslations(profile.language).orderPlacedToast, {
+        num: savedOrder.orderNumber,
+      }),
+    );
     return savedOrder;
   };
 
@@ -1618,107 +1907,171 @@ export default function App() {
       ? studioConfig.layers.find((l) => l.id === studioConfig.selectedLayerId)
       : null) ?? studioConfig.layers.find((l) => l.side === studioConfig.activeSide);
 
-  // Full-screen preserved 3D Studio mode
+  const customerGovernorate = useMemo(
+    () => getDefaultCustomerGovernorate(profile.addresses, profile.country),
+    [profile.addresses, profile.country],
+  );
+
+  const sharedCartDrawer = cartOpen ? (
+    <Suspense fallback={null}>
+      <CartDrawer
+        open={cartOpen}
+        items={marketplaceCart}
+        savedForLater={savedForLater}
+        currency={profile.currency}
+        locale={profile.language}
+        fx={fxSnapshot}
+        country={profile.country}
+        governorateOrCity={customerGovernorate}
+        settings={settings}
+        onClose={() => setCartOpen(false)}
+        onUpdateQty={handleUpdateMarketplaceCartQty}
+        onRemove={handleRemoveMarketplaceCartItem}
+        onSaveForLater={handleSaveForLater}
+        onMoveToCart={handleMoveToCart}
+        onProceedCheckout={(code, discount) => {
+          setCheckoutPromo({ code, discount });
+          setCartOpen(false);
+          setSecondaryView('checkout');
+          scrollTopSmooth();
+        }}
+      />
+    </Suspense>
+  ) : null;
+
+  const sharedToast = toastMsg ? (
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed bottom-20 left-1/2 z-[120] -translate-x-1/2 rounded-xl border border-[#2563EB]/40 bg-[#0B122E] px-4 py-2.5 text-[13px] font-semibold text-white shadow-xl lg:bottom-6"
+    >
+      {toastMsg}
+    </div>
+  ) : null;
+
+  // Full-screen preserved 3D Studio mode (shares the exact same CartDrawer, count, and CheckoutFlow)
   if (secondaryView === 'studio') {
     return (
       <>
-        <StudioView
-          config={studioConfig}
-          account={account}
-          cart={studioCart}
-          savedLooksCount={savedLooks.length}
-          activeModel3dUrl={
-            products.find((p) => p.garmentType === studioConfig.garment && p.model3dUrl)
-              ?.model3dUrl
+        <Suspense
+          fallback={
+            <div className="flex min-h-screen items-center justify-center bg-[#060A1F] text-[14px] font-semibold text-white/80">
+              {getTranslations(profile.language).loadingLabel}
+            </div>
           }
-          openArOnStart={openArOnStart.current}
-          priceOverrides={garmentPriceOverrides}
-          customizationPricing={settings.customizationPricing}
-          bulkPricingTiers={settings.bulkPricingTiers}
-          locale={profile.language}
-          currency={profile.currency}
-          fx={fxSnapshot}
-          onChangeConfig={setStudioConfig}
-          onAddToCart={handleAddStudioToCart}
-          onUpdateCartQuantity={handleUpdateStudioCartQty}
-          onRemoveCartItem={handleRemoveStudioCartItem}
-          onPlaceOrder={handlePlaceStudioOrder}
-          defaultCountry={profile.country}
-          deliveryFor={(subtotalUsd, country, governorateOrCity) =>
-            deliveryCharges(subtotalUsd, country, 'standard', settings, governorateOrCity)
-          }
-          onOpenCatalog={() => setCatalogOpen(true)}
-          onOpen3DCatalog={() => setCatalog3DOpen(true)}
-          onOpenLooksModal={(thumb) => {
-            setLooksCapturePreview(thumb);
-            setLooksModalOpen(true);
-          }}
-          onOpenSizeGuide={() => setSizeGuideOpen(true)}
-          onOpenAccountModal={() => {
-            setActiveTab('account');
-            setSecondaryView('none');
-          }}
-          onBackToWelcome={() => setSecondaryView('none')}
-        />
+        >
+          <StudioView
+            config={studioConfig}
+            account={account}
+            cart={[]}
+            unifiedCartCount={totalCartCount}
+            onOpenUnifiedCart={() => setCartOpen(true)}
+            savedLooksCount={savedLooks.length}
+            activeModel3dUrl={
+              products.find((p) => p.garmentType === studioConfig.garment && p.model3dUrl)
+                ?.model3dUrl
+            }
+            openArOnStart={openArOnStart.current}
+            priceOverrides={garmentPriceOverrides}
+            customizationPricing={settings.customizationPricing}
+            bulkPricingTiers={settings.bulkPricingTiers}
+            locale={profile.language}
+            currency={profile.currency}
+            fx={fxSnapshot}
+            onChangeConfig={setStudioConfig}
+            onAddToCart={handleAddStudioToCart}
+            onUpdateCartQuantity={handleUpdateMarketplaceCartQty}
+            onRemoveCartItem={handleRemoveMarketplaceCartItem}
+            onPlaceOrder={handlePlaceStudioOrder}
+            defaultCountry={profile.country}
+            deliveryFor={(subtotalUsd, country, governorateOrCity) =>
+              deliveryCharges(subtotalUsd, country, 'standard', settings, governorateOrCity)
+            }
+            onOpenCatalog={() => setCatalogOpen(true)}
+            onOpen3DCatalog={() => setCatalog3DOpen(true)}
+            onOpenLooksModal={(thumb) => {
+              setLooksCapturePreview(thumb);
+              setLooksModalOpen(true);
+            }}
+            onOpenSizeGuide={() => setSizeGuideOpen(true)}
+            onOpenAccountModal={() => {
+              setActiveTab('account');
+              setSecondaryView('none');
+            }}
+            onBackToWelcome={() => setSecondaryView('none')}
+          />
 
-        <Catalog40Modal
-          locale={profile.language}
-          open={catalogOpen}
-          currentColor={studioConfig.color}
-          activeDesignId={activeLayerForModal?.designId}
-          onClose={() => setCatalogOpen(false)}
-          onApplyDesign={handleApplyCatalogDesign}
-        />
+          {catalogOpen && (
+            <Catalog40Modal
+              locale={profile.language}
+              open={catalogOpen}
+              currentColor={studioConfig.color}
+              activeDesignId={activeLayerForModal?.designId}
+              onClose={() => setCatalogOpen(false)}
+              onApplyDesign={handleApplyCatalogDesign}
+            />
+          )}
 
-        <Catalog3DMockupModal
-          locale={profile.language}
-          open={catalog3DOpen}
-          initialGarment={studioConfig.garment}
-          initialColor={studioConfig.color}
-          initialToneHex={studioConfig.fabricToneHex}
-          initialSize={studioConfig.size}
-          priceOverrides={garmentPriceOverrides}
-          onClose={() => setCatalog3DOpen(false)}
-          onSelectForStudio={({ garment, color, fabricToneHex, size, side }) => {
-            setStudioConfig((prev) => ({
-              ...prev,
-              garment,
-              color,
-              fabricToneHex,
-              size,
-              activeSide: side,
-              selectedLayerId: null,
-            }));
-          }}
-        />
+          {catalog3DOpen && (
+            <Catalog3DMockupModal
+              locale={profile.language}
+              open={catalog3DOpen}
+              initialGarment={studioConfig.garment}
+              initialColor={studioConfig.color}
+              initialToneHex={studioConfig.fabricToneHex}
+              initialSize={studioConfig.size}
+              priceOverrides={garmentPriceOverrides}
+              onClose={() => setCatalog3DOpen(false)}
+              onSelectForStudio={({ garment, color, fabricToneHex, size, side }) => {
+                setStudioConfig((prev) => ({
+                  ...prev,
+                  garment,
+                  color,
+                  fabricToneHex,
+                  size,
+                  activeSide: side,
+                  selectedLayerId: null,
+                }));
+              }}
+            />
+          )}
 
-        <SizeGuideModal
-          locale={profile.language}
-          open={sizeGuideOpen}
-          garment={studioConfig.garment}
-          currentSize={studioConfig.size}
-          onSelectSize={(sz) => setStudioConfig((prev) => ({ ...prev, size: sz }))}
-          onClose={() => setSizeGuideOpen(false)}
-        />
+          {sizeGuideOpen && (
+            <SizeGuideModal
+              locale={profile.language}
+              open={sizeGuideOpen}
+              garment={studioConfig.garment}
+              currentSize={studioConfig.size}
+              onSelectSize={(sz) => setStudioConfig((prev) => ({ ...prev, size: sz }))}
+              onClose={() => setSizeGuideOpen(false)}
+            />
+          )}
 
-        <SavedLooksModal
-          locale={profile.language}
-          open={looksModalOpen}
-          looks={savedLooks}
-          currentConfig={studioConfig}
-          saving={savingLook}
-          onSaveLook={handleSaveLook}
-          onLoadLook={handleLoadLook}
-          onDeleteLook={handleDeleteLook}
-          onClose={() => setLooksModalOpen(false)}
-        />
+          {looksModalOpen && (
+            <SavedLooksModal
+              locale={profile.language}
+              open={looksModalOpen}
+              looks={savedLooks}
+              currentConfig={studioConfig}
+              saving={savingLook}
+              onSaveLook={handleSaveLook}
+              onLoadLook={handleLoadLook}
+              onDeleteLook={handleDeleteLook}
+              onClose={() => setLooksModalOpen(false)}
+            />
+          )}
+        </Suspense>
+        {sharedCartDrawer}
+        {sharedToast}
       </>
     );
   }
 
   return (
     <>
-      {showIntro && <AnimatedIntro onComplete={() => setShowIntro(false)} />}
+      {showIntro && (
+        <AnimatedIntro locale={profile.language} onComplete={() => setShowIntro(false)} />
+      )}
 
       <MarketplaceShell
         activeTab={activeTab}
@@ -1767,6 +2120,13 @@ export default function App() {
         fx={fxSnapshot}
         enabledLanguages={enabledLanguages}
       >
+        <Suspense
+          fallback={
+            <div className="mx-auto max-w-4xl py-16 text-center text-[14px] text-[#64748B] dark:text-[#94A3B8]">
+              {getTranslations(profile.language).loadingLabel}
+            </div>
+          }
+        >
         {secondaryView === 'search' ? (
           <SearchPage
             query={submittedSearch}
@@ -1776,6 +2136,13 @@ export default function App() {
             fx={fxSnapshot}
             wishlistIds={wishlistIds}
             recentSearches={recentSearches}
+            filterState={listFilters.searchFilters}
+            onChangeFilterState={(patch) =>
+              setListFilters((prev) => ({
+                ...prev,
+                searchFilters: { ...prev.searchFilters, ...patch },
+              }))
+            }
             onBack={() => setSecondaryView('none')}
             onSubmitSearch={handleSubmitSearch}
             onViewProduct={handleViewProduct}
@@ -1791,7 +2158,12 @@ export default function App() {
             locale={profile.language}
             fx={fxSnapshot}
             wishlistIds={wishlistIds}
+            filterState={getCategoryFilterState(listFilters, selectedCategoryId)}
+            onChangeFilterState={(patch) =>
+              setListFilters((prev) => updateCategoryFilterState(prev, selectedCategoryId, patch))
+            }
             onBack={() => {
+              rememberCurrentScroll();
               setActiveTab('categories');
               setSecondaryView('none');
             }}
@@ -1800,6 +2172,10 @@ export default function App() {
             onToggleWishlist={handleToggleWishlist}
             onCustomize={handleCustomizeProduct}
           />
+        ) : secondaryView === 'product_detail' && !activeProduct && productsLoading ? (
+          <div className="mx-auto max-w-4xl py-16 text-center text-[14px] text-[#64748B] dark:text-[#94A3B8]">
+            {getTranslations(profile.language).loadingLabel}
+          </div>
         ) : secondaryView === 'product_detail' && activeProduct ? (
           <ProductDetailPage
             product={activeProduct}
@@ -1807,12 +2183,15 @@ export default function App() {
             reviews={reviews.filter((r) => r.productId === activeProduct.id && r.status === 'published')}
             currency={profile.currency}
             locale={profile.language}
+            country={profile.country}
+            governorateOrCity={customerGovernorate}
+            settings={settings}
             fx={fxSnapshot}
             account={account}
             wishlistIds={wishlistIds}
             wishlistCollections={wishlistCollections}
             bulkPricingTiers={settings.bulkPricingTiers}
-            onBack={() => setSecondaryView('none')}
+            onBack={handleBackFromProduct}
             onAddToCart={handleAddMarketplaceItem}
             onBuyNow={handleBuyNow}
             onToggleWishlist={handleToggleWishlist}
@@ -1845,6 +2224,7 @@ export default function App() {
             locale={profile.language}
             fx={fxSnapshot}
             defaultCountry={profile.country}
+            defaultCity={customerGovernorate}
             account={account}
             promoCode={checkoutPromo.code}
             discountAmount={checkoutPromo.discount}
@@ -1930,6 +2310,9 @@ export default function App() {
             account={account}
             tickets={tickets}
             locale={profile.language}
+            country={profile.country}
+            governorateOrCity={customerGovernorate}
+            settings={settings}
             onTicketCreated={(t) => setTickets((prev) => [t, ...prev])}
             onTicketUpdated={(t) => setTickets((prev) => prev.map((x) => (x.id === t.id ? t : x)))}
             onToast={showToast}
@@ -1940,6 +2323,9 @@ export default function App() {
             loading={productsLoading}
             currency={profile.currency}
             locale={profile.language}
+            country={profile.country}
+            governorateOrCity={customerGovernorate}
+            settings={settings}
             fx={fxSnapshot}
             activeEvent={activeEvent}
             wishlistIds={wishlistIds}
@@ -1962,6 +2348,13 @@ export default function App() {
             locale={profile.language}
             fx={fxSnapshot}
             wishlistIds={wishlistIds}
+            filterState={listFilters.risingFilters}
+            onChangeFilterState={(patch) =>
+              setListFilters((prev) => ({
+                ...prev,
+                risingFilters: { ...prev.risingFilters, ...patch },
+              }))
+            }
             onViewProduct={handleViewProduct}
             onAddToCart={handleAddMarketplaceItem}
             onToggleWishlist={handleToggleWishlist}
@@ -1974,6 +2367,10 @@ export default function App() {
             locale={profile.language}
             fx={fxSnapshot}
             wishlistIds={wishlistIds}
+            segmentState={listFilters.trendingSegment}
+            onChangeSegment={(trendingSegment) =>
+              setListFilters((prev) => ({ ...prev, trendingSegment }))
+            }
             onViewProduct={handleViewProduct}
             onAddToCart={handleAddMarketplaceItem}
             onToggleWishlist={handleToggleWishlist}
@@ -1988,6 +2385,10 @@ export default function App() {
             locale={profile.language}
             fx={fxSnapshot}
             wishlistIds={wishlistIds}
+            sortState={listFilters.favoritesSortBy}
+            onChangeSort={(favoritesSortBy) =>
+              setListFilters((prev) => ({ ...prev, favoritesSortBy }))
+            }
             onViewProduct={handleViewProduct}
             onAddToCart={handleAddMarketplaceItem}
             onToggleWishlist={handleToggleWishlist}
@@ -2025,6 +2426,7 @@ export default function App() {
             onOpenAuth={() => setSecondaryView('welcome_auth')}
             onOpenAdmin={() => setSecondaryView('admin')}
             onOpenHelp={() => setSecondaryView('help')}
+            onReplayIntro={() => setShowIntro(true)}
             onViewProduct={handleViewProduct}
             onAddToCart={handleAddMarketplaceItem}
             onWishlistChange={setWishlistCollections}
@@ -2034,89 +2436,102 @@ export default function App() {
             onToast={showToast}
           />
         )}
+        </Suspense>
       </MarketplaceShell>
 
-      <CartDrawer
-        open={cartOpen}
-        items={marketplaceCart}
-        savedForLater={savedForLater}
+      {sharedCartDrawer}
+
+      {aiDrawerOpen && (
+        <Suspense fallback={null}>
+          <AiAssistantDrawer
+            open={aiDrawerOpen}
+            products={products}
+            currency={profile.currency}
+            locale={profile.language}
+            fx={fxSnapshot}
+            onClose={() => setAiDrawerOpen(false)}
+            onViewProduct={(p) => {
+              setAiDrawerOpen(false);
+              handleViewProduct(p);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {secondaryView === 'welcome_auth' && (
+        <Suspense fallback={null}>
+          <WelcomeAuthScreen
+            defaultCountry={resolveStoreCountry(settings.defaultCountry)}
+            locale={profile.language}
+            onClose={() => setSecondaryView('none')}
+            onContinueGuest={() => {
+              setSecondaryView('none');
+              showToast(getTranslations(profile.language).continuingAsGuestToast);
+            }}
+            onLogin={handleSignIn}
+            onRegister={handleCreateAccount}
+            onGoogleSignIn={handleGoogleSignIn}
+            onOpenAdmin={() => setSecondaryView('admin')}
+          />
+        </Suspense>
+      )}
+
+      {catalog3DOpen && (
+        <Suspense fallback={null}>
+          <Catalog3DMockupModal
+            locale={profile.language}
+            open={catalog3DOpen}
+            initialGarment={studioConfig.garment}
+            initialColor={studioConfig.color}
+            initialToneHex={studioConfig.fabricToneHex}
+            initialSize={studioConfig.size}
+            priceOverrides={garmentPriceOverrides}
+            onClose={() => setCatalog3DOpen(false)}
+            onSelectForStudio={({ garment, color, fabricToneHex, size, side }) => {
+              setStudioConfig((prev) => ({
+                ...prev,
+                garment,
+                color,
+                fabricToneHex,
+                size,
+                activeSide: side,
+                selectedLayerId: null,
+              }));
+              setSecondaryView('studio');
+            }}
+          />
+        </Suspense>
+      )}
+
+      <QuickOptionPickerModal
+        product={quickOptionTarget?.product ?? null}
+        mode={quickOptionTarget?.mode ?? 'cart'}
+        initialColor={quickOptionTarget?.initialColor}
         currency={profile.currency}
         locale={profile.language}
         fx={fxSnapshot}
-        country={profile.country}
-        settings={settings}
-        onClose={() => setCartOpen(false)}
-        onUpdateQty={handleUpdateMarketplaceCartQty}
-        onRemove={handleRemoveMarketplaceCartItem}
-        onSaveForLater={handleSaveForLater}
-        onMoveToCart={handleMoveToCart}
-        onProceedCheckout={(code, discount) => {
-          setCheckoutPromo({ code, discount });
-          setCartOpen(false);
-          setSecondaryView('checkout');
-          scrollTopSmooth();
+        onClose={() => setQuickOptionTarget(null)}
+        onConfirm={({ size, color }) => {
+          if (!quickOptionTarget) return;
+          const target = quickOptionTarget;
+          setQuickOptionTarget(null);
+          if (target.mode === 'buy_now') {
+            handleBuyNow(target.product, {
+              size,
+              color,
+              quantity: target.initialQuantity,
+            });
+          } else {
+            handleAddMarketplaceItem(target.product, {
+              size,
+              color,
+              quantity: target.initialQuantity,
+            });
+          }
         }}
       />
 
-      <AiAssistantDrawer
-        open={aiDrawerOpen}
-        products={products}
-        currency={profile.currency}
-        fx={fxSnapshot}
-        onClose={() => setAiDrawerOpen(false)}
-        onViewProduct={(p) => {
-          setAiDrawerOpen(false);
-          handleViewProduct(p);
-        }}
-      />
-
-      {secondaryView === 'welcome_auth' && (
-        <WelcomeAuthScreen
-          defaultCountry={resolveStoreCountry(settings.defaultCountry)}
-          onClose={() => setSecondaryView('none')}
-          onContinueGuest={() => {
-            setSecondaryView('none');
-            showToast('Continuing as guest.');
-          }}
-          onLogin={handleSignIn}
-          onRegister={handleCreateAccount}
-          onGoogleSignIn={handleGoogleSignIn}
-          onOpenAdmin={() => setSecondaryView('admin')}
-        />
-      )}
-
-      <Catalog3DMockupModal
-          locale={profile.language}
-        open={catalog3DOpen}
-        initialGarment={studioConfig.garment}
-        initialColor={studioConfig.color}
-        initialToneHex={studioConfig.fabricToneHex}
-        initialSize={studioConfig.size}
-        priceOverrides={garmentPriceOverrides}
-        onClose={() => setCatalog3DOpen(false)}
-        onSelectForStudio={({ garment, color, fabricToneHex, size, side }) => {
-          setStudioConfig((prev) => ({
-            ...prev,
-            garment,
-            color,
-            fabricToneHex,
-            size,
-            activeSide: side,
-            selectedLayerId: null,
-          }));
-          setSecondaryView('studio');
-        }}
-      />
-
-      {toastMsg && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-20 left-1/2 z-[120] -translate-x-1/2 rounded-xl border border-[#2563EB]/40 bg-[#0B122E] px-4 py-2.5 text-[13px] font-semibold text-white shadow-xl lg:bottom-6"
-        >
-          {toastMsg}
-        </div>
-      )}
+      {sharedToast}
     </>
   );
 }

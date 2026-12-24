@@ -11,7 +11,11 @@ import {
 } from 'lucide-react';
 import { ClothProductThumbnail } from '../ClothProductThumbnail';
 import { getTranslations } from '../../lib/i18n';
-import { localizeCategory, localizeProductTitle } from '../../lib/catalogLocalization';
+import {
+  localizeCategory,
+  localizeProductTitle,
+  localizeSubcategory,
+} from '../../lib/catalogLocalization';
 import {
   computeTrendScore,
   filterAndSortProducts,
@@ -19,6 +23,12 @@ import {
   MARKETPLACE_CATEGORIES,
 } from '../../lib/marketplace';
 import { runAiTrendDiscoveryApi } from '../../lib/marketplaceApi';
+import type {
+  CategoryFilterState,
+  FavoritesSortBy,
+  RisingFilterState,
+  TrendingSegment,
+} from '../../lib/navigationRestore';
 import type {
   CurrencyCode,
   FxRateSnapshot,
@@ -52,12 +62,31 @@ export function RisingProductsPage({
   onAddToCart,
   onToggleWishlist,
   onCustomize,
-}: SharedListProps) {
+  filterState,
+  onChangeFilterState,
+}: SharedListProps & {
+  filterState?: RisingFilterState;
+  onChangeFilterState?: (patch: Partial<RisingFilterState>) => void;
+}) {
   const t = getTranslations(locale);
-  const [category, setCategory] = useState<MarketplaceCategoryId | 'all'>('all');
-  const [maxPrice, setMaxPrice] = useState<number>(200);
-  const [minRating, setMinRating] = useState<number>(0);
-  const [sortBy, setSortBy] = useState<'popularity' | 'price_asc' | 'price_desc' | 'rating'>('popularity');
+  const [localCategory, setLocalCategory] = useState<MarketplaceCategoryId | 'all'>('all');
+  const [localMaxPrice, setLocalMaxPrice] = useState<number>(200);
+  const [localMinRating, setLocalMinRating] = useState<number>(0);
+  const [localSortBy, setLocalSortBy] = useState<'popularity' | 'price_asc' | 'price_desc' | 'rating'>('popularity');
+
+  const category = filterState ? filterState.category : localCategory;
+  const maxPrice = filterState ? filterState.maxPrice : localMaxPrice;
+  const minRating = filterState ? filterState.minRating : localMinRating;
+  const sortBy = filterState ? filterState.sortBy : localSortBy;
+
+  const setCategory = (next: MarketplaceCategoryId | 'all') =>
+    onChangeFilterState ? onChangeFilterState({ category: next }) : setLocalCategory(next);
+  const setMaxPrice = (next: number) =>
+    onChangeFilterState ? onChangeFilterState({ maxPrice: next }) : setLocalMaxPrice(next);
+  const setMinRating = (next: number) =>
+    onChangeFilterState ? onChangeFilterState({ minRating: next }) : setLocalMinRating(next);
+  const setSortBy = (next: 'popularity' | 'price_asc' | 'price_desc' | 'rating') =>
+    onChangeFilterState ? onChangeFilterState({ sortBy: next }) : setLocalSortBy(next);
 
   const hasAnyActivity = products.some((p) => computeTrendScore(p.stats) > 0);
   const filtered = useMemo(
@@ -77,7 +106,7 @@ export function RisingProductsPage({
         <div>
           <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.18em] text-[#60A5FA] uppercase">
             <TrendingUp className="h-3.5 w-3.5" />
-            Live Activity Signal
+            {t.liveActivitySignal}
           </div>
           <h1 className="mt-1.5 text-[26px] font-extrabold tracking-tight sm:text-[32px]">
             {t.navRising}
@@ -191,9 +220,18 @@ export function TrendingNowPage({
   onToggleWishlist,
   onCustomize,
   onToast,
-}: SharedListProps & { onToast: (msg: string) => void }) {
+  segmentState,
+  onChangeSegment,
+}: SharedListProps & {
+  onToast: (msg: string) => void;
+  segmentState?: TrendingSegment;
+  onChangeSegment?: (seg: TrendingSegment) => void;
+}) {
   const t = getTranslations(locale);
-  const [segment, setSegment] = useState<'all' | 'clothing' | 'electronics' | 'accessories' | 'sports' | 'home'>('all');
+  const [localSegment, setLocalSegment] = useState<TrendingSegment>('all');
+  const segment = segmentState ?? localSegment;
+  const setSegment = (next: TrendingSegment) =>
+    onChangeSegment ? onChangeSegment(next) : setLocalSegment(next);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResult, setAiResult] = useState<{
     summary: string;
@@ -231,7 +269,7 @@ export function TrendingNowPage({
       const data = await runAiTrendDiscoveryApi();
       setAiResult(data);
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'Unable to run AI Trend Discovery.');
+      setAiError(err instanceof Error ? err.message : t.aiTrendError);
     } finally {
       setAiLoading(false);
     }
@@ -241,13 +279,13 @@ export function TrendingNowPage({
     const url = window.location.href;
     try {
       if (navigator.share) {
-        await navigator.share({ title: 'Trending Now — Ascent Shop', url });
+        await navigator.share({ title: `${t.navTrending} — Ascent Shop`, url });
       } else {
         await navigator.clipboard.writeText(url);
-        onToast('Trending page link copied.');
+        onToast(t.trendingLinkCopiedToast);
       }
     } catch {
-      onToast('Share cancelled.');
+      onToast(t.shareCancelledToast);
     }
   };
 
@@ -257,7 +295,7 @@ export function TrendingNowPage({
         <div>
           <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.18em] text-[#C084FC] uppercase">
             <Flame className="h-3.5 w-3.5" />
-            AI Trend Discovery
+            {t.aiTrendDiscovery}
           </div>
           <h1 className="mt-1.5 text-[26px] font-extrabold tracking-tight sm:text-[32px]">
             {t.navTrending}
@@ -296,10 +334,10 @@ export function TrendingNowPage({
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-[15px] font-bold text-[#0F172A] dark:text-white">
-                  Live AI Trend Report
+                  {t.liveAiTrendReport}
                 </h3>
                 <span className="text-[11.5px] text-[#64748B] dark:text-[#94A3B8]">
-                  Basis: {aiResult.dataBasis}
+                  {t.basisLabel} {aiResult.dataBasis}
                 </span>
               </div>
               <p className="text-[13.5px] leading-relaxed text-[#334155] dark:text-[#CBD5E1]">
@@ -408,9 +446,18 @@ export function CustomerFavoritesPage({
   onAddToCart,
   onToggleWishlist,
   onCustomize,
-}: SharedListProps & { reviews: ReviewRecord[] }) {
+  sortState,
+  onChangeSort,
+}: SharedListProps & {
+  reviews: ReviewRecord[];
+  sortState?: FavoritesSortBy;
+  onChangeSort?: (next: FavoritesSortBy) => void;
+}) {
   const t = getTranslations(locale);
-  const [sortBy, setSortBy] = useState<'rating' | 'purchases' | 'price_asc' | 'price_desc'>('rating');
+  const [localSortBy, setLocalSortBy] = useState<FavoritesSortBy>('rating');
+  const sortBy = sortState ?? localSortBy;
+  const setSortBy = (next: FavoritesSortBy) =>
+    onChangeSort ? onChangeSort(next) : setLocalSortBy(next);
 
   const sorted = useMemo(
     () => filterAndSortProducts(products, { sortBy }),
@@ -609,15 +656,26 @@ export function CategoryDetailView({
   onAddToCart,
   onToggleWishlist,
   onCustomize,
+  filterState,
+  onChangeFilterState,
 }: SharedListProps & {
   categoryId: MarketplaceCategoryId;
   onBack: () => void;
+  filterState?: CategoryFilterState;
+  onChangeFilterState?: (patch: Partial<CategoryFilterState>) => void;
 }) {
   const t = getTranslations(locale);
   const meta = MARKETPLACE_CATEGORIES.find((c) => c.id === categoryId) ?? MARKETPLACE_CATEGORIES[0];
   const locMeta = localizeCategory(meta, locale);
-  const [sub, setSub] = useState<string>('all');
-  const [sortBy, setSortBy] = useState<'relevance' | 'price_asc' | 'price_desc' | 'newest' | 'rating'>('relevance');
+  const [localSub, setLocalSub] = useState<string>('all');
+  const [localSortBy, setLocalSortBy] = useState<CategoryFilterState['sortBy']>('relevance');
+
+  const sub = filterState ? filterState.sub : localSub;
+  const sortBy = filterState ? filterState.sortBy : localSortBy;
+  const setSub = (next: string) =>
+    onChangeFilterState ? onChangeFilterState({ sub: next }) : setLocalSub(next);
+  const setSortBy = (next: CategoryFilterState['sortBy']) =>
+    onChangeFilterState ? onChangeFilterState({ sortBy: next }) : setLocalSortBy(next);
 
   const items = useMemo(() => {
     const base = filterAndSortProducts(products, { category: categoryId, sortBy });
@@ -681,7 +739,7 @@ export function CategoryDetailView({
                 : 'border border-[#E2E8F0] bg-white dark:border-[#232E66] dark:bg-[#0B1130]'
             }`}
           >
-            {sc}
+            {localizeSubcategory(sc, locale)}
           </button>
         ))}
       </div>

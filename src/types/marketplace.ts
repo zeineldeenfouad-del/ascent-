@@ -1,4 +1,4 @@
-import type { GarmentCategory, GarmentColor, GarmentSize, GarmentType } from './studio.ts';
+import type { GarmentCategory, GarmentColor, GarmentSize, GarmentType, StudioConfig } from './studio.ts';
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -62,7 +62,19 @@ export interface MarketplaceCategoryMeta {
   description: string;
   subcategories: string[];
   accentHex: string;
-  imageKey?: 'footwear' | 'electronics' | 'watches' | 'home' | 'hero' | 'studio' | 'kidsHoodie' | 'kidsBackpack';
+  imageKey?:
+    | 'footwear'
+    | 'electronics'
+    | 'watches'
+    | 'home'
+    | 'hero'
+    | 'studio'
+    | 'kidsHoodie'
+    | 'kidsBackpack'
+    | 'beauty'
+    | 'accessories'
+    | 'gaming'
+    | 'lifestyle';
   previewGarment?: GarmentType;
 }
 
@@ -229,6 +241,7 @@ export interface MarketplaceCartItem {
     previewDataUrl?: string;
     backPreviewDataUrl?: string;
   };
+  studioConfig?: StudioConfig;
   addedAt: number;
 }
 

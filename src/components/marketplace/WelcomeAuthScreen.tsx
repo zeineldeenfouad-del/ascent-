@@ -2,14 +2,21 @@ import { useState } from 'react';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { Eye, EyeOff, Loader2, ShieldCheck, X } from 'lucide-react';
 import { auth } from '../../lib/firebase';
-import { COUNTRIES, DEFAULT_STORE_COUNTRY } from '../../lib/i18n';
-import type { CountryCode } from '../../types/marketplace';
+import {
+  COUNTRIES,
+  DEFAULT_STORE_COUNTRY,
+  getLocaleDir,
+  getTranslations,
+  localizeCountryName,
+} from '../../lib/i18n';
+import type { CountryCode, LocaleCode } from '../../types/marketplace';
 import type { Gender } from '../../types/studio';
 import { AscentLogo } from './AscentLogo';
 import { MARKETPLACE_MEDIA } from './marketplaceMedia';
 
 interface WelcomeAuthScreenProps {
   defaultCountry?: CountryCode;
+  locale?: LocaleCode;
   onClose?: () => void;
   onContinueGuest: () => void;
   onLogin: (email: string, password: string, remember: boolean) => Promise<{ ok: boolean; error?: string }>;
@@ -29,6 +36,7 @@ interface WelcomeAuthScreenProps {
 
 export function WelcomeAuthScreen({
   defaultCountry = DEFAULT_STORE_COUNTRY,
+  locale = 'en',
   onClose,
   onContinueGuest,
   onLogin,
@@ -36,6 +44,8 @@ export function WelcomeAuthScreen({
   onGoogleSignIn,
   onOpenAdmin,
 }: WelcomeAuthScreenProps) {
+  const t = getTranslations(locale);
+  const dir = getLocaleDir(locale);
   const [mode, setMode] = useState<'welcome' | 'login' | 'register' | 'forgot'>('welcome');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
@@ -67,13 +77,13 @@ export function WelcomeAuthScreen({
     setError(null);
     setNotice(null);
     if (!loginIdentifier.trim() || loginPassword.length < 6) {
-      setError('Enter your email and password (minimum 6 characters).');
+      setError(t.authEnterEmailPassError);
       return;
     }
     setLoading(true);
     try {
       const res = await onLogin(loginIdentifier.trim(), loginPassword, rememberMe);
-      if (!res.ok) setError(res.error || 'Sign-in failed.');
+      if (!res.ok) setError(res.error || t.authSignInFailed);
       else onContinueGuest();
     } finally {
       setLoading(false);
@@ -85,23 +95,23 @@ export function WelcomeAuthScreen({
     setError(null);
     setNotice(null);
     if (!firstName.trim() || !lastName.trim() || !username.trim()) {
-      setError('Please enter your first name, last name, and username.');
+      setError(t.authEnterNamesError);
       return;
     }
     if (!regEmail.includes('@')) {
-      setError('Please enter a valid email address.');
+      setError(t.authValidEmailError);
       return;
     }
     if (regPassword.length < 6) {
-      setError('Password must be at least 6 characters.');
+      setError(t.authWeakPasswordError);
       return;
     }
     if (regPassword !== confirmPassword) {
-      setError('Passwords do not match.');
+      setError(t.authPasswordMismatchError);
       return;
     }
     if (!acceptedTerms) {
-      setError('Please agree to the Terms of Service and Privacy Policy.');
+      setError(t.authAcceptTermsError);
       return;
     }
     setLoading(true);
@@ -116,9 +126,9 @@ export function WelcomeAuthScreen({
         dateOfBirth: dob,
         gender,
       });
-      if (!res.ok) setError(res.error || 'Registration failed.');
+      if (!res.ok) setError(res.error || t.authRegisterFailed);
       else {
-        setNotice(res.notice || 'Account created! Please check your email to verify.');
+        setNotice(res.notice || t.authAccountCreatedNotice);
         setTimeout(() => onContinueGuest(), 900);
       }
     } finally {
@@ -131,29 +141,29 @@ export function WelcomeAuthScreen({
     setError(null);
     setNotice(null);
     if (!resetEmail.includes('@')) {
-      setError('Enter the email address registered to your account.');
+      setError(t.authEnterResetEmailError);
       return;
     }
     setLoading(true);
     try {
       await sendPasswordResetEmail(auth, resetEmail.trim().toLowerCase());
-      setNotice('If an account exists for that email, a password reset link has been sent.');
+      setNotice(t.authResetSentNotice);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to send password reset email.');
+      setError(err instanceof Error ? err.message : t.authResetFailedError);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#060A1F]/80 p-3 backdrop-blur-md">
+    <div dir={dir} className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#060A1F]/80 p-3 backdrop-blur-md">
       <div className="ascent-sheet-in relative grid w-full max-w-4xl overflow-hidden rounded-3xl border border-white/15 bg-white shadow-2xl md:grid-cols-2 dark:bg-[#0B1130] dark:text-white">
         {onClose && (
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close authentication"
-            className="absolute top-3.5 right-3.5 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-[#F1F5F9] text-[#0F172A] hover:bg-[#E2E8F0] dark:bg-white/10 dark:text-white"
+            aria-label={t.closeLabel}
+            className="absolute top-3.5 end-3.5 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-[#F1F5F9] text-[#0F172A] hover:bg-[#E2E8F0] dark:bg-white/10 dark:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -163,23 +173,23 @@ export function WelcomeAuthScreen({
         <div className="relative hidden flex-col justify-between overflow-hidden bg-[#070C24] p-8 text-white md:flex">
           <img
             src={MARKETPLACE_MEDIA.hero}
-            alt="Ascent Shop editorial showcase"
+            alt="Ascent Shop"
             className="absolute inset-0 h-full w-full object-cover opacity-55"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#060A1F] via-[#060A1F]/70 to-[#060A1F]/55" />
           <div className="relative">
-            <AscentLogo />
+            <AscentLogo slogan={t.brandSlogan} sizeClass="h-24" />
           </div>
           <div className="relative space-y-3">
             <h2 className="text-[28px] font-extrabold leading-tight">
-              Your global style destination, powered by 3D customization.
+              {t.authHeroHeadline}
             </h2>
             <p className="text-[13.5px] text-[#CBD5E1]">
-              Sign in for synced carts, multi-collection wishlists, verified order tracking, and Ascent Rewards.
+              {t.authHeroSubtext}
             </p>
             <div className="inline-flex items-center gap-2 text-[12px] text-[#93C5FD]">
               <ShieldCheck className="h-4 w-4" />
-              <span>Firebase Authentication · No plaintext passwords stored</span>
+              <span>{t.authFirebaseNote}</span>
             </div>
           </div>
         </div>
@@ -187,7 +197,7 @@ export function WelcomeAuthScreen({
         {/* Interactive Form Column */}
         <div className="p-6 sm:p-8 max-h-[88vh] overflow-y-auto">
           <div className="mb-5 md:hidden">
-            <AscentLogo lightText={false} />
+            <AscentLogo lightText={false} slogan={t.brandSlogan} sizeClass="h-20" />
           </div>
 
           {error && (
@@ -204,10 +214,10 @@ export function WelcomeAuthScreen({
           {mode === 'welcome' && (
             <div className="space-y-4">
               <h1 className="text-[24px] font-extrabold text-[#0F172A] dark:text-white">
-                Welcome to Ascent Shop
+                {t.welcomeHeading}
               </h1>
               <p className="text-[13.5px] text-[#64748B] dark:text-[#A7B0D6]">
-                Wear your style across curated global departments and our live 3D clothing customization studio.
+                {t.welcomeSubtext}
               </p>
               <div className="space-y-2.5 pt-2">
                 <button
@@ -215,14 +225,14 @@ export function WelcomeAuthScreen({
                   onClick={() => { setError(null); setMode('login'); }}
                   className="h-11 w-full rounded-xl bg-[#2563EB] text-[14px] font-bold text-white hover:bg-[#1D4ED8]"
                 >
-                  Login to Your Account
+                  {t.loginToAccount}
                 </button>
                 <button
                   type="button"
                   onClick={() => { setError(null); setMode('register'); }}
                   className="h-11 w-full rounded-xl border border-[#2563EB] text-[14px] font-bold text-[#2563EB] hover:bg-[#EFF6FF] dark:border-[#60A5FA] dark:text-[#60A5FA] dark:hover:bg-[#121A44]"
                 >
-                  Create Account
+                  {t.createAccount}
                 </button>
                 <button
                   type="button"
@@ -233,7 +243,7 @@ export function WelcomeAuthScreen({
                     const res = await onGoogleSignIn();
                     setLoading(false);
                     if (res.ok) onContinueGuest();
-                    else setError(res.error || 'Google sign-in failed.');
+                    else setError(res.error || t.authGoogleFailedError);
                   }}
                   disabled={loading}
                   className="flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-[#CBD5E1] bg-white text-[13.5px] font-bold text-[#0F172A] shadow-sm transition hover:bg-[#F8FAFC] disabled:opacity-60 dark:border-[#2F4180] dark:bg-white dark:text-[#0F172A]"
@@ -248,14 +258,14 @@ export function WelcomeAuthScreen({
                       <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z" />
                     </svg>
                   )}
-                  <span>Continue with Google</span>
+                  <span>{t.continueWithGoogle}</span>
                 </button>
                 <button
                   type="button"
                   onClick={onContinueGuest}
                   className="h-10 w-full text-[13px] font-semibold text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-white"
                 >
-                  Continue as Guest
+                  {t.continueGuest}
                 </button>
                 {onOpenAdmin && (
                   <button
@@ -265,7 +275,7 @@ export function WelcomeAuthScreen({
                     className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-50 text-[12px] font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-200 dark:hover:bg-amber-500/20"
                   >
                     <ShieldCheck className="h-3.5 w-3.5" />
-                    <span>Store Owner? Open Admin Sign-In</span>
+                    <span>{t.storeOwnerAdminCta}</span>
                   </button>
                 )}
               </div>
@@ -274,10 +284,10 @@ export function WelcomeAuthScreen({
 
           {mode === 'login' && (
             <form onSubmit={handleLoginSubmit} className="space-y-3.5">
-              <h1 className="text-[22px] font-extrabold">Sign In</h1>
+              <h1 className="text-[22px] font-extrabold">{t.signIn}</h1>
               <div>
                 <label className="text-[12px] font-semibold text-[#475569] dark:text-[#A7B0D6]">
-                  Email address
+                  {t.emailAddress}
                 </label>
                 <input
                   type="email"
@@ -290,7 +300,7 @@ export function WelcomeAuthScreen({
               </div>
               <div>
                 <label className="text-[12px] font-semibold text-[#475569] dark:text-[#A7B0D6]">
-                  Password
+                  {t.passwordLabel}
                 </label>
                 <div className="relative mt-1">
                   <input
@@ -298,14 +308,14 @@ export function WelcomeAuthScreen({
                     required
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="Enter password"
-                    className="h-10 w-full rounded-xl border border-[#CBD5E1] bg-white pl-3 pr-10 text-[13.5px] dark:border-[#232E66] dark:bg-[#121A44]"
+                    placeholder={t.enterPasswordPlaceholder}
+                    className="h-10 w-full rounded-xl border border-[#CBD5E1] bg-white ps-3 pe-10 text-[13.5px] dark:border-[#232E66] dark:bg-[#121A44]"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-2.5 top-2.5 text-[#64748B]"
+                    aria-label={showPassword ? t.hidePasswordLabel : t.showPasswordLabel}
+                    className="absolute end-2.5 top-2.5 text-[#64748B]"
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
@@ -319,14 +329,14 @@ export function WelcomeAuthScreen({
                     onChange={(e) => setRememberMe(e.target.checked)}
                     className="accent-[#2563EB]"
                   />
-                  Remember me
+                  {t.rememberMeLabel}
                 </label>
                 <button
                   type="button"
                   onClick={() => { setResetEmail(loginIdentifier); setError(null); setMode('forgot'); }}
                   className="font-semibold text-[#2563EB] hover:underline dark:text-[#60A5FA]"
                 >
-                  Forgot password?
+                  {t.forgotPasswordLink}
                 </button>
               </div>
               <button
@@ -335,7 +345,7 @@ export function WelcomeAuthScreen({
                 className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#2563EB] text-[14px] font-bold text-white hover:bg-[#1D4ED8] disabled:opacity-60"
               >
                 {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                <span>Login</span>
+                <span>{t.loginBtn}</span>
               </button>
               <button
                 type="button"
@@ -344,16 +354,16 @@ export function WelcomeAuthScreen({
                   const res = await onGoogleSignIn();
                   setLoading(false);
                   if (res.ok) onContinueGuest();
-                  else setError(res.error || 'Google sign-in failed.');
+                  else setError(res.error || t.authGoogleFailedError);
                 }}
                 className="h-10 w-full rounded-xl border border-[#CBD5E1] text-[13px] font-semibold hover:bg-[#F8FAFC] dark:border-[#232E66] dark:hover:bg-[#121A44]"
               >
-                Sign in with Google
+                {t.signInWithGoogle}
               </button>
               <p className="pt-1 text-center text-[12.5px] text-[#64748B] dark:text-[#94A3B8]">
-                New to Ascent Shop?{' '}
+                {t.newToShopPrompt}{' '}
                 <button type="button" onClick={() => setMode('register')} className="font-semibold text-[#2563EB] hover:underline">
-                  Create Account
+                  {t.createAccount}
                 </button>
               </p>
             </form>
@@ -361,14 +371,14 @@ export function WelcomeAuthScreen({
 
           {mode === 'register' && (
             <form onSubmit={handleRegisterSubmit} className="space-y-3">
-              <h1 className="text-[22px] font-extrabold">Create Account</h1>
+              <h1 className="text-[22px] font-extrabold">{t.createAccount}</h1>
               <div className="grid grid-cols-2 gap-2.5">
                 <input
                   type="text"
                   required
                   value={firstName}
                   onChange={(e) => setFirstName(e.target.value)}
-                  placeholder="First name"
+                  placeholder={t.firstNameLabel}
                   className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
                 />
                 <input
@@ -376,7 +386,7 @@ export function WelcomeAuthScreen({
                   required
                   value={lastName}
                   onChange={(e) => setLastName(e.target.value)}
-                  placeholder="Last name"
+                  placeholder={t.lastNameLabel}
                   className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
                 />
               </div>
@@ -385,7 +395,7 @@ export function WelcomeAuthScreen({
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="Username"
+                placeholder={t.usernameLabel}
                 className="h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
               />
               <input
@@ -393,7 +403,7 @@ export function WelcomeAuthScreen({
                 required
                 value={regEmail}
                 onChange={(e) => setRegEmail(e.target.value)}
-                placeholder="Email address"
+                placeholder={t.emailAddress}
                 className="h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
               />
               <div className="grid grid-cols-2 gap-2.5">
@@ -402,7 +412,7 @@ export function WelcomeAuthScreen({
                   required
                   value={regPassword}
                   onChange={(e) => setRegPassword(e.target.value)}
-                  placeholder="Password (6+ chars)"
+                  placeholder={t.passwordMinPlaceholder}
                   className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
                 />
                 <input
@@ -410,7 +420,7 @@ export function WelcomeAuthScreen({
                   required
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Confirm password"
+                  placeholder={t.confirmPasswordPlaceholder}
                   className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
                 />
               </div>
@@ -418,11 +428,11 @@ export function WelcomeAuthScreen({
                 <select
                   value={country}
                   onChange={(e) => setCountry(e.target.value as CountryCode)}
-                  aria-label="Country"
+                  aria-label={t.countryLabel}
                   className="h-10 rounded-xl border border-[#CBD5E1] bg-white px-2.5 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
                 >
                   {COUNTRIES.map((c) => (
-                    <option key={c.code} value={c.code}>{c.name}</option>
+                    <option key={c.code} value={c.code}>{localizeCountryName(c.code, locale)}</option>
                   ))}
                 </select>
                 <input
@@ -439,13 +449,13 @@ export function WelcomeAuthScreen({
                     key={g}
                     type="button"
                     onClick={() => setGender(g)}
-                    className={`h-9 flex-1 rounded-lg border text-[12px] font-semibold capitalize ${
+                    className={`h-9 flex-1 rounded-lg border text-[12px] font-semibold ${
                       gender === g
                         ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB] dark:bg-[#121A44] dark:text-[#60A5FA]'
                         : 'border-[#CBD5E1] dark:border-[#232E66]'
                     }`}
                   >
-                    {g} fit preference
+                    {g === 'male' ? t.maleFitPref : t.femaleFitPref}
                   </button>
                 ))}
               </div>
@@ -456,7 +466,7 @@ export function WelcomeAuthScreen({
                   onChange={(e) => setAcceptedTerms(e.target.checked)}
                   className="mt-0.5 accent-[#2563EB]"
                 />
-                <span>I agree to the Ascent Shop Terms of Service and Privacy Policy. A verification email will be sent.</span>
+                <span>{t.agreeTermsLabel}</span>
               </label>
               <button
                 type="submit"
@@ -464,12 +474,12 @@ export function WelcomeAuthScreen({
                 className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#2563EB] text-[14px] font-bold text-white hover:bg-[#1D4ED8] disabled:opacity-60"
               >
                 {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                <span>Create Account</span>
+                <span>{t.createAccount}</span>
               </button>
               <p className="text-center text-[12.5px] text-[#64748B] dark:text-[#94A3B8]">
-                Already have an account?{' '}
+                {t.alreadyHaveAccountPrompt}{' '}
                 <button type="button" onClick={() => setMode('login')} className="font-semibold text-[#2563EB] hover:underline">
-                  Sign In
+                  {t.signIn}
                 </button>
               </p>
             </form>
@@ -477,9 +487,9 @@ export function WelcomeAuthScreen({
 
           {mode === 'forgot' && (
             <form onSubmit={handleResetSubmit} className="space-y-4">
-              <h1 className="text-[22px] font-extrabold">Reset Password</h1>
+              <h1 className="text-[22px] font-extrabold">{t.resetPasswordTitle}</h1>
               <p className="text-[13px] text-[#64748B] dark:text-[#A7B0D6]">
-                We&rsquo;ll send a secure account recovery link via Firebase Authentication.
+                {t.resetPasswordDesc}
               </p>
               <input
                 type="email"
@@ -494,14 +504,14 @@ export function WelcomeAuthScreen({
                 disabled={loading}
                 className="h-11 w-full rounded-xl bg-[#2563EB] text-[14px] font-bold text-white hover:bg-[#1D4ED8]"
               >
-                Send Recovery Link
+                {t.sendRecoveryLink}
               </button>
               <button
                 type="button"
                 onClick={() => setMode('login')}
                 className="w-full text-[13px] font-semibold text-[#2563EB] hover:underline"
               >
-                Back to Sign In
+                {t.backToSignIn}
               </button>
             </form>
           )}

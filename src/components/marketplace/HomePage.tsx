@@ -1,21 +1,26 @@
 import { ArrowRight, Box, ChevronRight, Clock, ShieldCheck, Sparkles, Truck, Wand2 } from 'lucide-react';
 import { ClothProductThumbnail } from '../ClothProductThumbnail';
-import { getTranslations } from '../../lib/i18n';
+import { formatI18nTemplate, getTranslations } from '../../lib/i18n';
+import { resolveDeliveryPromise } from '../../lib/deliveryPromise';
 import { localizeCategory } from '../../lib/catalogLocalization';
 import { computeTrendScore, MARKETPLACE_CATEGORIES } from '../../lib/marketplace';
 import {
   getEventBannerUrl,
   getEventDiscountPercent,
+  localizeEventBadge,
+  localizeEventName,
   type EvaluatedActiveEvent,
 } from '../../lib/events';
 import { EventAnimationOverlay } from './EventAnimationOverlay';
 import type {
+  CountryCode,
   CurrencyCode,
   FxRateSnapshot,
   LocaleCode,
   MarketplaceCategoryId,
   MarketplaceProduct,
   MarketplaceTab,
+  PlatformSettings,
 } from '../../types/marketplace';
 import { MARKETPLACE_MEDIA } from './marketplaceMedia';
 import { ProductCard, ProductCardSkeleton } from './ProductCard';
@@ -25,6 +30,9 @@ interface HomePageProps {
   loading: boolean;
   currency: CurrencyCode;
   locale: LocaleCode;
+  country?: CountryCode;
+  governorateOrCity?: string;
+  settings?: PlatformSettings;
   fx?: FxRateSnapshot | null;
   activeEvent?: EvaluatedActiveEvent | null;
   wishlistIds: Set<string>;
@@ -46,6 +54,9 @@ export function HomePage({
   loading,
   currency,
   locale,
+  country = 'IQ',
+  governorateOrCity,
+  settings,
   fx,
   activeEvent,
   wishlistIds,
@@ -62,6 +73,12 @@ export function HomePage({
   onSubmitSearch,
 }: HomePageProps) {
   const t = getTranslations(locale);
+  const deliveryPromise = resolveDeliveryPromise({
+    country,
+    governorateOrCity,
+    settings,
+    locale,
+  });
   const deals = products.filter((p) => p.isDeal).slice(0, 4);
   const newArrivals = products.filter((p) => p.isNewArrival).slice(0, 8);
   const bestSellers = [...products]
@@ -85,7 +102,7 @@ export function HomePage({
         >
           <img
             src={getEventBannerUrl(activeEvent.event)}
-            alt={activeEvent.event.name}
+            alt={localizeEventName(activeEvent.event, locale)}
             referrerPolicy="no-referrer"
             className="absolute inset-0 h-full w-full object-cover object-center"
             onError={(e) => {
@@ -106,15 +123,15 @@ export function HomePage({
                   className="inline-block rounded-lg px-2.5 py-0.5 text-[10.5px] font-extrabold tracking-widest text-white uppercase shadow-sm"
                   style={{ backgroundColor: activeEvent.event.theme.accentHex }}
                 >
-                  {activeEvent.event.promoBadge}
+                  {localizeEventBadge(activeEvent.event, locale)}
                 </span>
                 {getEventDiscountPercent(activeEvent.event) > 0 && (
                   <span className="inline-block rounded-lg bg-[#16A34A] px-2.5 py-0.5 text-[10.5px] font-extrabold tracking-wider text-white uppercase shadow-sm">
-                    {getEventDiscountPercent(activeEvent.event)}% OFF ALL ITEMS
+                    {formatI18nTemplate(t.offAllItems, { n: getEventDiscountPercent(activeEvent.event) })}
                   </span>
                 )}
                 <span className="text-[11px] font-semibold tracking-wider text-white/85 uppercase">
-                  {t.seasonalEventLabel} · {activeEvent.event.name}
+                  {t.seasonalEventLabel} · {localizeEventName(activeEvent.event, locale)}
                 </span>
               </div>
               <h2 className="mt-2.5 text-[22px] font-extrabold leading-tight sm:text-[30px]">
@@ -131,7 +148,7 @@ export function HomePage({
                   onClick={() => onSubmitSearch('sale')}
                   className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-white/30 bg-white/15 px-4 text-[13px] font-bold text-white backdrop-blur-sm transition hover:bg-white/25"
                 >
-                  <span>Shop Event Deals ({deals.length})</span>
+                  <span>{formatI18nTemplate(t.shopEventDeals, { n: deals.length })}</span>
                 </button>
               )}
               <button
@@ -217,18 +234,14 @@ export function HomePage({
         {[
           {
             icon: Truck,
-            title:
-              locale === 'ar'
-                ? 'توصيل موثوق ومتابع'
-                : locale === 'ckb'
-                  ? 'گەیاندنی خێرا و متمانەپێکراو'
-                  : 'Tracked Global Shipping',
-            desc:
-              locale === 'ar'
-                ? 'توصيل لجميع محافظات العراق وخارجها مع تتبع مباشر'
-                : locale === 'ckb'
-                  ? 'گەیاندن بۆ هەموو پارێزگاکانی عێراق و دەرەوە بە شوێنپێهەڵگرتن'
-                  : 'Delivered to 10+ countries with live order milestones',
+            title: formatI18nTemplate(t.homeDeliveryPromiseTitle, {
+              n: deliveryPromise.codCountries.count,
+            }),
+            desc: formatI18nTemplate(t.homeDeliveryPromiseDesc, {
+              estimate: deliveryPromise.estimate,
+              destination: deliveryPromise.destinationLabel,
+              countries: deliveryPromise.codCountries.formattedList,
+            }),
           },
           {
             icon: ShieldCheck,

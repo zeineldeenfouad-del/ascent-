@@ -85,6 +85,143 @@ export function applyEventDiscountToPrice(
   return Math.max(0.5, Math.round(safeBase * (1 - pct / 100) * 100) / 100);
 }
 
+export const EVENT_NAME_LOCALIZATION: Record<string, { ar: string; ckb: string }> = {
+  christmas: { ar: 'عيد الميلاد', ckb: 'کریسمس' },
+  new_year: { ar: 'رأس السنة', ckb: 'ساڵی نوێ' },
+  valentines_day: { ar: 'عيد الحب', ckb: 'ڤالانتاین' },
+  ramadan: { ar: 'رمضان', ckb: 'ڕەمەزان' },
+  eid_al_fitr: { ar: 'عيد الفطر', ckb: 'جەژنی ڕەمەزان' },
+  eid_al_adha: { ar: 'عيد الأضحى', ckb: 'جەژنی قوربان' },
+  nowruz: { ar: 'نوروز', ckb: 'نەورۆز' },
+  kurdish_flag_day: { ar: 'يوم العلم الكردستاني', ckb: 'ڕۆژی ئاڵای کوردستان' },
+  kurdish_celebrations: { ar: 'احتفالات كردستان', ckb: 'بۆنەکانی کوردستان' },
+  iraqi_national_day: { ar: 'اليوم الوطني العراقي', ckb: 'ڕۆژی نیشتمانیی عێراق' },
+  halloween: { ar: 'هالوين', ckb: 'هالۆوین' },
+  black_friday: { ar: 'الجمعة السوداء', ckb: 'هەینی ڕەش' },
+  cyber_monday: { ar: 'الاثنين الإلكتروني', ckb: 'دووشەممەی ئەلیکترۆنی' },
+  singles_day: { ar: 'مهرجان 11.11', ckb: 'فێستیڤاڵی 11.11' },
+  mothers_day: { ar: 'عيد الأم', ckb: 'ڕۆژی دایک' },
+  fathers_day: { ar: 'عيد الأب', ckb: 'ڕۆژی باوک' },
+  womens_day: { ar: 'اليوم العالمي للمرأة', ckb: 'ڕۆژی جیهانی ژنان' },
+  childrens_day: { ar: 'يوم الطفل العالمي', ckb: 'ڕۆژی جیهانی منداڵان' },
+  easter: { ar: 'عيد الفصح', ckb: 'جەژنی ئیستەر' },
+  back_to_school: { ar: 'العودة إلى المدارس', ckb: 'گەڕانەوە بۆ قوتابخانە' },
+  summer_sale: { ar: 'تخفيضات الصيف', ckb: 'داشکاندنی هاوینە' },
+  winter_sale: { ar: 'تخفيضات الشتاء', ckb: 'داشکاندنی زستانە' },
+};
+
+export const EVENT_BADGE_LOCALIZATION: Record<string, { ar: string; ckb: string }> = {
+  christmas: { ar: 'مختارات الأعياد', ckb: 'هەڵبژاردەی جەژن' },
+  new_year: { ar: 'رأس السنة', ckb: 'ساڵی نوێ' },
+  valentines_day: { ar: 'عيد الحب', ckb: 'ڤالانتاین' },
+  ramadan: { ar: 'رمضان', ckb: 'ڕەمەزان' },
+  eid_al_fitr: { ar: 'عيد الفطر', ckb: 'جەژنی ڕەمەزان' },
+  eid_al_adha: { ar: 'عيد الأضحى', ckb: 'جەژنی قوربان' },
+  nowruz: { ar: 'نوروز', ckb: 'نەورۆز' },
+  kurdish_flag_day: { ar: 'يوم العلم', ckb: 'ڕۆژی ئاڵا' },
+  kurdish_celebrations: { ar: 'كردستان', ckb: 'کوردستان' },
+  iraqi_national_day: { ar: 'يوم العراق', ckb: 'ڕۆژی عێراق' },
+  halloween: { ar: 'هالوين', ckb: 'هالۆوین' },
+  black_friday: { ar: 'الجمعة السوداء', ckb: 'هەینی ڕەش' },
+  cyber_monday: { ar: 'الاثنين الإلكتروني', ckb: 'دووشەممەی ئەلیکترۆنی' },
+  singles_day: { ar: '11.11', ckb: '11.11' },
+  mothers_day: { ar: 'عيد الأم', ckb: 'ڕۆژی دایک' },
+  fathers_day: { ar: 'عيد الأب', ckb: 'ڕۆژی باوک' },
+  womens_day: { ar: 'يوم المرأة', ckb: 'ڕۆژی ژنان' },
+  childrens_day: { ar: 'يوم الطفل', ckb: 'ڕۆژی منداڵان' },
+  easter: { ar: 'عيد الفصح', ckb: 'ئیستەر' },
+  back_to_school: { ar: 'العودة للمدارس', ckb: 'گەڕانەوە بۆ قوتابخانە' },
+  summer_sale: { ar: 'عروض الصيف', ckb: 'داشکاندنی هاوین' },
+  winter_sale: { ar: 'عروض الشتاء', ckb: 'داشکاندنی زستان' },
+};
+
+export function localizeEventName(
+  event: Pick<StoreEventConfig, 'id' | 'name'>,
+  locale: LocaleCode,
+): string {
+  if (locale === 'en') return event.name;
+  const def = DEFAULT_STORE_EVENTS.find((d) => d.id === event.id);
+  if (def && event.name.trim().toLowerCase() === def.name.trim().toLowerCase()) {
+    return EVENT_NAME_LOCALIZATION[event.id]?.[locale] ?? event.name;
+  }
+  const byName = DEFAULT_STORE_EVENTS.find(
+    (d) => d.name.trim().toLowerCase() === event.name.trim().toLowerCase(),
+  );
+  if (byName) {
+    return EVENT_NAME_LOCALIZATION[byName.id]?.[locale] ?? event.name;
+  }
+  return event.name;
+}
+
+export function localizeEventBadge(
+  event: Pick<StoreEventConfig, 'id' | 'promoBadge'>,
+  locale: LocaleCode,
+): string {
+  if (locale === 'en') return event.promoBadge;
+  const def = DEFAULT_STORE_EVENTS.find((d) => d.id === event.id);
+  if (def && event.promoBadge.trim().toUpperCase() === def.promoBadge.trim().toUpperCase()) {
+    return EVENT_BADGE_LOCALIZATION[event.id]?.[locale] ?? event.promoBadge;
+  }
+  if (event.promoBadge.trim().toUpperCase() === 'EVENT') {
+    return locale === 'ar' ? 'فعالية' : 'بۆنە';
+  }
+  return event.promoBadge;
+}
+
+export function localizeDealLabel(
+  dealLabel: string | undefined,
+  locale: LocaleCode,
+): string | undefined {
+  if (!dealLabel || locale === 'en') return dealLabel;
+  const trimmed = dealLabel.trim();
+  if (!trimmed) return dealLabel;
+
+  // Match "${EventName} −${pct}%" or "${EventName} -${pct}%"
+  const suffixMatch = trimmed.match(/^(.+?)\s*[−-]\s*(\d+)%$/);
+  if (suffixMatch) {
+    const rawName = suffixMatch[1].trim();
+    const pct = suffixMatch[2];
+    const matchedEv = DEFAULT_STORE_EVENTS.find(
+      (d) => d.name.toLowerCase() === rawName.toLowerCase(),
+    );
+    const localizedName = matchedEv
+      ? (EVENT_NAME_LOCALIZATION[matchedEv.id]?.[locale] ?? rawName)
+      : rawName;
+    return `${localizedName} −${pct}%`;
+  }
+
+  // Match "${pct}% OFF · ${EventName}"
+  const prefixMatch = trimmed.match(/^(\d+)%\s*OFF\s*[·-]\s*(.+)$/i);
+  if (prefixMatch) {
+    const pct = prefixMatch[1];
+    const rawName = prefixMatch[2].trim();
+    const matchedEv = DEFAULT_STORE_EVENTS.find(
+      (d) => d.name.toLowerCase() === rawName.toLowerCase(),
+    );
+    const localizedName = matchedEv
+      ? (EVENT_NAME_LOCALIZATION[matchedEv.id]?.[locale] ?? rawName)
+      : rawName;
+    return locale === 'ar'
+      ? `خصم ${pct}% · ${localizedName}`
+      : `داشکاندن ${pct}% · ${localizedName}`;
+  }
+
+  // Match generic "${pct}% OFF"
+  const pctOffMatch = trimmed.match(/^(\d+)%\s*OFF$/i);
+  if (pctOffMatch) {
+    return locale === 'ar' ? `خصم ${pctOffMatch[1]}%` : `داشکاندن ${pctOffMatch[1]}%`;
+  }
+
+  const lower = trimmed.toLowerCase();
+  if (lower === 'sale' || lower === 'deal' || lower === 'hot deal') {
+    return locale === 'ar' ? 'عرض خاص' : 'ئۆفەری تایبەت';
+  }
+  if (lower === 'limited offer' || lower === 'flash sale') {
+    return locale === 'ar' ? 'عرض لفترة محدودة' : 'ئۆفەری کاتی سنووردار';
+  }
+  return dealLabel;
+}
+
 /**
  * Dynamically applies an active event's sitewide discount to a product WITHOUT mutating stored catalog prices,
  * so switching the event OFF immediately restores every item's original price.

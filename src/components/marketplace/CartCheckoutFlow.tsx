@@ -15,8 +15,19 @@ import {
 } from 'lucide-react';
 import { ClothProductThumbnail } from '../ClothProductThumbnail';
 import { validatePromoCodeApi } from '../../lib/backendApi';
-import { COD_COUNTRIES, formatMoney, getCountryConfig, getTranslations, orderableCountry } from '../../lib/i18n';
+import {
+  COD_COUNTRIES,
+  formatI18nTemplate,
+  formatMoney,
+  getCountryConfig,
+  getTranslations,
+  localizeCountryName,
+  localizeCountryRegion,
+  localizeShippingDays,
+  orderableCountry,
+} from '../../lib/i18n';
 import { localizeColorName, localizeProductTitle } from '../../lib/catalogLocalization';
+import { resolveDeliveryPromise } from '../../lib/deliveryPromise';
 import { getIraqGovernorateLabel, IRAQ_GOVERNORATES } from '../../lib/deliveryZones';
 import { calculateBulkLinePricing, MAX_ITEM_QUANTITY } from '../../lib/pricing';
 import type {
@@ -37,6 +48,7 @@ interface CartDrawerProps {
   locale?: LocaleCode;
   fx?: FxRateSnapshot | null;
   country: CountryCode;
+  governorateOrCity?: string;
   settings: PlatformSettings;
   onClose: () => void;
   onUpdateQty: (id: string, delta: number) => void;
@@ -54,6 +66,7 @@ export function CartDrawer({
   locale = 'en',
   fx,
   country,
+  governorateOrCity,
   settings,
   onClose,
   onUpdateQty,
@@ -81,7 +94,12 @@ export function CartDrawer({
   }));
   const bulkSavings = Math.round(lineQuotes.reduce((s, q) => s + q.bulk.bulkSavingsUsd, 0) * 100) / 100;
   const subtotal = Math.round(lineQuotes.reduce((s, q) => s + q.bulk.lineSubtotal, 0) * 100) / 100;
-  const countryCfg = getCountryConfig(country);
+  const deliveryPromise = resolveDeliveryPromise({
+    country,
+    governorateOrCity,
+    settings,
+    locale,
+  });
   const shipping =
     items.length === 0 ? 0 : deliveryCharges(subtotal, country, 'standard', settings).shippingUsd;
   const discount = promoResult?.valid ? promoResult.discountAmount : 0;
@@ -116,7 +134,7 @@ export function CartDrawer({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close cart"
+            aria-label={t.closeCartLabel}
             className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-[#F1F5F9] dark:hover:bg-white/10"
           >
             <X className="h-5 w-5" />
@@ -143,14 +161,16 @@ export function CartDrawer({
                 key={item.id}
                 className="flex gap-3 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 dark:border-[#232E66] dark:bg-[#121A44]"
               >
-                <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-[#070C24]">
+                <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-[#F4F6F9]">
                   {item.imageUrl ? (
                     <img src={item.imageUrl} alt={displayTitle} className="h-full w-full object-cover" />
                   ) : item.garmentType ? (
                     <ClothProductThumbnail
                       garment={item.garmentType}
-                      color={item.customizationMeta?.color ?? 'black'}
-                      className="h-full w-full object-cover"
+                      color={item.customizationMeta?.color ?? (item.selectedColor?.toLowerCase().includes('white') ? 'white' : 'black')}
+                      toneHex={item.customizationMeta?.fabricToneHex}
+                      alt={displayTitle}
+                      className="h-full w-full object-contain"
                     />
                   ) : null}
                 </div>
@@ -173,7 +193,10 @@ export function CartDrawer({
                       </span>
                       {bulk.discountPercent > 0 && (
                         <span className="text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400">
-                          −{bulk.discountPercent}% bulk ({formatMoney(bulk.effectiveUnitPrice, currency, fxOpts)}/ea)
+                          {formatI18nTemplate(t.bulkLineTag, {
+                            pct: bulk.discountPercent,
+                            price: formatMoney(bulk.effectiveUnitPrice, currency, fxOpts),
+                          })}
                         </span>
                       )}
                     </div>
@@ -181,7 +204,7 @@ export function CartDrawer({
                       <button
                         type="button"
                         onClick={() => onUpdateQty(item.id, -1)}
-                        aria-label="Decrease quantity"
+                        aria-label={t.decreaseQuantity}
                         className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#CBD5E1] bg-white dark:border-[#232E66] dark:bg-[#0B1130]"
                       >
                         <Minus className="h-3 w-3" />
@@ -199,14 +222,14 @@ export function CartDrawer({
                           const delta = next - item.quantity;
                           if (delta !== 0) onUpdateQty(item.id, delta);
                         }}
-                        aria-label="Item quantity"
+                        aria-label={t.itemQuantityLabel}
                         className="h-7 w-12 rounded-lg border border-[#CBD5E1] bg-white text-center font-mono-tabular text-[12px] font-semibold dark:border-[#232E66] dark:bg-[#0B1130]"
                       />
                       <button
                         type="button"
                         onClick={() => onUpdateQty(item.id, 1)}
                         disabled={item.quantity >= MAX_ITEM_QUANTITY}
-                        aria-label="Increase quantity"
+                        aria-label={t.increaseQuantity}
                         className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#CBD5E1] bg-white disabled:opacity-40 dark:border-[#232E66] dark:bg-[#0B1130]"
                       >
                         <Plus className="h-3 w-3" />
@@ -214,8 +237,8 @@ export function CartDrawer({
                       <button
                         type="button"
                         onClick={() => onSaveForLater(item)}
-                        title="Save for later"
-                        aria-label="Save for later"
+                        title={t.saveForLater}
+                        aria-label={t.saveForLater}
                         className="ml-1 flex h-7 w-7 items-center justify-center rounded-lg text-[#64748B] hover:text-[#2563EB]"
                       >
                         <Bookmark className="h-3.5 w-3.5" />
@@ -223,8 +246,8 @@ export function CartDrawer({
                       <button
                         type="button"
                         onClick={() => onRemove(item.id)}
-                        title="Remove"
-                        aria-label="Remove item"
+                        title={t.remove}
+                        aria-label={t.remove}
                         className="flex h-7 w-7 items-center justify-center rounded-lg text-[#64748B] hover:text-red-500"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -314,7 +337,7 @@ export function CartDrawer({
               )}
               <div className="flex justify-between">
                 <span className="text-[#64748B] dark:text-[#A7B0D6]">
-                  {t.shipping} ({countryCfg.name})
+                  {t.shipping} ({deliveryPromise.destinationLabel})
                 </span>
                 <span className="font-mono-tabular font-semibold">
                   {shipping === 0 ? t.freeLabel : formatMoney(shipping, currency, fxOpts)}
@@ -341,7 +364,7 @@ export function CartDrawer({
                 </div>
               )}
               <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-                Estimated delivery: {countryCfg.shippingDays}
+                {t.estimatedDelivery}: {deliveryPromise.estimateWithDestination}
               </p>
             </div>
 
@@ -365,6 +388,7 @@ interface CheckoutFlowProps {
   locale?: LocaleCode;
   fx?: FxRateSnapshot | null;
   defaultCountry: CountryCode;
+  defaultCity?: string;
   account: UserAccount | null;
   promoCode?: string;
   discountAmount?: number;
@@ -400,6 +424,7 @@ export function CheckoutFlow({
   locale = 'en',
   fx,
   defaultCountry,
+  defaultCity,
   account,
   promoCode,
   discountAmount = 0,
@@ -415,7 +440,7 @@ export function CheckoutFlow({
   const [customerEmail, setCustomerEmail] = useState(account?.email ?? '');
   const [phone, setPhone] = useState(account?.phone ?? '');
   const [street, setStreet] = useState('');
-  const [city, setCity] = useState('');
+  const [city, setCity] = useState(defaultCity ?? '');
   const [country, setCountry] = useState<CountryCode>(orderableCountry(defaultCountry));
   const [shippingMethod, setShippingMethod] = useState<'standard' | 'express'>('standard');
   const [submitting, setSubmitting] = useState(false);
@@ -423,6 +448,12 @@ export function CheckoutFlow({
   const [placedOrder, setPlacedOrder] = useState<OrderRecord | null>(null);
 
   const countryCfg = getCountryConfig(country);
+  const deliveryPromise = resolveDeliveryPromise({
+    country,
+    governorateOrCity: city,
+    settings,
+    locale,
+  });
   const checkoutLineQuotes = items.map((it) => ({
     item: it,
     bulk: calculateBulkLinePricing(it.price, it.quantity, settings.bulkPricingTiers),
@@ -431,7 +462,7 @@ export function CheckoutFlow({
     Math.round(checkoutLineQuotes.reduce((s, q) => s + q.bulk.bulkSavingsUsd, 0) * 100) / 100;
   const subtotal =
     Math.round(checkoutLineQuotes.reduce((s, q) => s + q.bulk.lineSubtotal, 0) * 100) / 100;
-  const { shippingUsd, taxUsd, estimatedDelivery: zoneEstimatedDelivery } = deliveryCharges(
+  const { shippingUsd, taxUsd } = deliveryCharges(
     subtotal,
     country,
     shippingMethod,
@@ -459,7 +490,7 @@ export function CheckoutFlow({
       setPlacedOrder(order);
       setStep(5);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Order could not be placed. Please retry.');
+      setError(err instanceof Error ? err.message : t.checkoutOrderFailed);
     } finally {
       setSubmitting(false);
     }
@@ -542,7 +573,7 @@ export function CheckoutFlow({
               type="button"
               onClick={() => {
                 if (!customerName.trim() || !customerEmail.includes('@') || phone.replace(/\D/g, '').length < 7) {
-                  setError('Please enter your name, a valid email, and a valid phone number.');
+                  setError(t.checkoutContactError);
                   return;
                 }
                 setError(null);
@@ -564,7 +595,9 @@ export function CheckoutFlow({
               className="h-11 w-full rounded-xl border border-[#CBD5E1] bg-white px-3.5 text-[14px] dark:border-[#232E66] dark:bg-[#121A44]"
             >
               {COD_COUNTRIES.map((c) => (
-                <option key={c.code} value={c.code}>{c.name} ({c.region})</option>
+                <option key={c.code} value={c.code}>
+                  {localizeCountryName(c.code, locale)} ({localizeCountryRegion(c.code, locale)})
+                </option>
               ))}
             </select>
             {country === 'IQ' ? (
@@ -582,7 +615,9 @@ export function CheckoutFlow({
                       zoneCfg && typeof zoneCfg.feeUsd === 'number'
                         ? ` · ${formatMoney(zoneCfg.feeUsd, currency, fxOpts)}`
                         : '';
-                    const etaNote = zoneCfg?.estimatedDelivery ? ` · ${zoneCfg.estimatedDelivery}` : '';
+                    const etaNote = zoneCfg?.estimatedDelivery
+                      ? ` · ${localizeShippingDays(zoneCfg.estimatedDelivery, locale)}`
+                      : '';
                     return (
                       <option key={gov.id} value={gov.nameEn}>
                         {getIraqGovernorateLabel(gov, locale)}
@@ -592,11 +627,9 @@ export function CheckoutFlow({
                     );
                   })}
                 </select>
-                {zoneEstimatedDelivery && (
-                  <p className="text-[12px] font-medium text-[#475569] dark:text-[#A7B0D6]">
-                    {t.estimatedDelivery}: {zoneEstimatedDelivery}
-                  </p>
-                )}
+                <p className="text-[12px] font-medium text-[#475569] dark:text-[#A7B0D6]">
+                  {t.estimatedDelivery}: {deliveryPromise.estimateWithDestination}
+                </p>
               </div>
             ) : (
               <input
@@ -620,7 +653,7 @@ export function CheckoutFlow({
                 type="button"
                 onClick={() => {
                   if (city.trim().length < 2 || street.trim().length < 4) {
-                    setError('Please enter a complete city and street address.');
+                    setError(t.checkoutAddressError);
                     return;
                   }
                   setError(null);
@@ -638,22 +671,28 @@ export function CheckoutFlow({
           <div className="space-y-4">
             <h2 className="text-[20px] font-extrabold">3. {t.stepDelivery}</h2>
             <div className="space-y-2.5">
-              {[
-                {
-                  id: 'standard' as const,
-                  title: t.standardDelivery,
-                  desc: zoneEstimatedDelivery
-                    ? `${zoneEstimatedDelivery} · ${city || countryCfg.name}`
-                    : `${countryCfg.shippingDays} · ${countryCfg.name}`,
-                  cost: deliveryCharges(subtotal, country, 'standard', settings, city).shippingUsd,
-                },
-                {
-                  id: 'express' as const,
-                  title: t.expressDelivery,
-                  desc: `${countryCfg.name}`,
-                  cost: deliveryCharges(subtotal, country, 'express', settings, city).shippingUsd,
-                },
-              ].map((opt) => (
+              {(() => {
+                const localizedCountry = localizeCountryName(countryCfg.code, locale);
+                const matchedGov =
+                  country === 'IQ'
+                    ? IRAQ_GOVERNORATES.find((g) => g.nameEn.toLowerCase() === city.trim().toLowerCase())
+                    : undefined;
+                const displayCity = matchedGov ? getIraqGovernorateLabel(matchedGov, locale) : city;
+                return [
+                  {
+                    id: 'standard' as const,
+                    title: t.standardDelivery,
+                    desc: deliveryPromise.estimateWithDestination,
+                    cost: deliveryCharges(subtotal, country, 'standard', settings, city).shippingUsd,
+                  },
+                  {
+                    id: 'express' as const,
+                    title: t.expressDelivery,
+                    desc: `${displayCity ? `${displayCity} · ` : ''}${localizedCountry}`,
+                    cost: deliveryCharges(subtotal, country, 'express', settings, city).shippingUsd,
+                  },
+                ];
+              })().map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
@@ -711,14 +750,14 @@ export function CheckoutFlow({
             <h2 className="text-[20px] font-extrabold">5. {t.stepReview}</h2>
             <div className="rounded-xl bg-[#F8FAFC] p-4 text-[13px] space-y-1 dark:bg-[#121A44]">
               <div><span className="text-[#64748B]">{t.fullName}:</span> <strong>{customerName}</strong> ({phone})</div>
-              <div><span className="text-[#64748B]">{t.shippingAddress}:</span> {street}, {city}, {countryCfg.name}</div>
+              <div><span className="text-[#64748B]">{t.shippingAddress}:</span> {street}, {city}, {localizeCountryName(countryCfg.code, locale)}</div>
               <div><span className="text-[#64748B]">{t.stepPayment}:</span> {t.cashOnDelivery}</div>
             </div>
             <div className="divide-y divide-[#E2E8F0] dark:divide-[#232E66]">
               {checkoutLineQuotes.map(({ item: it, bulk }) => (
                 <div key={it.id} className="flex justify-between py-2.5 text-[13px]">
                   <span>
-                    {it.quantity}× {localizeProductTitle({ id: it.productId, title: it.title, garmentType: it.garmentType }, locale)} ({it.selectedSize || 'Standard'})
+                    {it.quantity}× {localizeProductTitle({ id: it.productId, title: it.title, garmentType: it.garmentType }, locale)} ({it.selectedSize || t.standardSizeLabel})
                     {bulk.discountPercent > 0 && (
                       <span className="ms-1.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
                         −{bulk.discountPercent}% {t.offBulk}
@@ -734,7 +773,7 @@ export function CheckoutFlow({
             <div className="space-y-1 border-t border-[#E2E8F0] pt-3 text-[13.5px] dark:border-[#232E66]">
               {bulkSavingsUsd > 0 && (
                 <div className="flex justify-between text-emerald-600">
-                  <span>Bulk Order Savings</span>
+                  <span>{t.bulkSavingsLabel}</span>
                   <span className="font-mono-tabular">−{formatMoney(bulkSavingsUsd, currency, fxOpts)}</span>
                 </div>
               )}
@@ -759,7 +798,7 @@ export function CheckoutFlow({
                 </div>
                 {fx.lastUpdatedAt && (
                   <div className="mt-0.5 text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-                    Updated: {new Date(fx.lastUpdatedAt).toLocaleString()}
+                    {t.updatedLabel} {new Date(fx.lastUpdatedAt).toLocaleString()}
                   </div>
                 )}
                 {fx.isStale && (
@@ -771,7 +810,7 @@ export function CheckoutFlow({
             )}
             <div className="inline-flex items-center gap-1.5 text-[12px] text-[#64748B] dark:text-[#A7B0D6]">
               <ShieldCheck className="h-4 w-4 text-emerald-500" />
-              <span>Totals are recomputed and verified on the Ascent Shop server.</span>
+              <span>{t.serverVerifiedTotalsNote}</span>
             </div>
             <div className="flex gap-3">
               <button type="button" onClick={() => setStep(3)} className="h-11 rounded-xl border border-[#CBD5E1] px-5 font-semibold dark:border-[#232E66]">{t.previousStep}</button>

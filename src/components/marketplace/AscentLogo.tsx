@@ -1,49 +1,32 @@
+export const EXACT_ASCENT_LOGO_SRC = '/assets/aistudio/Crowned_Ascent_Shop_Logo_e30a3a7b.png';
+
 export function AscentLogo({
   compact = false,
-  lightText = true,
+  lightText: _lightText = true,
   slogan,
-  wordmarkClass = '',
+  wordmarkClass: _wordmarkClass = '',
+  sizeClass,
 }: {
   compact?: boolean;
   lightText?: boolean;
   slogan?: string;
-  /** Extra classes for the name beside the mark, e.g. to hide it on very narrow phones. */
+  /** Kept for backwards-compatible caller signatures. */
   wordmarkClass?: string;
+  /** Optional explicit height/width Tailwind classes for layout placement. */
+  sizeClass?: string;
 }) {
+  const heightClass = sizeClass ?? (compact ? 'h-11 sm:h-12' : 'h-14 sm:h-16');
+
   return (
-    <div className="inline-flex items-center gap-2.5 shrink-0 select-none">
-      <div className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#2563EB] via-[#4F46E5] to-[#7C3AED] shadow-md shadow-[#2563EB]/25">
-        <svg viewBox="0 0 32 32" className="h-5 w-5 text-white" fill="none" aria-hidden="true">
-          <path
-            d="M16 4L27 26H21.5L16 14.5L10.5 26H5L16 4Z"
-            fill="currentColor"
-          />
-          <path
-            d="M11.5 22.5H20.5"
-            stroke="#93C5FD"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-          />
-        </svg>
-      </div>
-      <div className={`leading-none ${wordmarkClass}`}>
-        <div
-          className={`text-[15px] font-extrabold tracking-[0.09em] whitespace-nowrap ${
-            lightText ? 'text-white' : 'text-[#0F172A] dark:text-white'
-          }`}
-        >
-          ASCENT <span className="text-[#60A5FA]">SHOP</span>
-        </div>
-        {!compact && (
-          <div
-            className={`mt-1 text-[9.5px] font-semibold tracking-[0.18em] whitespace-nowrap ${
-              lightText ? 'text-[#CBD5E1]' : 'text-[#64748B] dark:text-[#A7B0D6]'
-            }`}
-          >
-            {slogan || 'WEAR YOUR STYLE.'}
-          </div>
-        )}
-      </div>
-    </div>
+    <span className="inline-flex items-center shrink-0 select-none">
+      <img
+        src={EXACT_ASCENT_LOGO_SRC}
+        alt={slogan ? `Ascent Shop — ${slogan}` : 'Ascent Shop — Wear Your Style.'}
+        width={1536}
+        height={1024}
+        draggable={false}
+        className={`block w-auto object-contain ${heightClass}`}
+      />
+    </span>
   );
 }

@@ -21,15 +21,20 @@ import {
 import {
   COUNTRIES,
   CURRENCIES,
+  formatI18nTemplate,
   formatMoney,
   getLocaleDir,
   getTranslations,
   LOCALE_OPTIONS,
+  localizeCountryName,
+  localizeCurrencyLabel,
+  localizeShippingDays,
 } from '../../lib/i18n';
 import { localizeCategory, localizeProductTitle } from '../../lib/catalogLocalization';
 import { phrasesFor } from '../../lib/uiPhrases';
 import {
   getEventDiscountPercent,
+  localizeEventBadge,
   type EvaluatedActiveEvent,
 } from '../../lib/events';
 import { EventAnimationOverlay } from './EventAnimationOverlay';
@@ -186,7 +191,7 @@ export function MarketplaceShell({
         >
           {COUNTRIES.map((c) => (
             <option key={c.code} value={c.code}>
-              {c.name} ({c.shippingDays})
+              {localizeCountryName(c.code, locale)} ({localizeShippingDays(c.shippingDays, locale)})
             </option>
           ))}
         </select>
@@ -218,7 +223,7 @@ export function MarketplaceShell({
         >
           {Object.values(CURRENCIES).map((c) => (
             <option key={c.code} value={c.code}>
-              {c.code} — {c.label}
+              {c.code} — {localizeCurrencyLabel(c.code, locale)}
             </option>
           ))}
         </select>
@@ -270,7 +275,7 @@ export function MarketplaceShell({
             style={{ background: activeEvent.event.theme.bannerGradient }}
           >
             <span className={`me-2 rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase ${activeEvent.event.theme.badgeBgClass}`}>
-              {activeEvent.event.promoBadge}
+              {localizeEventBadge(activeEvent.event, locale)}
             </span>
             {getEventDiscountPercent(activeEvent.event) > 0 && (
               <span className="me-2 rounded bg-[#16A34A] px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-white">
@@ -289,7 +294,7 @@ export function MarketplaceShell({
           <span>{flashSaleHeadline}</span>
           {flashSaleEndsAt && (
             <span className="ms-2 rounded bg-white/20 px-1.5 py-0.5 text-[10.5px] font-semibold">
-              Ends {flashSaleEndsAt}
+              {formatI18nTemplate(t.endsLabel, { v: flashSaleEndsAt })}
             </span>
           )}
         </div>
@@ -312,10 +317,10 @@ export function MarketplaceShell({
               aria-label="Ascent Shop Home"
             >
               <span className="hidden sm:inline-flex">
-                <AscentLogo slogan={t.brandSlogan} />
+                <AscentLogo slogan={t.brandSlogan} sizeClass="h-12" />
               </span>
               <span className="inline-flex sm:hidden">
-                <AscentLogo compact wordmarkClass={isAdmin ? 'max-[419px]:hidden' : 'max-[359px]:hidden'} />
+                <AscentLogo compact sizeClass="h-10" />
               </span>
             </button>
 
@@ -640,7 +645,7 @@ export function MarketplaceShell({
                   <div className="max-h-72 overflow-y-auto divide-y divide-[#F1F5F9] dark:divide-[#1E2952]">
                     {notifications.length === 0 ? (
                       <div className="p-5 text-center text-[12.5px] text-[#64748B] dark:text-[#94A3B8]">
-                        No notifications yet. Order updates, shipping alerts, and price drops appear here.
+                        {t.noNotificationsYet}
                       </div>
                     ) : (
                       notifications.slice(0, 12).map((n) => (
@@ -736,7 +741,7 @@ export function MarketplaceShell({
                   }`}
                 >
                   <Shield className="h-3.5 w-3.5" />
-                  <span>Admin Panel</span>
+                  <span>{t.adminPanelLabel}</span>
                 </button>
               )}
               <button
@@ -773,8 +778,8 @@ export function MarketplaceShell({
       <footer className="hidden border-t border-[#E2E8F0] bg-[#0B122E] text-[#CBD5E1] md:block dark:border-[#232E66]">
         <div className="mx-auto grid max-w-[1440px] gap-8 px-5 py-10 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <AscentLogo slogan={t.brandSlogan} />
-            <p className="mt-3 text-[12.5px] leading-relaxed text-[#94A3B8]">
+            <AscentLogo slogan={t.brandSlogan} sizeClass="h-24" />
+            <p className="mt-2 text-[12.5px] leading-relaxed text-[#94A3B8]">
               {t.brandSlogan}
             </p>
           </div>

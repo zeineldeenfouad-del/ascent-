@@ -51,6 +51,7 @@ import {
 import { restoreActiveIccProfile } from './server/iccProfiles.ts';
 import { sanitizeSvgPayload } from './server/svgSanitizer.ts';
 import { readStoreFile, writeStoreFile } from './server/storeFile.ts';
+import { createCompressionMiddleware, getStaticCacheControl } from './server/httpPerformance.ts';
 import { COD_COUNTRIES, convertUsdToIqd } from './src/lib/i18n.ts';
 import {
   applyEventDiscountToProduct,
@@ -367,6 +368,7 @@ async function startServer() {
     }
     next();
   });
+  app.use(createCompressionMiddleware());
   app.use(express.json({ limit: '14mb' }));
 
   app.use('/api', waitForSaves);
@@ -1321,10 +1323,14 @@ ${designCatalogText}`,
     extractErrorDetails,
   });
 
+  const staticCacheHeaders = (res: Response, filePath: string) => {
+    res.setHeader('Cache-Control', getStaticCacheControl(filePath));
+  };
+
   // Serve MediaPipe WASM runtime in dev & prod so Live Body AR never hits SPA index.html
   const mediapipeWasmDir = path.resolve(process.cwd(), 'node_modules', '@mediapipe', 'tasks-vision', 'wasm');
   if (fs.existsSync(mediapipeWasmDir)) {
-    app.use('/mediapipe-wasm', express.static(mediapipeWasmDir, { fallthrough: false }));
+    app.use('/mediapipe-wasm', express.static(mediapipeWasmDir, { fallthrough: false, setHeaders: staticCacheHeaders }));
   }
 
   if (!IS_PROD) {
@@ -1336,13 +1342,14 @@ ${designCatalogText}`,
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    app.use(express.static(distDir, { setHeaders: staticCacheHeaders }));
     // Not copied into dist/, see vite.config.ts.
-    app.use(express.static(path.resolve(process.cwd(), 'public')));
-    app.use('/src/assets', express.static(path.resolve(process.cwd(), 'src', 'assets')));
+    app.use(express.static(path.resolve(process.cwd(), 'public'), { setHeaders: staticCacheHeaders }));
+    app.use('/src/assets', express.static(path.resolve(process.cwd(), 'src', 'assets'), { setHeaders: staticCacheHeaders }));
     app.get('*', (_req: Request, res: Response) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
+        res.setHeader('Cache-Control', getStaticCacheControl(indexFile));
         res.sendFile(indexFile);
       } else {
         res.status(404).send('Build output not found. Run npm run build first.');

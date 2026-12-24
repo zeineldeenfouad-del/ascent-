@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react';
 import {
+  getGarmentRenderUrl,
+  getTintedGarmentRenderUrl,
+  hasGarmentRender,
+  resolveThumbnailToneHex,
+  subscribeGarmentRenderReady,
+} from '../data/garmentRenderAssets';
+import {
   getFrontBackPhotoSliceUrl,
   hasFrontBackPhotoMockup,
   subscribeFrontBackMockupsReady,
@@ -34,9 +41,16 @@ export function ClothProductThumbnail({
   preferStudioWhite = false,
 }: ClothProductThumbnailProps) {
   const [, setReadyTick] = useState(0);
+  const hasModelRender = hasGarmentRender(garment);
 
   useEffect(() => {
     const unsubs: Array<() => void> = [];
+    if (hasModelRender) {
+      unsubs.push(subscribeGarmentRenderReady(garment, side, () => setReadyTick((n) => n + 1)));
+      return () => {
+        unsubs.forEach((fn) => fn());
+      };
+    }
     if (hasFrontBackPhotoMockup(garment)) {
       unsubs.push(subscribeFrontBackMockupsReady(() => setReadyTick((n) => n + 1)));
     }
@@ -46,9 +60,30 @@ export function ClothProductThumbnail({
     return () => {
       unsubs.forEach((fn) => fn());
     };
-  }, [garment]);
+  }, [garment, side, hasModelRender]);
 
-  // Priority 1: Blank separate Front + Back studio photos (zero branding)
+  // If explicitly used as a small icon inside a compact button, preserve icon sizing
+  if (iconClassName) {
+    return <GarmentSilhouetteIcon garment={garment} className={iconClassName} />;
+  }
+
+  // Priority 1: Uniform studio-lit WebP front/back renders generated from public/models/*.glb
+  if (hasModelRender) {
+    const effectiveHex = resolveThumbnailToneHex(garment, color, toneHex);
+    const tintedUrl = getTintedGarmentRenderUrl(garment, side, effectiveHex, 360);
+    const src = tintedUrl ?? getGarmentRenderUrl(garment, side);
+    return (
+      <img
+        src={src}
+        alt={alt ?? `${color} ${garment} ${side} view`}
+        loading="lazy"
+        decoding="async"
+        className={`bg-[#F4F6F9] object-contain ${className}`}
+      />
+    );
+  }
+
+  // Priority 2: Dedicated studio front/back photos for garments without a 3D model
   if (hasFrontBackPhotoMockup(garment)) {
     const effectiveHex = toneHex;
     const url = getFrontBackPhotoSliceUrl(garment, side, effectiveHex, 300);
@@ -57,13 +92,14 @@ export function ClothProductThumbnail({
         <img
           src={url}
           alt={alt ?? `${color} ${garment} ${side} view`}
-          className={`bg-white ${className}`}
+          loading="lazy"
+          className={`bg-[#F4F6F9] ${className}`}
         />
       );
     }
   }
 
-  // Priority 2: Legacy photo grid fallback (front view)
+  // Priority 3: Legacy photo grid fallback (front view)
   if (side === 'front' && !preferStudioWhite && hasPhotoClothMockup(garment)) {
     const sliceUrl = getClothMockupSliceUrl(garment, color, side, 240);
     if (sliceUrl) {
@@ -71,15 +107,11 @@ export function ClothProductThumbnail({
         <img
           src={sliceUrl}
           alt={alt ?? `${color} ${garment}`}
-          className={`bg-[#050712] ${className}`}
+          loading="lazy"
+          className={`bg-[#F4F6F9] ${className}`}
         />
       );
     }
-  }
-
-  // If explicitly used as a small icon inside a compact button, preserve icon sizing
-  if (iconClassName) {
-    return <GarmentSilhouetteIcon garment={garment} className={iconClassName} />;
   }
 
   const effectiveHex = toneHex || (color === 'white' ? '#F3F2EC' : '#15161A');
@@ -94,25 +126,13 @@ export function ClothProductThumbnail({
       className={`relative flex items-center justify-center overflow-hidden ${className} ${
         isLightBackdrop
           ? 'bg-gradient-to-b from-white via-slate-50 to-slate-100'
-          : 'bg-[radial-gradient(ellipse_at_50%_38%,#1E2A64_0%,#0B1130_58%,#050712_100%)]'
+          : 'bg-[#F4F6F9]'
       }`}
     >
       <div
-        className={`pointer-events-none absolute inset-x-8 bottom-3 h-4 rounded-full blur-md ${
-          isLightBackdrop ? 'bg-slate-900/12' : 'bg-[#60A5FA]/20'
-        }`}
-      />
-      <div
         className="relative flex h-[60%] w-[60%] items-center justify-center rounded-2xl transition-transform duration-300"
         style={{
-          color:
-            isLightBackdrop && swatchIsVeryLight
-              ? '#475569'
-              : isLightBackdrop
-                ? effectiveHex
-                : swatchIsVeryLight
-                  ? '#E2E8F0'
-                  : effectiveHex,
+          color: swatchIsVeryLight ? '#475569' : effectiveHex,
         }}
       >
         <GarmentSilhouetteIcon
@@ -120,17 +140,6 @@ export function ClothProductThumbnail({
           className="h-full w-full drop-shadow-[0_10px_20px_rgba(15,23,42,0.16)]"
         />
       </div>
-      {side === 'back' && !preferStudioWhite && (
-        <span
-          className={`pointer-events-none absolute bottom-1.5 right-2 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${
-            isLightBackdrop
-              ? 'bg-slate-900/10 text-slate-600'
-              : 'bg-white/10 text-slate-200'
-          }`}
-        >
-          Back
-        </span>
-      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Box,
@@ -17,27 +17,39 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { ClothProductThumbnail } from '../ClothProductThumbnail';
-import { GarmentViewport3D } from '../GarmentViewport3D';
-import { formatMoney, getTranslations } from '../../lib/i18n';
+
+const GarmentViewport3D = lazy(() =>
+  import('../GarmentViewport3D').then((m) => ({ default: m.GarmentViewport3D })),
+);
+import { formatI18nTemplate, formatMoney, getTranslations } from '../../lib/i18n';
 import {
   localizeColorName,
+  localizeProductDescription,
   localizeProductSubtitle,
   localizeProductTitle,
+  localizeReturnPolicy,
   localizeSideLabel,
+  localizeSpecKey,
+  localizeSpecValue,
 } from '../../lib/catalogLocalization';
+import { localizeProductSpecValue } from '../../lib/specLocalization';
 import { getAverageRating } from '../../lib/marketplace';
+import { getInitialProductDetailSize, resolveSelectedSize } from '../../lib/cartSelection';
 import { moderateOrReportReviewApi, submitReviewApi } from '../../lib/marketplaceApi';
 import {
   calculateBulkLinePricing,
   MAX_ITEM_QUANTITY,
   resolveBulkPricingTiers,
 } from '../../lib/pricing';
+import { resolveDeliveryPromise } from '../../lib/deliveryPromise';
 import type {
   BulkPricingTier,
+  CountryCode,
   CurrencyCode,
   FxRateSnapshot,
   LocaleCode,
   MarketplaceProduct,
+  PlatformSettings,
   ReviewRecord,
   WishlistCollection,
 } from '../../types/marketplace';
@@ -55,6 +67,9 @@ interface ProductDetailPageProps {
   reviews: ReviewRecord[];
   currency: CurrencyCode;
   locale?: LocaleCode;
+  country?: CountryCode;
+  governorateOrCity?: string;
+  settings?: PlatformSettings;
   fx?: FxRateSnapshot | null;
   account: UserAccount | null;
   wishlistIds: Set<string>;
@@ -76,6 +91,9 @@ export function ProductDetailPage({
   reviews,
   currency,
   locale = 'en',
+  country = 'IQ',
+  governorateOrCity,
+  settings,
   fx,
   account,
   wishlistIds,
@@ -92,12 +110,22 @@ export function ProductDetailPage({
 }: ProductDetailPageProps) {
   const t = getTranslations(locale);
   const fxOpts = fx ? { usdToIqdRate: fx.effectiveRate, iqdRoundingStep: fx.iqdRoundingStep } : undefined;
-  const [selectedSize, setSelectedSize] = useState<string>(product.sizes[2] ?? product.sizes[0] ?? '');
+  const [selectedSize, setSelectedSize] = useState<string>(() => getInitialProductDetailSize(product));
   const [selectedColor, setSelectedColor] = useState<string>(product.colors[0] ?? '');
+  const [sizePromptError, setSizePromptError] = useState(false);
+  const sizeSectionRef = useRef<HTMLDivElement | null>(null);
   const [quantity, setQuantity] = useState<number>(1);
   const [activeView, setActiveView] = useState<'front' | 'back' | '3d'>('front');
   const [zoomActive, setZoomActive] = useState(false);
   const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
+
+  useEffect(() => {
+    setSelectedSize(getInitialProductDetailSize(product));
+    setSelectedColor(product.colors[0] ?? '');
+    setSizePromptError(false);
+    setQuantity(1);
+    setActiveView('front');
+  }, [product.id]);
 
   const maxAllowedQty =
     typeof product.stockQty === 'number' && Number.isFinite(product.stockQty) && product.stockQty > 0
@@ -147,7 +175,7 @@ export function ProductDetailPage({
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || file.size > 900_000) {
-      onToast('Please choose an image under 900 KB.');
+      onToast(t.reviewPhotoTooLargeToast);
       return;
     }
     const reader = new FileReader();
@@ -160,7 +188,7 @@ export function ProductDetailPage({
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!revBody.trim()) {
-      onToast('Please write a short review before submitting.');
+      onToast(t.reviewBodyRequiredToast);
       return;
     }
     setSubmittingRev(true);
@@ -168,7 +196,7 @@ export function ProductDetailPage({
       const created = await submitReviewApi({
         productId: product.id,
         rating: revRating,
-        title: revTitle.trim() || `${product.title} Review`,
+        title: revTitle.trim() || localizeProductTitle(product, locale),
         body: revBody.trim(),
         photoDataUrl: revPhoto,
         authorName: account?.displayName,
@@ -180,24 +208,25 @@ export function ProductDetailPage({
       setRevPhoto(undefined);
       onToast(
         created.verifiedPurchase
-          ? 'Verified review published! +15 Ascent Rewards earned.'
-          : 'Review published.',
+          ? t.verifiedReviewPublishedToast
+          : t.reviewPublishedToast,
       );
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Unable to submit review.');
+      onToast(err instanceof Error ? err.message : t.reviewSubmitFailedToast);
     } finally {
       setSubmittingRev(false);
     }
   };
 
   const handleShare = async () => {
-    const shareText = `${product.title} — ${formatMoney(product.price, currency, fxOpts)} at Ascent Shop`;
+    const locTitle = localizeProductTitle(product, locale);
+    const shareText = `${locTitle} — ${formatMoney(product.price, currency, fxOpts)} · Ascent Shop`;
     try {
       if (navigator.share) {
-        await navigator.share({ title: product.title, text: shareText, url: window.location.href });
+        await navigator.share({ title: locTitle, text: shareText, url: window.location.href });
       } else {
         await navigator.clipboard.writeText(`${shareText} · ${window.location.href}`);
-        onToast('Product link copied.');
+        onToast(t.productLinkCopiedToast);
       }
     } catch {
       // cancelled
@@ -235,22 +264,30 @@ export function ProductDetailPage({
             onMouseLeave={() => setZoomOrigin({ x: 50, y: 50 })}
           >
             {activeView === '3d' && product.garmentType ? (
-              <GarmentViewport3D
-                garment={product.garmentType}
-                color={resolvedGarmentColor}
-                fabricToneHex={resolvedToneHex}
-                model3dUrl={product.model3dUrl}
-                size="M"
-                activeSide="front"
-                layers={[]}
-                selectedLayerId={null}
-                interactionMode="rotate"
-                autoSpin
-                readOnlyPreview
-                showHandles={false}
-                onSelectLayer={() => {}}
-                onDesignMove={() => {}}
-              />
+              <Suspense
+                fallback={
+                  <div className="flex h-full w-full items-center justify-center text-[13px] font-semibold text-white/80">
+                    3D…
+                  </div>
+                }
+              >
+                <GarmentViewport3D
+                  garment={product.garmentType}
+                  color={resolvedGarmentColor}
+                  fabricToneHex={resolvedToneHex}
+                  model3dUrl={product.model3dUrl}
+                  size="M"
+                  activeSide="front"
+                  layers={[]}
+                  selectedLayerId={null}
+                  interactionMode="rotate"
+                  autoSpin
+                  readOnlyPreview
+                  showHandles={false}
+                  onSelectLayer={() => {}}
+                  onDesignMove={() => {}}
+                />
+              </Suspense>
             ) : (
               <div
                 className="h-full w-full transition-transform duration-150 ease-out"
@@ -301,13 +338,13 @@ export function ProductDetailPage({
                 ) : (
                   <ZoomIn className="h-3.5 w-3.5" />
                 )}
-                <span>{zoomActive ? 'Reset Zoom' : 'Zoom Texture'}</span>
+                <span>{zoomActive ? t.resetZoom : t.zoomTexture}</span>
               </button>
             )}
 
             {product.isSponsored && (
               <span className="absolute top-3 left-3 rounded-lg bg-[#0B122E]/90 px-2.5 py-1 text-[11px] font-bold text-[#93C5FD] uppercase">
-                Sponsored
+                {t.sponsored}
               </span>
             )}
           </div>
@@ -394,7 +431,9 @@ export function ProductDetailPage({
                     {formatMoney(product.previousPrice!, currency, fxOpts)}
                   </span>
                   <span className="text-[12.5px] font-bold text-[#2563EB] dark:text-[#60A5FA]">
-                    Save {formatMoney(product.previousPrice! - product.price, currency, fxOpts)}
+                    {formatI18nTemplate(t.saveAmountLabel, {
+                      v: formatMoney(product.previousPrice! - product.price, currency, fxOpts),
+                    })}
                   </span>
                 </>
               )}
@@ -427,16 +466,25 @@ export function ProductDetailPage({
 
             {/* Size selector */}
             {product.sizes.length > 0 && (
-              <div className="mt-4">
+              <div ref={sizeSectionRef} className="mt-4">
                 <div className="text-[12px] font-semibold text-[#475569] dark:text-[#A7B0D6]">
-                  {t.selectSize}: <span className="text-[#0F172A] dark:text-white">{selectedSize}</span>
+                  {t.selectSize}
+                  {selectedSize ? (
+                    <>
+                      : <span className="text-[#0F172A] dark:text-white">{selectedSize}</span>
+                    </>
+                  ) : null}
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {product.sizes.map((sz) => (
                     <button
                       key={sz}
                       type="button"
-                      onClick={() => setSelectedSize(sz)}
+                      onClick={() => {
+                        setSelectedSize(sz);
+                        setSizePromptError(false);
+                      }}
+                      aria-pressed={selectedSize === sz}
                       className={`h-10 min-w-[48px] rounded-lg border px-3 text-[13px] font-bold transition-colors ${
                         selectedSize === sz
                           ? 'border-[#2563EB] bg-[#2563EB] text-white'
@@ -447,6 +495,14 @@ export function ProductDetailPage({
                     </button>
                   ))}
                 </div>
+                {sizePromptError && (
+                  <p
+                    role="alert"
+                    className="mt-2 text-[12.5px] font-semibold text-[#DC2626] dark:text-[#F87171]"
+                  >
+                    {t.pleaseSelectSize}
+                  </p>
+                )}
               </div>
             )}
 
@@ -460,7 +516,7 @@ export function ProductDetailPage({
                   <button
                     type="button"
                     onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                    aria-label="Decrease quantity"
+                    aria-label={t.decreaseQuantity}
                     className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#CBD5E1] bg-white text-[14px] font-bold dark:border-[#232E66] dark:bg-[#0B1130]"
                   >
                     −
@@ -474,13 +530,13 @@ export function ProductDetailPage({
                       const next = Math.round(Number(e.target.value) || 1);
                       setQuantity(Math.min(maxAllowedQty, Math.max(1, next)));
                     }}
-                    aria-label="Order quantity"
+                    aria-label={t.itemQuantityLabel}
                     className="h-8 w-20 rounded-lg border border-[#CBD5E1] bg-white px-2 text-center font-mono-tabular text-[13px] font-bold dark:border-[#232E66] dark:bg-[#0B1130]"
                   />
                   <button
                     type="button"
                     onClick={() => setQuantity((q) => Math.min(maxAllowedQty, q + 1))}
-                    aria-label="Increase quantity"
+                    aria-label={t.increaseQuantity}
                     className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#CBD5E1] bg-white text-[14px] font-bold dark:border-[#232E66] dark:bg-[#0B1130]"
                   >
                     +
@@ -488,7 +544,7 @@ export function ProductDetailPage({
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="font-semibold text-[#64748B] dark:text-[#94A3B8]">Bulk tiers:</span>
+                <span className="font-semibold text-[#64748B] dark:text-[#94A3B8]">{t.bulkTiersLabel}</span>
                 {resolvedBulkTiers.map((tier) => {
                   const disabled = tier.minQty > maxAllowedQty;
                   const active = quantity >= tier.minQty;
@@ -525,10 +581,16 @@ export function ProductDetailPage({
               {bulkQuote.discountPercent > 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-1 text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-400">
                   <span>
-                    Bulk price: {formatMoney(bulkQuote.effectiveUnitPrice, currency, fxOpts)} each (−{bulkQuote.discountPercent}%)
+                    {formatI18nTemplate(t.bulkPriceEach, {
+                      price: formatMoney(bulkQuote.effectiveUnitPrice, currency, fxOpts),
+                      pct: bulkQuote.discountPercent,
+                    })}
                   </span>
                   <span className="font-mono-tabular">
-                    Line total: {formatMoney(bulkQuote.lineSubtotal, currency, fxOpts)} (save {formatMoney(bulkQuote.bulkSavingsUsd, currency, fxOpts)})
+                    {formatI18nTemplate(t.lineTotalLabel, {
+                      total: formatMoney(bulkQuote.lineSubtotal, currency, fxOpts),
+                      save: formatMoney(bulkQuote.bulkSavingsUsd, currency, fxOpts),
+                    })}
                   </span>
                 </div>
               )}
@@ -555,14 +617,26 @@ export function ProductDetailPage({
                 {(() => {
                   const isOutOfStock =
                     product.availability === 'out_of_stock' || product.stockQty === 0;
+                  const attemptPurchaseAction = (mode: 'cart' | 'buy_now') => {
+                    const resolved = resolveSelectedSize(product, selectedSize);
+                    if (!resolved.ok) {
+                      setSizePromptError(true);
+                      sizeSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      return;
+                    }
+                    const payload = { size: resolved.size, color: selectedColor, quantity };
+                    if (mode === 'buy_now') {
+                      onBuyNow(product, payload);
+                    } else {
+                      onAddToCart(product, payload);
+                    }
+                  };
                   return (
                     <>
                       <button
                         type="button"
                         disabled={isOutOfStock}
-                        onClick={() =>
-                          onAddToCart(product, { size: selectedSize, color: selectedColor, quantity })
-                        }
+                        onClick={() => attemptPurchaseAction('cart')}
                         className={`flex items-center justify-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white px-3.5 text-[12.5px] font-semibold text-[#0F172A] transition-colors hover:border-[#2563EB] hover:text-[#2563EB] disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#232E66] dark:bg-[#060A1F] dark:text-[#E2E8F0] dark:hover:border-[#60A5FA] ${
                           product.isCustomizable
                             ? 'h-9'
@@ -575,9 +649,7 @@ export function ProductDetailPage({
                       <button
                         type="button"
                         disabled={isOutOfStock}
-                        onClick={() =>
-                          onBuyNow(product, { size: selectedSize, color: selectedColor, quantity })
-                        }
+                        onClick={() => attemptPurchaseAction('buy_now')}
                         className={`flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#0B122E] px-4 font-bold text-white transition-colors hover:bg-[#1E2952] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-[#0B122E] dark:hover:bg-[#E2E8F0] ${
                           product.isCustomizable ? 'h-9 text-[12.5px]' : 'h-12 text-[14px]'
                         }`}
@@ -614,9 +686,9 @@ export function ProductDetailPage({
                         onToggleWishlist(product);
                         setCollectionMenu(false);
                       }}
-                      className="block w-full rounded-lg px-3 py-2 text-left text-[12.5px] hover:bg-[#F1F5F9] dark:hover:bg-[#121A44]"
+                      className="block w-full rounded-lg px-3 py-2 text-start text-[12.5px] hover:bg-[#F1F5F9] dark:hover:bg-[#121A44]"
                     >
-                      Quick Favorites
+                      {t.quickFavorites}
                     </button>
                     {wishlistCollections.map((col) => (
                       <button
@@ -650,12 +722,23 @@ export function ProductDetailPage({
             <div className="rounded-xl border border-[#E2E8F0] bg-white p-3 dark:border-[#232E66] dark:bg-[#0B1130]">
               <Truck className="h-4 w-4 text-[#2563EB]" />
               <div className="mt-1 font-semibold">{t.estimatedDelivery}</div>
-              <div className="text-[#64748B] dark:text-[#94A3B8]">{product.deliveryEstimateDays}</div>
+              <div className="text-[#64748B] dark:text-[#94A3B8]">
+                {
+                  resolveDeliveryPromise({
+                    country,
+                    governorateOrCity,
+                    settings,
+                    locale,
+                  }).estimateWithDestination
+                }
+              </div>
             </div>
             <div className="rounded-xl border border-[#E2E8F0] bg-white p-3 dark:border-[#232E66] dark:bg-[#0B1130]">
               <RotateCcw className="h-4 w-4 text-[#7C3AED]" />
               <div className="mt-1 font-semibold">{t.shippingReturns}</div>
-              <div className="line-clamp-2 text-[#64748B] dark:text-[#94A3B8]">{product.returnPolicy}</div>
+              <div className="line-clamp-2 text-[#64748B] dark:text-[#94A3B8]">
+                {localizeReturnPolicy(product.returnPolicy, locale)}
+              </div>
             </div>
             <div className="rounded-xl border border-[#E2E8F0] bg-white p-3 dark:border-[#232E66] dark:bg-[#0B1130]">
               <Store className="h-4 w-4 text-[#2563EB]" />
@@ -671,19 +754,28 @@ export function ProductDetailPage({
           <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
             <h2 className="text-[16px] font-bold">{t.description} &amp; {t.specifications}</h2>
             <p className="mt-2 text-[13.5px] leading-relaxed text-[#475569] dark:text-[#CBD5E1]">
-              {product.description}
+              {localizeProductDescription(product, locale)}
             </p>
             <dl className="mt-4 divide-y divide-[#F1F5F9] text-[13px] dark:divide-[#1E2952]">
               <div className="grid grid-cols-3 gap-2 py-2">
-                <dt className="font-semibold text-[#64748B] dark:text-[#94A3B8]">Materials</dt>
-                <dd className="col-span-2">{product.materials}</dd>
+                <dt className="font-semibold text-[#64748B] dark:text-[#94A3B8]">{t.materialsLabel}</dt>
+                <dd className="col-span-2">{localizeProductSpecValue(product.materials, locale)}</dd>
               </div>
-              {Object.entries(product.specs).map(([k, v]) => (
-                <div key={k} className="grid grid-cols-3 gap-2 py-2">
-                  <dt className="font-semibold text-[#64748B] dark:text-[#94A3B8]">{k}</dt>
-                  <dd className="col-span-2">{v}</dd>
-                </div>
-              ))}
+              {Object.entries(product.specs).map(([k, v]) => {
+                const baseVal = localizeSpecValue(k, v, locale);
+                const localizedVal =
+                  baseVal === v && k.toLowerCase() !== 'sizes'
+                    ? localizeProductSpecValue(v, locale)
+                    : baseVal;
+                return (
+                  <div key={k} className="grid grid-cols-3 gap-2 py-2">
+                    <dt className="font-semibold text-[#64748B] dark:text-[#94A3B8]">
+                      {localizeSpecKey(k, locale)}
+                    </dt>
+                    <dd className="col-span-2">{localizedVal}</dd>
+                  </div>
+                );
+              })}
             </dl>
           </div>
         </div>
@@ -694,18 +786,18 @@ export function ProductDetailPage({
         <div className="lg:col-span-5 rounded-2xl border border-[#E2E8F0] bg-white p-5 dark:border-[#232E66] dark:bg-[#0B1130]">
           <h2 className="text-[17px] font-bold">{t.writeReview}</h2>
           <p className="mt-1 text-[12px] text-[#64748B] dark:text-[#94A3B8]">
-            Verified purchases automatically receive a badge and +15 Ascent Rewards points.
+            {t.verifiedReviewHint}
           </p>
           <form onSubmit={handleSubmitReview} className="mt-4 space-y-3">
             <div>
-              <label className="text-[12px] font-semibold">Rating</label>
+              <label className="text-[12px] font-semibold">{t.ratingLabel}</label>
               <div className="mt-1 flex gap-1">
                 {[1, 2, 3, 4, 5].map((n) => (
                   <button
                     key={n}
                     type="button"
                     onClick={() => setRevRating(n)}
-                    aria-label={`Rate ${n} stars`}
+                    aria-label={`${t.ratingLabel} ${n}`}
                     className="p-1"
                   >
                     <Star
@@ -719,19 +811,19 @@ export function ProductDetailPage({
               type="text"
               value={revTitle}
               onChange={(e) => setRevTitle(e.target.value)}
-              placeholder="Review headline"
+              placeholder={t.reviewHeadlinePlaceholder}
               className="h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
             />
             <textarea
               rows={3}
               value={revBody}
               onChange={(e) => setRevBody(e.target.value)}
-              placeholder="Share honest feedback on fit, quality, or delivery..."
+              placeholder={t.reviewBodyPlaceholder}
               className="w-full rounded-xl border border-[#CBD5E1] bg-white p-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
             />
             <div>
               <label className="text-[12px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
-                Optional Photo (under 900 KB)
+                {t.optionalPhotoHint}
               </label>
               <input
                 type="file"
@@ -775,7 +867,7 @@ export function ProductDetailPage({
                       {rev.verifiedPurchase && (
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
                           <CheckCircle2 className="h-3.5 w-3.5" />
-                          Verified Purchase
+                          {t.verifiedPurchase}
                         </span>
                       )}
                     </div>
@@ -785,12 +877,12 @@ export function ProductDetailPage({
                     type="button"
                     onClick={async () => {
                       await moderateOrReportReviewApi(rev.id, 'report');
-                      onToast('Review reported for moderation.');
+                      onToast(t.reviewReportedToast);
                     }}
                     className="inline-flex items-center gap-1 text-[11px] text-[#64748B] hover:text-red-500"
                   >
                     <Flag className="h-3 w-3" />
-                    Report
+                    {t.reportLabel}
                   </button>
                 </div>
                 <p className="mt-1.5 text-[13px] text-[#475569] dark:text-[#CBD5E1]">{rev.body}</p>

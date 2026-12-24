@@ -368,17 +368,183 @@ export const SIDE_LABEL_LOCALIZATION: Record<DesignSide, { en: string; ar: strin
 
 export const COLOR_LOCALIZATION: Record<string, LocalizedPair> = {
   black: { ar: 'أسود', ckb: 'ڕەش' },
+  'obsidian black': { ar: 'أسود داكن', ckb: 'ڕەشی تۆخ' },
+  'midnight black': { ar: 'أسود ليلي', ckb: 'ڕەشی شەو' },
   white: { ar: 'أبيض', ckb: 'سپی' },
+  'optical white': { ar: 'أبيض ناصع', ckb: 'سپی بریقەدار' },
+  'bone white': { ar: 'أبيض عاجي', ckb: 'سپی عاجی' },
   navy: { ar: 'كحلي', ckb: 'نیلی تۆخ' },
+  'midnight navy': { ar: 'كحلي ليلي', ckb: 'نیلی شەو' },
   gray: { ar: 'رمادي', ckb: 'خۆڵەمێشی' },
   grey: { ar: 'رمادي', ckb: 'خۆڵەمێشی' },
+  'heather grey': { ar: 'رمادي هيذر', ckb: 'خۆڵەمێشی هیزەر' },
+  'heather gray': { ar: 'رمادي هيذر', ckb: 'خۆڵەمێشی هیزەر' },
+  'charcoal heather': { ar: 'فحمي هيذر', ckb: 'خەڵووزی هیزەر' },
+  charcoal: { ar: 'فحمي', ckb: 'خەڵووزی' },
   red: { ar: 'أحمر', ckb: 'سوور' },
+  crimson: { ar: 'قرمزي', ckb: 'سووری تۆخ' },
+  burgundy: { ar: 'عنّابي', ckb: 'عەنابی' },
   blue: { ar: 'أزرق', ckb: 'شین' },
+  'electric blue': { ar: 'أزرق كهربائي', ckb: 'شینی ڕووناک' },
+  cobalt: { ar: 'أزرق كوبالت', ckb: 'شینی کۆباڵت' },
+  indigo: { ar: 'نيلي', ckb: 'نیلی' },
+  'classic indigo': { ar: 'نيلي كلاسيكي', ckb: 'نیلی کلاسیک' },
   purple: { ar: 'بنفسجي', ckb: 'مۆر' },
+  plum: { ar: 'برقوقي', ckb: 'مۆری تۆخ' },
+  'electric plum': { ar: 'بنفسجي برقوقي', ckb: 'مۆری کارەبایی' },
+  lavender: { ar: 'لافندر', ckb: 'لاڤەندەر' },
   green: { ar: 'أخضر', ckb: 'سەوز' },
+  forest: { ar: 'أخضر غابي', ckb: 'سەوزی دارستان' },
+  olive: { ar: 'زيتوني', ckb: 'زەیتوونی' },
   beige: { ar: 'بيج', ckb: 'بێجی' },
+  sand: { ar: 'رملي', ckb: 'لمی' },
+  stone: { ar: 'حجري', ckb: 'بەردی' },
   brown: { ar: 'بني', ckb: 'قاوەیی' },
   pink: { ar: 'وردي', ckb: 'پەمەیی' },
+  mustard: { ar: 'خردلي', ckb: 'خەردەلی' },
+  yellow: { ar: 'أصفر', ckb: 'زەرد' },
+  orange: { ar: 'برتقالي', ckb: 'پرتەقاڵی' },
+  gold: { ar: 'ذهبي', ckb: 'زێڕی' },
+  silver: { ar: 'فضي', ckb: 'زیوی' },
+  cream: { ar: 'كريمي', ckb: 'کرێمی' },
+  khaki: { ar: 'كاكي', ckb: 'خاکی' },
+  slate: { ar: 'رمادي أردوازي', ckb: 'خۆڵەمێشی شینباو' },
+  denim: { ar: 'جينز', ckb: 'جینز' },
+};
+
+export const SUBCATEGORY_LOCALIZATION: Record<string, LocalizedPair> = {
+  tops: { ar: 'قطع علوية', ckb: 'سەرەوە' },
+  outerwear: { ar: 'جاكيتات ومعاطف', ckb: 'چاکەت و پاڵتۆ' },
+  bottoms: { ar: 'بناطيل وشورتات', ckb: 'پانتۆڵ و شۆرت' },
+  'tailored shirts': { ar: 'قمصان مفصّلة', ckb: 'کراسەکان' },
+  knitwear: { ar: 'ملابس محبوكة', ckb: 'بلووز و خوری' },
+  'dresses & skirts': { ar: 'فساتين وتنانير', ckb: 'عەزی و تەنوورە' },
+  lounge: { ar: 'ملابس منزلية', ckb: 'جلی ئاسوودە' },
+  'youth tees': { ar: 'تيشيرتات أطفال', ckb: 'تی‌شێرتی منداڵان' },
+  hoodies: { ar: 'هوديز', ckb: 'هوودی' },
+  sets: { ar: 'أطقم', ckb: 'سێتەکان' },
+  'sports kits': { ar: 'أطقم رياضية', ckb: 'سێتی وەرزشی' },
+  footwear: { ar: 'أحذية', ckb: 'پێڵاو' },
+  accessories: { ar: 'إكسسوارات', ckb: 'ئیکسسوارات' },
+  running: { ar: 'أحذية جري', ckb: 'ڕاکردن' },
+  'lifestyle sneakers': { ar: 'أحذية كاجوال', ckb: 'پێڵاوی ڕۆژانە' },
+  training: { ar: 'تدريب', ckb: 'ڕاهێنان' },
+  slides: { ar: 'شباشب رياضية', ckb: 'نەعلی وەرزشی' },
+  'track jackets': { ar: 'جاكيتات تراك', ckb: 'چاکەتی تراک' },
+  joggers: { ar: 'بنطال جوغر', ckb: 'جۆگەر' },
+  'training tops': { ar: 'قمصان تدريب', ckb: 'تی‌شێرتی ڕاهێنان' },
+  shorts: { ar: 'شورتات', ckb: 'شۆرت' },
+  'custom jerseys': { ar: 'قمصان مخصصة', ckb: 'تی‌شێرتی تایبەت' },
+  'warm-up tops': { ar: 'قمصان إحماء', ckb: 'تی‌شێرتی گەرمکردن' },
+  'court shorts': { ar: 'شورتات ملعب', ckb: 'شۆرتی باسکە' },
+  'matchday jerseys': { ar: 'قمصان مباريات', ckb: 'تی‌شێرتی یاری' },
+  'training kits': { ar: 'أطقم تدريب', ckb: 'سێتی ڕاهێنان' },
+  'track tops': { ar: 'جاكيتات تدريب', ckb: 'چاکەتی ڕاهێنان' },
+  eyewear: { ar: 'نظارات', ckb: 'چاویلکە' },
+  headwear: { ar: 'قبعات', ckb: 'کڵاو' },
+  'travel gear': { ar: 'مستلزمات السفر', ckb: 'کەلوپەلی گەشت' },
+  backpacks: { ar: 'حقائب ظهر', ckb: 'جانتای پشت' },
+  duffels: { ar: 'حقائب رياضية', ckb: 'جانتای وەرزشی' },
+  crossbody: { ar: 'حقائب كتف', ckb: 'جانتای شان' },
+  totes: { ar: 'حقائب يد', ckb: 'جانتای دەست' },
+  chronographs: { ar: 'ساعات كرونوغراف', ckb: 'کرۆنۆگراف' },
+  minimalist: { ar: 'تصميم بسيط', ckb: 'سادە' },
+  smartwatches: { ar: 'ساعات ذكية', ckb: 'کاتژمێری زیرەک' },
+  straps: { ar: 'أحزمة ساعات', ckb: 'قایشی کاتژمێر' },
+  audio: { ar: 'صوتيات', ckb: 'دەنگ و بیستۆک' },
+  mobile: { ar: 'موبايل', ckb: 'مۆبایل' },
+  'power & cables': { ar: 'شحن وكابلات', ckb: 'شەحن و کێبڵ' },
+  'smart tech': { ar: 'أجهزة ذكية', ckb: 'ئامێری زیرەک' },
+  headsets: { ar: 'سماعات ألعاب', ckb: 'بیستۆکی یاری' },
+  keyboards: { ar: 'لوحات مفاتيح', ckb: 'کیبۆرد' },
+  controllers: { ar: 'أذرع تحكم', ckb: 'دەسکی یاری' },
+  'desk gear': { ar: 'مستلزمات المكتب', ckb: 'کەلوپەلی مێز' },
+  lighting: { ar: 'إضاءة', ckb: 'ڕووناکی' },
+  textiles: { ar: 'منسوجات', ckb: 'قوماش' },
+  decor: { ar: 'ديكور', ckb: 'دیکۆر' },
+  fragrance: { ar: 'عطور', ckb: 'بۆن' },
+  skincare: { ar: 'العناية بالبشرة', ckb: 'چاودێری پێست' },
+  grooming: { ar: 'العناية الشخصية', ckb: 'چاودێری کەسی' },
+  tools: { ar: 'أدوات', ckb: 'ئامراز' },
+  'daily carry': { ar: 'مستلزمات يومية', ckb: 'پێداویستی ڕۆژانە' },
+  wellness: { ar: 'العافية', ckb: 'تەندروستی' },
+  travel: { ar: 'السفر', ckb: 'گەشت' },
+  stationery: { ar: 'قرطاسية', ckb: 'کەلوپەلی نووسین' },
+  'atelier drops': { ar: 'إصدارات الأستوديو', ckb: 'وەشانی ستۆدیۆ' },
+  'custom kits': { ar: 'أطقم مخصصة', ckb: 'سێتی تایبەت' },
+  'kids collection': { ar: 'مجموعة الأطفال', ckb: 'کۆمەڵەی منداڵان' },
+};
+
+const SPEC_KEY_LOCALIZATION: Record<string, LocalizedPair> = {
+  construction: { ar: 'التصميم', ckb: 'شێواز' },
+  material: { ar: 'الخامة', ckb: 'قوماش' },
+  materials: { ar: 'الخامات', ckb: 'قوماشەکان' },
+  fit: { ar: 'القصّة', ckb: 'فیت' },
+  customization: { ar: 'التخصيص', ckb: 'دیزاینی تایبەت' },
+  sizes: { ar: 'المقاسات', ckb: 'قەبارەکان' },
+  origin: { ar: 'المصدر', ckb: 'سەرچاوە' },
+  agegroup: { ar: 'الفئة العمرية', ckb: 'تەمەن' },
+  fabric: { ar: 'النسيج', ckb: 'قوماش' },
+  safety: { ar: 'السلامة', ckb: 'سەلامەتی' },
+  care: { ar: 'العناية', ckb: 'چاودێری' },
+  includes: { ar: 'المحتويات', ckb: 'پێکهاتە' },
+  ventilation: { ar: 'التهوية', ckb: 'هەواگۆڕکێ' },
+  waistband: { ar: 'الخصر', ckb: 'کەمەر' },
+  seams: { ar: 'الخياطة', ckb: 'دوورین' },
+  collar: { ar: 'الياقة', ckb: 'یەخە' },
+  print: { ar: 'الطباعة', ckb: 'چاپ' },
+  weather: { ar: 'الطقس', ckb: 'کەشوهەوا' },
+  closure: { ar: 'الإغلاق', ckb: 'داخستن' },
+  pockets: { ar: 'الجيوب', ckb: 'گیرفانەکان' },
+  weight: { ar: 'الوزن', ckb: 'کێش' },
+  outsole: { ar: 'النعل', ckb: 'بن' },
+  lining: { ar: 'البطانة', ckb: 'ناوپۆش' },
+  leg: { ar: 'الساق', ckb: 'قاچ' },
+  hardware: { ar: 'الأجزاء المعدنية', ckb: 'ئیکسسواراتی کانزا' },
+  straps: { ar: 'الأحزمة', ckb: 'قایشەکان' },
+  capacity: { ar: 'السعة', ckb: 'قەبارە' },
+  dimensions: { ar: 'الأبعاد', ckb: 'پێوانەکان' },
+  comfort: { ar: 'الراحة', ckb: 'ئاسوودەیی' },
+  storage: { ar: 'التخزين', ckb: 'هەڵگرتن' },
+};
+
+const NOTIFICATION_PREF_LOCALIZATION: Record<string, LocalizedPair> = {
+  orders: { ar: 'تحديثات الطلبات', ckb: 'نوێکاری داواکارییەکان' },
+  shipping: { ar: 'تنبيهات الشحن والتوصيل', ckb: 'ئاگادارکردنەوەی گەیاندن' },
+  promotions: { ar: 'العروض والتخفيضات', ckb: 'ئۆفەر و داشکاندنەکان' },
+  priceDrops: { ar: 'انخفاض الأسعار', ckb: 'دابەزینی نرخ' },
+  wishlistAlerts: { ar: 'تنبيهات المفضلة', ckb: 'ئاگادارکردنەوەی دڵخوازەکان' },
+  sellerMessages: { ar: 'رسائل المتجر', ckb: 'نامەکانی فرۆشگا' },
+  securityAlerts: { ar: 'تنبيهات الأمان', ckb: 'ئاگادارکردنەوەی ئاسایش' },
+};
+
+const TICKET_STATUS_LOCALIZATION: Record<string, LocalizedPair> = {
+  open: { ar: 'مفتوحة', ckb: 'کراوە' },
+  in_progress: { ar: 'قيد المعالجة', ckb: 'لە پرۆسەدایە' },
+  resolved: { ar: 'تم الحل', ckb: 'چارەسەر کرا' },
+  closed: { ar: 'مغلقة', ckb: 'داخراو' },
+};
+
+const REWARD_TIER_LOCALIZATION: Record<
+  string,
+  { ar: { name: string; perk: string }; ckb: { name: string; perk: string } }
+> = {
+  silver: {
+    ar: { name: 'عضو فضي', perk: 'نقطة واحدة مقابل كل دولار على الطلبات المؤهلة' },
+    ckb: { name: 'ئەندامی زیوی', perk: '١ خاڵ بۆ هەر دۆلارێک لە داواکارییە شایستەکان' },
+  },
+  blue: {
+    ar: { name: 'الأزرق الكهربائي', perk: 'نقاط ×1.25 + أولوية في الدعم' },
+    ckb: { name: 'شینی ڕووناک', perk: '١.٢٥× خاڵ + پێشەنگی لە پشتگیری' },
+  },
+  navy: {
+    ar: { name: 'الكحلي الفاخر', perk: 'نقاط ×1.5 + قسيمة عيد ميلاد' },
+    ckb: { name: 'نیلی شەو', perk: '١.٥× خاڵ + کۆپۆنی ڕۆژی لەدایکبوون' },
+  },
+  apex: {
+    ar: { name: 'قمة بنفسجية', perk: 'نقاط ×2 + وصول مبكر للإصدارات وشحن مجاني' },
+    ckb: { name: 'لووتکەی مۆر', perk: '٢× خاڵ + گەیشتنی زووتر و گەیاندنی بێبەرامبەر' },
+  },
 };
 
 export function localizeGarmentLabel(
@@ -395,6 +561,13 @@ export function localizeGarmentLabel(
   return fallback ?? GARMENT_CATALOG.find((g) => g.id === garmentType)?.label ?? garmentType;
 }
 
+const DEFAULT_GARMENT_BY_ID = new Map(GARMENT_CATALOG.map((g) => [g.id, g]));
+
+function isBuiltInStudioProductId(id: string, garmentType?: GarmentType): boolean {
+  if (!garmentType) return false;
+  return id === `ascent_${garmentType}` || id === `garment_${garmentType}`;
+}
+
 export function localizeProductTitle(
   product: Pick<MarketplaceProduct, 'id' | 'title' | 'garmentType'>,
   locale: LocaleCode,
@@ -402,8 +575,19 @@ export function localizeProductTitle(
   if (locale === 'en') return product.title;
   const kidsEntry = KIDS_PRODUCT_LOCALIZATION[product.id];
   if (kidsEntry) return kidsEntry[locale].title;
-  if (product.garmentType && product.id === `garment_${product.garmentType}`) {
-    return localizeGarmentLabel(product.garmentType, locale, product.title);
+  if (product.garmentType) {
+    const spec = DEFAULT_GARMENT_BY_ID.get(product.garmentType);
+    if (isBuiltInStudioProductId(product.id, product.garmentType)) {
+      // Preserve owner-edited titles saved from Admin
+      if (spec && product.title.trim() !== spec.label.trim()) {
+        return product.title;
+      }
+      return localizeGarmentLabel(product.garmentType, locale, product.title);
+    }
+    if (product.id === `atelier-${product.garmentType}` && spec && product.title.trim() === `Custom ${spec.label}`) {
+      const locGarment = localizeGarmentLabel(product.garmentType, locale, spec.label);
+      return locale === 'ar' ? `مخصص — ${locGarment}` : `دیزاینکراو — ${locGarment}`;
+    }
   }
   return product.title;
 }
@@ -415,7 +599,12 @@ export function localizeProductSubtitle(
   if (locale === 'en') return product.subtitle;
   const kidsEntry = KIDS_PRODUCT_LOCALIZATION[product.id];
   if (kidsEntry) return kidsEntry[locale].subtitle;
-  if (product.garmentType && product.id === `garment_${product.garmentType}`) {
+  if (product.garmentType && isBuiltInStudioProductId(product.id, product.garmentType)) {
+    const spec = DEFAULT_GARMENT_BY_ID.get(product.garmentType);
+    // Preserve owner-edited subtitles saved from Admin
+    if (spec && product.subtitle.trim() !== spec.subtitle.trim()) {
+      return product.subtitle;
+    }
     return product.isCustomizable
       ? locale === 'ar'
         ? 'قطعة أستوديو فاخرة قابلة للتخصيص ثلاثي الأبعاد'
@@ -425,6 +614,112 @@ export function localizeProductSubtitle(
         : 'کۆمەڵەی فەرمی Ascent Shop';
   }
   return product.subtitle;
+}
+
+export function localizeProductDescription(
+  product: Pick<
+    MarketplaceProduct,
+    'id' | 'title' | 'description' | 'garmentType' | 'isCustomizable' | 'isJerseyKitOnly'
+  >,
+  locale: LocaleCode,
+): string {
+  if (locale === 'en') return product.description;
+  const kidsEntry = KIDS_PRODUCT_LOCALIZATION[product.id];
+  if (kidsEntry) {
+    return locale === 'ar'
+      ? `${kidsEntry.ar.title} — ${kidsEntry.ar.subtitle}. جودة رسمية من Ascent Shop.`
+      : `${kidsEntry.ckb.title} — ${kidsEntry.ckb.subtitle}. کوالێتی فەرمی Ascent Shop.`;
+  }
+  if (product.garmentType && isBuiltInStudioProductId(product.id, product.garmentType)) {
+    const spec = DEFAULT_GARMENT_BY_ID.get(product.garmentType);
+    if (spec && product.description.trim() !== spec.description.trim()) {
+      return product.description;
+    }
+    const locName = localizeGarmentLabel(product.garmentType, locale, product.title);
+    if (product.isJerseyKitOnly) {
+      return locale === 'ar'
+        ? `${locName} من مجموعة Ascent Shop الرسمية. يمكنك تخصيص اسم اللاعب والرقم واسم النادي أو المنتخب على الأمام والخلف في استوديو 3D.`
+        : `${locName} لە کۆمەڵەی فەرمی Ascent Shop. دەتوانیت ناوی یاریزان، ژمارە و ناوی یانە یان وڵات لە پێشەوە و پشتەوە لە ستۆدیۆی 3D دیزاین بکەیت.`;
+    }
+    return product.isCustomizable
+      ? locale === 'ar'
+        ? `${locName} بخامة عالية الجودة من Ascent Shop الرسمية. اطلبها سادة أو خصّصها بالتصاميم والأسماء مباشرة في استوديو 3D.`
+        : `${locName} بە قوماشی کوالێتی بەرز لە Ascent Shop. بە سادەیی داوای بکە یان بە دیزاین و ناوی خۆت لە ستۆدیۆی 3D بیڕازێنەوە.`
+      : locale === 'ar'
+        ? `${locName} من مجموعة Ascent Shop الرسمية بخامة متينة ومريحة للاستخدام اليومي.`
+        : `${locName} لە کۆمەڵەی فەرمی Ascent Shop بە قوماشی پتەو و ئاسوودە بۆ بەکارهێنانی ڕۆژانە.`;
+  }
+  return product.description;
+}
+
+export function localizeReturnPolicy(policy: string, locale: LocaleCode): string {
+  if (locale === 'en') return policy;
+  const trimmed = policy.trim();
+  if (
+    trimmed ===
+      '30-day unworn returns on blank garments. Custom printed items eligible for defect replacement.' ||
+    trimmed.toLowerCase().startsWith('30-day unworn returns')
+  ) {
+    return locale === 'ar'
+      ? 'إرجاع خلال 30 يوماً للملابس السادة غير الملبوسة. استبدال مجاني للقطع المطبوعة عند وجود عيب.'
+      : 'گەڕاندنەوە تا 30 ڕۆژ بۆ جلە سادە لەبەرنەکراوەکان. گۆڕینی بێبەرامبەر بۆ چاپی تایبەت لە کاتی بوونی کێشە.';
+  }
+  return policy;
+}
+
+export function localizeSpecKey(key: string, locale: LocaleCode): string {
+  if (locale === 'en') return key;
+  const normalized = key.trim().toLowerCase().replace(/\s+/g, '');
+  return SPEC_KEY_LOCALIZATION[normalized]?.[locale] ?? key;
+}
+
+export function localizeSpecValue(key: string, value: string, locale: LocaleCode): string {
+  if (locale === 'en') return value;
+  const trimmed = value.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === 'ascent shop official atelier') {
+    return locale === 'ar' ? 'أستوديو Ascent Shop الرسمي' : 'ستۆدیۆی فەرمی Ascent Shop';
+  }
+  if (lower === '3d studio: front & back artwork') {
+    return locale === 'ar' ? 'استوديو 3D: طباعة الأمام والخلف' : 'ستۆدیۆی 3D: چاپی پێشەوە و پشتەوە';
+  }
+  if (lower === '3d studio: front, back & dual-sleeve artwork') {
+    return locale === 'ar' ? 'استوديو 3D: طباعة الأمام والخلف والأكمام' : 'ستۆدیۆی 3D: چاپی پێشەوە، پشتەوە و قۆڵەکان';
+  }
+  if (lower === 'player name, jersey number & club/country (front & back)') {
+    return locale === 'ar' ? 'اسم اللاعب والرقم والنادي/المنتخب (الأمام والخلف)' : 'ناوی یاریزان، ژمارە و یانە/وڵات (پێشەوە و پشتەوە)';
+  }
+  if (key.toLowerCase() === 'sizes') return trimmed;
+  return value;
+}
+
+export function localizeSubcategory(subcategory: string, locale: LocaleCode): string {
+  if (locale === 'en') return subcategory;
+  const key = subcategory.trim().toLowerCase();
+  return SUBCATEGORY_LOCALIZATION[key]?.[locale] ?? subcategory;
+}
+
+export function localizeNotificationPrefKey(key: string, locale: LocaleCode): string {
+  if (locale === 'en') {
+    return key.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
+  }
+  return NOTIFICATION_PREF_LOCALIZATION[key]?.[locale] ?? key;
+}
+
+export function localizeTicketStatus(status: string, locale: LocaleCode): string {
+  if (locale === 'en') return status.replace(/_/g, ' ');
+  return TICKET_STATUS_LOCALIZATION[status]?.[locale] ?? status.replace(/_/g, ' ');
+}
+
+export function localizeRewardTier(
+  tierId: string,
+  fallbackName: string,
+  fallbackPerk: string,
+  locale: LocaleCode,
+): { name: string; perk: string } {
+  if (locale === 'en') return { name: fallbackName, perk: fallbackPerk };
+  const entry = REWARD_TIER_LOCALIZATION[tierId];
+  return entry ? entry[locale] : { name: fallbackName, perk: fallbackPerk };
 }
 
 export function localizeCategory(
@@ -470,6 +765,17 @@ export function localizeSideLabel(side: DesignSide, locale: LocaleCode): string 
 
 export function localizeColorName(color: string, locale: LocaleCode): string {
   if (locale === 'en') return color;
-  const key = color.trim().toLowerCase();
-  return COLOR_LOCALIZATION[key]?.[locale] ?? color;
+  const trimmed = color.trim();
+  const direct = COLOR_LOCALIZATION[trimmed.toLowerCase()];
+  if (direct) return direct[locale];
+  if (trimmed.includes('/')) {
+    return trimmed
+      .split('/')
+      .map((part) => {
+        const clean = part.trim();
+        return COLOR_LOCALIZATION[clean.toLowerCase()]?.[locale] ?? clean;
+      })
+      .join(' / ');
+  }
+  return color;
 }
