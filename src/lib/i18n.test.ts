@@ -1,6 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { getLocaleDir, getTranslations, LOCALE_OPTIONS } from './i18n.ts';
+import {
+  DEFAULT_STORE_COUNTRY,
+  DEFAULT_STORE_CURRENCY,
+  getLocaleDir,
+  getTranslations,
+  LOCALE_OPTIONS,
+  resolveStoreCountry,
+  resolveStoreCurrency,
+} from './i18n.ts';
+import { DEFAULT_PLATFORM_SETTINGS, hydrateStore } from '../../server/marketplaceStore.ts';
 import {
   localizeCategory,
   localizeColorName,
@@ -127,5 +136,47 @@ describe('Arabic and Sorani Kurdish localization', () => {
       assert.ok(getIraqGovernorateLabel(gov, 'ar').trim().length > 0);
       assert.ok(getIraqGovernorateLabel(gov, 'ckb').trim().length > 0);
     }
+  });
+
+  it('defaults store country to IQ and currency to IQD while supporting configurable overrides and legacy stores', () => {
+    assert.equal(DEFAULT_STORE_COUNTRY, 'IQ');
+    assert.equal(DEFAULT_STORE_CURRENCY, 'IQD');
+    assert.equal(DEFAULT_PLATFORM_SETTINGS.defaultCountry, 'IQ');
+    assert.equal(DEFAULT_PLATFORM_SETTINGS.defaultCurrency, 'IQD');
+
+    assert.equal(resolveStoreCountry(undefined), 'IQ');
+    assert.equal(resolveStoreCountry('invalid'), 'IQ');
+    assert.equal(resolveStoreCountry('us'), 'US');
+    assert.equal(resolveStoreCountry('AE'), 'AE');
+
+    assert.equal(resolveStoreCurrency(undefined), 'IQD');
+    assert.equal(resolveStoreCurrency('EUR'), 'IQD');
+    assert.equal(resolveStoreCurrency('usd'), 'USD');
+    assert.equal(resolveStoreCurrency('IQD'), 'IQD');
+
+    // Legacy saved settings without defaultCountry/defaultCurrency must hydrate cleanly to IQ / IQD
+    const legacyStore = hydrateStore({
+      settings: {
+        globalShippingUsd: 9,
+        freeShippingThresholdUsd: 120,
+        codEnabledCountries: ['IQ'],
+        onlinePaymentsMode: 'unconfigured_sandbox',
+        maintenanceBanner: '',
+        taxRatePercent: 0,
+      },
+    });
+    assert.equal(legacyStore.settings.defaultCountry, 'IQ');
+    assert.equal(legacyStore.settings.defaultCurrency, 'IQD');
+
+    // Explicitly configured store defaults must be preserved on hydration
+    const customStore = hydrateStore({
+      settings: {
+        ...DEFAULT_PLATFORM_SETTINGS,
+        defaultCountry: 'AE',
+        defaultCurrency: 'USD',
+      },
+    });
+    assert.equal(customStore.settings.defaultCountry, 'AE');
+    assert.equal(customStore.settings.defaultCurrency, 'USD');
   });
 });

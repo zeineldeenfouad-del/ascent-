@@ -53,7 +53,15 @@ import {
   applyDirectClothDiscount,
   generateCsv,
 } from '../../lib/adminPricing';
-import { formatMoney } from '../../lib/i18n';
+import {
+  COUNTRIES,
+  CURRENCIES,
+  DEFAULT_STORE_COUNTRY,
+  DEFAULT_STORE_CURRENCY,
+  formatMoney,
+  resolveStoreCountry,
+  resolveStoreCurrency,
+} from '../../lib/i18n';
 import { ORDER_STATUS_SEQUENCE } from '../../lib/marketplace';
 import {
   getEffectiveCodRecord,
@@ -358,6 +366,8 @@ export function AdminDashboard({
   const [flashSaleEnabled, setFlashSaleEnabled] = useState(false);
   const [flashSaleHeadline, setFlashSaleHeadline] = useState('');
   const [flashSaleEndsAt, setFlashSaleEndsAt] = useState('');
+  const [defaultCountry, setDefaultCountry] = useState<CountryCode>(DEFAULT_STORE_COUNTRY);
+  const [defaultCurrency, setDefaultCurrency] = useState<CurrencyCode>(DEFAULT_STORE_CURRENCY);
   const [shippingUsd, setShippingUsd] = useState('7');
   const [freeShipThreshold, setFreeShipThreshold] = useState('100');
   const [taxRatePct, setTaxRatePct] = useState('0');
@@ -443,6 +453,8 @@ export function AdminDashboard({
       setFlashSaleEnabled(Boolean(ov.settings.flashSaleEnabled));
       setFlashSaleHeadline(ov.settings.flashSaleHeadline || '');
       setFlashSaleEndsAt(ov.settings.flashSaleEndsAt || '');
+      setDefaultCountry(resolveStoreCountry(ov.settings.defaultCountry));
+      setDefaultCurrency(resolveStoreCurrency(ov.settings.defaultCurrency));
       setShippingUsd(String(ov.settings.globalShippingUsd ?? 7));
       setFreeShipThreshold(String(ov.settings.freeShippingThresholdUsd ?? 100));
       setTaxRatePct(String(ov.settings.taxRatePercent ?? 0));
@@ -1048,6 +1060,8 @@ export function AdminDashboard({
         flashSaleEnabled,
         flashSaleHeadline: flashSaleHeadline.trim(),
         flashSaleEndsAt: flashSaleEndsAt.trim(),
+        defaultCountry,
+        defaultCurrency,
         globalShippingUsd: Math.max(0, Number(shippingUsd) || 0),
         freeShippingThresholdUsd: Math.max(0, Number(freeShipThreshold) || 0),
         taxRatePercent: Math.max(0, Math.min(35, Number(taxRatePct) || 0)),
@@ -2933,6 +2947,51 @@ export function AdminDashboard({
                   onChange={(e) => setFlashSaleEndsAt(e.target.value)}
                   className="h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-3 text-[12.5px] dark:border-[#232E66] dark:bg-[#121A44]"
                 />
+              </div>
+            </div>
+
+            <div className="space-y-2.5 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] p-3.5 dark:border-[#232E66] dark:bg-[#121A44]/50">
+              <div>
+                <h4 className="text-[12.5px] font-extrabold text-[#0F172A] dark:text-white">
+                  Default Store Country &amp; Currency
+                </h4>
+                <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                  Applied by default to new visitors (Iraq · IQD by default). Individual shoppers can still switch in the header globe menu.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold uppercase text-[#64748B]">
+                    Default Country
+                  </label>
+                  <select
+                    value={defaultCountry}
+                    onChange={(e) => setDefaultCountry(e.target.value as CountryCode)}
+                    className="h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
+                  >
+                    {COUNTRIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.code} · {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold uppercase text-[#64748B]">
+                    Default Currency
+                  </label>
+                  <select
+                    value={defaultCurrency}
+                    onChange={(e) => setDefaultCurrency(e.target.value as CurrencyCode)}
+                    className="h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-[13px] dark:border-[#232E66] dark:bg-[#121A44]"
+                  >
+                    {(['IQD', 'USD'] as CurrencyCode[]).map((code) => (
+                      <option key={code} value={code}>
+                        {CURRENCIES[code].nativeLabel} — {CURRENCIES[code].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
 

@@ -1,3 +1,4 @@
+import { COUNTRIES, resolveStoreCountry, resolveStoreCurrency } from '../src/lib/i18n.ts';
 import { keepFile } from './cloudStore.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -1982,6 +1983,14 @@ export function registerMarketplaceRoutes({
               .slice(0, 20) as typeof store.settings.codEnabledCountries,
           }
         : {}),
+      ...(typeof body.defaultCountry === 'string' &&
+      COUNTRIES.some((c) => c.code === body.defaultCountry!.trim().toUpperCase())
+        ? { defaultCountry: resolveStoreCountry(body.defaultCountry) }
+        : {}),
+      ...(typeof body.defaultCurrency === 'string' &&
+      ['USD', 'IQD'].includes(body.defaultCurrency.trim().toUpperCase())
+        ? { defaultCurrency: resolveStoreCurrency(body.defaultCurrency) }
+        : {}),
       ...(body.customizationPricing && typeof body.customizationPricing === 'object'
         ? { customizationPricing: resolveCustomizationPricing(body.customizationPricing) }
         : {}),
@@ -1999,7 +2008,7 @@ export function registerMarketplaceRoutes({
       'settings.update',
       'settings',
       'global',
-      `Updated shipping $${store.settings.globalShippingUsd} / free over $${store.settings.freeShippingThresholdUsd}${store.settings.flashSaleEnabled ? ' · Flash Sale ON' : ''}`,
+      `Updated defaults ${resolveStoreCountry(store.settings.defaultCountry)} · ${resolveStoreCurrency(store.settings.defaultCurrency)} · shipping $${store.settings.globalShippingUsd} / free over $${store.settings.freeShippingThresholdUsd}${store.settings.flashSaleEnabled ? ' · Flash Sale ON' : ''}`,
     );
     writeStore(store);
     res.json({ ok: true, settings: store.settings });

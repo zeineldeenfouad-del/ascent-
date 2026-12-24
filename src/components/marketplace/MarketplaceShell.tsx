@@ -771,7 +771,21 @@ export function MarketplaceShell({
             <ul className="mt-3 space-y-2 text-[12.5px]">
               <li><button type="button" onClick={() => onSelectTab('account')} className="hover:text-white">{t.myOrders}</button></li>
               <li><button type="button" onClick={() => onSelectTab('account')} className="hover:text-white">{t.rewards}</button></li>
-              <li className="text-[#94A3B8]">{country} · {currency}</li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotifOpen(false);
+                    setRegionOpen(true);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="inline-flex items-center gap-1.5 text-[#94A3B8] transition-colors hover:text-white"
+                  title="Change country, language, or currency"
+                >
+                  <Globe className="h-3.5 w-3.5" />
+                  <span>{country} · {currency}</span>
+                </button>
+              </li>
             </ul>
           </div>
         </div>

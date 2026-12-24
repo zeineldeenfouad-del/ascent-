@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { Eye, EyeOff, Loader2, ShieldCheck, X } from 'lucide-react';
 import { auth } from '../../lib/firebase';
-import { COUNTRIES } from '../../lib/i18n';
+import { COUNTRIES, DEFAULT_STORE_COUNTRY } from '../../lib/i18n';
 import type { CountryCode } from '../../types/marketplace';
 import type { Gender } from '../../types/studio';
 import { AscentLogo } from './AscentLogo';
 import { MARKETPLACE_MEDIA } from './marketplaceMedia';
 
 interface WelcomeAuthScreenProps {
+  defaultCountry?: CountryCode;
   onClose?: () => void;
   onContinueGuest: () => void;
   onLogin: (email: string, password: string, remember: boolean) => Promise<{ ok: boolean; error?: string }>;
@@ -27,6 +28,7 @@ interface WelcomeAuthScreenProps {
 }
 
 export function WelcomeAuthScreen({
+  defaultCountry = DEFAULT_STORE_COUNTRY,
   onClose,
   onContinueGuest,
   onLogin,
@@ -52,7 +54,7 @@ export function WelcomeAuthScreen({
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [country, setCountry] = useState<CountryCode>('US');
+  const [country, setCountry] = useState<CountryCode>(defaultCountry);
   const [dob, setDob] = useState('');
   const [gender, setGender] = useState<Gender>('male');
   const [acceptedTerms, setAcceptedTerms] = useState(false);

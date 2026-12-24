@@ -1,4 +1,10 @@
 import { buildFullMarketplaceCatalog, emptyProductStats, MARKETPLACE_COUPONS } from '../src/lib/marketplace.ts';
+import {
+  DEFAULT_STORE_COUNTRY,
+  DEFAULT_STORE_CURRENCY,
+  resolveStoreCountry,
+  resolveStoreCurrency,
+} from '../src/lib/i18n.ts';
 import { DEFAULT_STORE_EVENTS, mergeEventConfigs, type StoreEventConfig } from '../src/lib/events.ts';
 import { DEFAULT_FX_CACHE, DEFAULT_FX_CONFIG, type FxCacheState } from './fxService.ts';
 import { DEFAULT_ADMIN_SECURITY_STATE, type AdminSecurityStoreState } from './adminSecurity.ts';
@@ -150,6 +156,8 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   onlinePaymentsMode: 'unconfigured_sandbox',
   maintenanceBanner: '',
   taxRatePercent: 0,
+  defaultCountry: DEFAULT_STORE_COUNTRY,
+  defaultCurrency: DEFAULT_STORE_CURRENCY,
 };
 
 export function createDefaultStore(): AscentStoreData {
@@ -246,7 +254,12 @@ export function hydrateStore(parsed: Partial<AscentStoreData>): AscentStoreData 
     auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
     coupons:
       Array.isArray(parsed.coupons) && parsed.coupons.length > 0 ? parsed.coupons : base.coupons,
-    settings: { ...DEFAULT_PLATFORM_SETTINGS, ...(parsed.settings ?? {}) },
+    settings: {
+      ...DEFAULT_PLATFORM_SETTINGS,
+      ...(parsed.settings ?? {}),
+      defaultCountry: resolveStoreCountry(parsed.settings?.defaultCountry),
+      defaultCurrency: resolveStoreCurrency(parsed.settings?.defaultCurrency),
+    },
     events: mergeEventConfigs(parsed.events),
     fxConfig: { ...DEFAULT_FX_CONFIG, ...(parsed.fxConfig ?? {}) },
     fxCache: { ...DEFAULT_FX_CACHE, ...(parsed.fxCache ?? {}) },

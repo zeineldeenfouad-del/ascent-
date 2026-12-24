@@ -62,6 +62,35 @@ export function orderableCountry(code: CountryCode): CountryCode {
   return COD_COUNTRIES.some((c) => c.code === code) ? code : 'IQ';
 }
 
+export const DEFAULT_STORE_COUNTRY: CountryCode = 'IQ';
+export const DEFAULT_STORE_CURRENCY: CurrencyCode = 'IQD';
+
+export function resolveStoreCountry(
+  value: unknown,
+  fallback: CountryCode = DEFAULT_STORE_COUNTRY,
+): CountryCode {
+  if (typeof value === 'string') {
+    const normalized = value.trim().toUpperCase();
+    if (COUNTRIES.some((c) => c.code === normalized)) {
+      return normalized as CountryCode;
+    }
+  }
+  return fallback;
+}
+
+export function resolveStoreCurrency(
+  value: unknown,
+  fallback: CurrencyCode = DEFAULT_STORE_CURRENCY,
+): CurrencyCode {
+  if (typeof value === 'string') {
+    const normalized = value.trim().toUpperCase();
+    if (normalized === 'USD' || normalized === 'IQD') {
+      return normalized as CurrencyCode;
+    }
+  }
+  return fallback;
+}
+
 export interface FormatMoneyOptions {
   usdToIqdRate?: number;
   iqdRoundingStep?: number;

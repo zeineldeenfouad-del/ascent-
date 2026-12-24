@@ -442,6 +442,8 @@ export interface PlatformSettings {
   onlinePaymentsMode: 'unconfigured_sandbox' | 'stripe_configured';
   maintenanceBanner: string;
   taxRatePercent: number;
+  defaultCountry?: CountryCode;
+  defaultCurrency?: CurrencyCode;
   flashSaleEnabled?: boolean;
   flashSaleHeadline?: string;
   flashSaleEndsAt?: string;

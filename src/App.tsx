@@ -63,7 +63,13 @@ import {
   updateCartItemQtyInFirestore,
   verifyLocalCredential,
 } from './lib/firebase';
-import { getLocaleDir } from './lib/i18n';
+import {
+  DEFAULT_STORE_COUNTRY,
+  DEFAULT_STORE_CURRENCY,
+  getLocaleDir,
+  resolveStoreCountry,
+  resolveStoreCurrency,
+} from './lib/i18n';
 import type { EvaluatedActiveEvent } from './lib/events';
 import {
   calculateTechniqueSurchargeUsd,
@@ -141,11 +147,17 @@ const LOCAL_ORDERS_KEY = 'ascent_shop_local_orders_v1';
 const LOCAL_LOOKS_KEY = 'ascent_shop_saved_looks_v1';
 
 const MP_PROFILE_KEY = 'ascent_mp_profile_v1';
+const MP_REGION_OVERRIDE_KEY = 'ascent_mp_region_override_v1';
 const MP_CART_KEY = 'ascent_mp_cart_v1';
 const MP_SAVED_LATER_KEY = 'ascent_mp_saved_later_v1';
 const MP_QUICK_WISH_KEY = 'ascent_mp_quick_wish_v1';
 const MP_RECENT_VIEWS_KEY = 'ascent_mp_recent_views_v1';
 const MP_RECENT_SEARCHES_KEY = 'ascent_mp_recent_searches_v1';
+
+interface RegionOverrideFlags {
+  country?: boolean;
+  currency?: boolean;
+}
 
 const DEFAULT_SETTINGS: PlatformSettings = {
   globalShippingUsd: 7,
@@ -154,6 +166,8 @@ const DEFAULT_SETTINGS: PlatformSettings = {
   onlinePaymentsMode: 'unconfigured_sandbox',
   maintenanceBanner: '',
   taxRatePercent: 0,
+  defaultCountry: DEFAULT_STORE_COUNTRY,
+  defaultCurrency: DEFAULT_STORE_CURRENCY,
 };
 
 function createDefaultProfile(): MarketplaceUserProfile {
@@ -161,9 +175,9 @@ function createDefaultProfile(): MarketplaceUserProfile {
     firstName: '',
     lastName: '',
     username: '',
-    country: 'US',
+    country: DEFAULT_STORE_COUNTRY,
     language: 'en',
-    currency: 'USD',
+    currency: DEFAULT_STORE_CURRENCY,
     theme: 'light',
     twoFactorEnabled: false,
     marketingOptIn: false,
@@ -367,18 +381,58 @@ export default function App() {
   // Checkout promo carry-over
   const [checkoutPromo, setCheckoutPromo] = useState<{ code?: string; discount?: number }>({});
 
+  // Track explicit visitor country/currency overrides so non-overridden visitors follow Store Settings defaults (Iraq / IQD)
+  const regionOverrideRef = useRef<RegionOverrideFlags>(
+    readJsonStorage<RegionOverrideFlags>(MP_REGION_OVERRIDE_KEY, {}),
+  );
+
+  const markRegionOverride = useCallback((patch: RegionOverrideFlags) => {
+    const next: RegionOverrideFlags = { ...regionOverrideRef.current, ...patch };
+    regionOverrideRef.current = next;
+    try {
+      localStorage.setItem(MP_REGION_OVERRIDE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore quota
+    }
+  }, []);
+
   // Profile & preferences
   const [profile, setProfile] = useState<MarketplaceUserProfile>(() => {
     const stored = readJsonStorage<Partial<MarketplaceUserProfile>>(MP_PROFILE_KEY, {});
+    const overrides = regionOverrideRef.current;
     return {
       ...createDefaultProfile(),
       ...stored,
+      country: overrides.country
+        ? resolveStoreCountry(stored.country)
+        : DEFAULT_STORE_COUNTRY,
+      currency: overrides.currency
+        ? resolveStoreCurrency(stored.currency)
+        : DEFAULT_STORE_CURRENCY,
       notificationPrefs: {
         ...createDefaultProfile().notificationPrefs,
         ...(stored.notificationPrefs ?? {}),
       },
     };
   });
+
+  const applyStoreDefaultRegion = useCallback((nextSettings: PlatformSettings) => {
+    const overrides = regionOverrideRef.current;
+    const nextCountry = resolveStoreCountry(nextSettings.defaultCountry);
+    const nextCurrency = resolveStoreCurrency(nextSettings.defaultCurrency);
+    setProfile((prev) => {
+      const targetCountry = overrides.country ? prev.country : nextCountry;
+      const targetCurrency = overrides.currency ? prev.currency : nextCurrency;
+      if (prev.country === targetCountry && prev.currency === targetCurrency) {
+        return prev;
+      }
+      return {
+        ...prev,
+        country: targetCountry,
+        currency: targetCurrency,
+      };
+    });
+  }, []);
 
   // Marketplace data
   const [products, setProducts] = useState<MarketplaceProduct[]>(() =>
@@ -594,6 +648,7 @@ export default function App() {
       setReviews(remoteReviews);
       if (pubSettings?.settings) {
         setSettings(pubSettings.settings);
+        applyStoreDefaultRegion(pubSettings.settings);
       }
       if (pubSettings?.activeEvent !== undefined) {
         setActiveEvent(pubSettings.activeEvent ?? null);
@@ -1017,6 +1072,7 @@ export default function App() {
     }
 
     const updateProfileFields = () => {
+      markRegionOverride({ country: true });
       setProfile((prev) => ({
         ...prev,
         firstName: params.firstName.trim(),
@@ -1718,13 +1774,17 @@ export default function App() {
         onChangeLocale={(language: LocaleCode) => setProfile((prev) => ({ ...prev, language }))}
         currency={profile.currency}
         onChangeCurrency={(currency: CurrencyCode) => {
+          markRegionOverride({ currency: true });
           setProfile((prev) => ({ ...prev, currency }));
           if (currency === 'IQD' && (!fxSnapshot || fxSnapshot.isStale)) {
             void fetchFxRatesApi().then(setFxSnapshot).catch(() => {});
           }
         }}
         country={profile.country}
-        onChangeCountry={(country: CountryCode) => setProfile((prev) => ({ ...prev, country }))}
+        onChangeCountry={(country: CountryCode) => {
+          markRegionOverride({ country: true });
+          setProfile((prev) => ({ ...prev, country }));
+        }}
         maintenanceBanner={settings.maintenanceBanner}
         isAdmin={isAdmin}
         onOpenAdmin={() => handleOpenSecondary('admin')}
@@ -1837,6 +1897,7 @@ export default function App() {
             }
             onSettingsUpdated={(nextSettings) => {
               setSettings(nextSettings);
+              applyStoreDefaultRegion(nextSettings);
               void fetchPublicSettingsApi()
                 .then((pub) => {
                   setActiveEvent(pub.activeEvent ?? null);
@@ -1979,8 +2040,14 @@ export default function App() {
             onUpdateProfile={(patch) => setProfile((prev) => ({ ...prev, ...patch }))}
             onUpdateTheme={(theme: ThemeMode) => setProfile((prev) => ({ ...prev, theme }))}
             onUpdateLocale={(language: LocaleCode) => setProfile((prev) => ({ ...prev, language }))}
-            onUpdateCurrency={(currency: CurrencyCode) => setProfile((prev) => ({ ...prev, currency }))}
-            onUpdateCountry={(country: CountryCode) => setProfile((prev) => ({ ...prev, country }))}
+            onUpdateCurrency={(currency: CurrencyCode) => {
+              markRegionOverride({ currency: true });
+              setProfile((prev) => ({ ...prev, currency }));
+            }}
+            onUpdateCountry={(country: CountryCode) => {
+              markRegionOverride({ country: true });
+              setProfile((prev) => ({ ...prev, country }));
+            }}
             onSignOut={handleSignOut}
             onOpenAuth={() => setSecondaryView('welcome_auth')}
             onOpenAdmin={() => setSecondaryView('admin')}
@@ -2031,6 +2098,7 @@ export default function App() {
 
       {secondaryView === 'welcome_auth' && (
         <WelcomeAuthScreen
+          defaultCountry={resolveStoreCountry(settings.defaultCountry)}
           onClose={() => setSecondaryView('none')}
           onContinueGuest={() => {
             setSecondaryView('none');
