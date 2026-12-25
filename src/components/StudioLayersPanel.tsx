@@ -5,8 +5,10 @@ import {
   Eye,
   EyeOff,
   Layers,
+  Minus,
   Move,
   Plus,
+  RotateCw,
   Trash2,
 } from 'lucide-react';
 import {
@@ -28,6 +30,7 @@ interface StudioLayersPanelProps {
   activeSide: DesignSide;
   onSelectLayer: (layer: PlacedDesign) => void;
   onAdjustLayer: (layer: PlacedDesign) => void;
+  onTransformLayer: (layerId: string, patch: Partial<PlacedDesign>) => void;
   onDuplicateLayer: (layerId: string) => void;
   onToggleVisibility: (layerId: string) => void;
   onMoveOrder: (layerId: string, direction: 'up' | 'down') => void;
@@ -43,6 +46,7 @@ export function StudioLayersPanel({
   activeSide,
   onSelectLayer,
   onAdjustLayer,
+  onTransformLayer,
   onDuplicateLayer,
   onToggleVisibility,
   onMoveOrder,
@@ -130,123 +134,174 @@ export function StudioLayersPanel({
               <div
                 key={layer.id}
                 data-testid={`layer-row-${layer.id}`}
-                className={`flex items-center gap-2 rounded-xl border p-2 transition-colors ${
+                className={`rounded-xl border p-2 transition-colors space-y-1.5 ${
                   isSelected
                     ? 'bg-[#121C4A] border-[#60A5FA]'
                     : 'bg-[#060A1F] border-[#232E66] hover:border-[#A855F7]/60'
                 } ${visible ? '' : 'opacity-60'}`}
               >
-                {/* Select layer button (thumbnail + name + metadata) */}
-                <button
-                  type="button"
-                  onClick={() => onSelectLayer(layer)}
-                  className="flex items-center gap-2.5 flex-1 min-w-0 text-left cursor-pointer"
-                >
-                  <div
-                    className={`w-11 h-11 rounded-lg border border-[#232E66] overflow-hidden shrink-0 flex items-center justify-center ${
-                      color === 'black' ? 'bg-[#121A44]' : 'bg-[#F3F1FF]'
-                    }`}
+                <div className="flex items-center gap-2">
+                  {/* Select layer button (thumbnail + name + metadata) */}
+                  <button
+                    type="button"
+                    onClick={() => onSelectLayer(layer)}
+                    className="flex items-center gap-2.5 flex-1 min-w-0 text-left cursor-pointer"
                   >
-                    {thumbUrl ? (
-                      <img
-                        src={thumbUrl}
-                        alt={displayName}
-                        className="w-full h-full object-contain p-0.5"
-                      />
-                    ) : (
-                      <Layers className="w-4 h-4 text-[#A7B0D6]" />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-[#F3F1FF] truncate">
-                      {displayName}
-                    </p>
-                    <p className="text-[10.5px] text-[#A7B0D6] flex items-center gap-1.5 mt-0.5">
-                      <span
-                        className={
-                          isCurrentSide ? 'text-[#93C5FD] font-semibold' : 'text-[#A7B0D6]'
-                        }
-                      >
-                        {sideText}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{Math.round(layer.scale * 100)}%</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{Math.round(layer.rotation)}°</span>
-                      {!visible && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="text-amber-300 font-semibold">{tr('Hidden')}</span>
-                        </>
+                    <div
+                      className={`w-11 h-11 rounded-lg border border-[#232E66] overflow-hidden shrink-0 flex items-center justify-center ${
+                        color === 'black' ? 'bg-[#121A44]' : 'bg-[#F3F1FF]'
+                      }`}
+                    >
+                      {thumbUrl ? (
+                        <img
+                          src={thumbUrl}
+                          alt={displayName}
+                          className="w-full h-full object-contain p-0.5"
+                        />
+                      ) : (
+                        <Layers className="w-4 h-4 text-[#A7B0D6]" />
                       )}
-                    </p>
-                  </div>
-                </button>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-[#F3F1FF] truncate">
+                        {displayName}
+                      </p>
+                      <p className="text-[10.5px] text-[#A7B0D6] flex items-center gap-1.5 mt-0.5">
+                        <span
+                          className={
+                            isCurrentSide ? 'text-[#93C5FD] font-semibold' : 'text-[#A7B0D6]'
+                          }
+                        >
+                          {sideText}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{Math.round(layer.scale * 100)}%</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{Math.round(layer.rotation)}°</span>
+                        {!visible && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-amber-300 font-semibold">{tr('Hidden')}</span>
+                          </>
+                        )}
+                      </p>
+                    </div>
+                  </button>
 
-                {/* Layer Controls */}
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onAdjustLayer(layer)}
-                    title={tr('Move, resize, or rotate')}
-                    aria-label={tr('Move, resize, or rotate')}
-                    className="h-8 w-8 rounded-lg border border-[#232E66] bg-[#0B1130] text-[#E2DDFF] hover:border-[#60A5FA] hover:text-white flex items-center justify-center cursor-pointer"
-                  >
-                    <Move className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onMoveOrder(layer.id, 'up')}
-                    disabled={isTop}
-                    title={tr('Bring forward')}
-                    aria-label={tr('Bring forward')}
-                    className="h-8 w-7 rounded-lg border border-[#232E66] bg-[#0B1130] text-[#E2DDFF] hover:border-[#60A5FA] disabled:opacity-30 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <ArrowUp className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onMoveOrder(layer.id, 'down')}
-                    disabled={isBottom}
-                    title={tr('Send backward')}
-                    aria-label={tr('Send backward')}
-                    className="h-8 w-7 rounded-lg border border-[#232E66] bg-[#0B1130] text-[#E2DDFF] hover:border-[#60A5FA] disabled:opacity-30 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <ArrowDown className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onToggleVisibility(layer.id)}
-                    title={visible ? tr('Hide layer') : tr('Show layer')}
-                    aria-label={visible ? tr('Hide layer') : tr('Show layer')}
-                    className={`h-8 w-8 rounded-lg border flex items-center justify-center cursor-pointer ${
-                      visible
-                        ? 'border-[#232E66] bg-[#0B1130] text-[#E2DDFF] hover:border-[#A855F7]'
-                        : 'border-amber-500/60 bg-amber-950/40 text-amber-300'
-                    }`}
-                  >
-                    {visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDuplicateLayer(layer.id)}
-                    disabled={atLimit}
-                    title={tr('Duplicate')}
-                    aria-label={tr('Duplicate')}
-                    className="h-8 w-8 rounded-lg border border-[#232E66] bg-[#0B1130] text-[#60A5FA] hover:border-[#60A5FA] disabled:opacity-30 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteLayer(layer.id)}
-                    title={tr('Delete layer {v}', { v: displayName })}
-                    aria-label={tr('Delete layer {v}', { v: displayName })}
-                    className="h-8 w-8 rounded-lg border border-[#232E66] bg-[#0B1130] text-red-400 hover:border-red-500 hover:bg-red-950/40 flex items-center justify-center cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {/* Layer Controls */}
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onAdjustLayer(layer)}
+                      title={tr('Move, resize, or rotate')}
+                      aria-label={tr('Move, resize, or rotate')}
+                      className="h-8 w-8 rounded-lg border border-[#232E66] bg-[#0B1130] text-[#E2DDFF] hover:border-[#60A5FA] hover:text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <Move className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onMoveOrder(layer.id, 'up')}
+                      disabled={isTop}
+                      title={tr('Bring forward')}
+                      aria-label={tr('Bring forward')}
+                      className="h-8 w-7 rounded-lg border border-[#232E66] bg-[#0B1130] text-[#E2DDFF] hover:border-[#60A5FA] disabled:opacity-30 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onMoveOrder(layer.id, 'down')}
+                      disabled={isBottom}
+                      title={tr('Send backward')}
+                      aria-label={tr('Send backward')}
+                      className="h-8 w-7 rounded-lg border border-[#232E66] bg-[#0B1130] text-[#E2DDFF] hover:border-[#60A5FA] disabled:opacity-30 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleVisibility(layer.id)}
+                      title={visible ? tr('Hide layer') : tr('Show layer')}
+                      aria-label={visible ? tr('Hide layer') : tr('Show layer')}
+                      className={`h-8 w-8 rounded-lg border flex items-center justify-center cursor-pointer ${
+                        visible
+                          ? 'border-[#232E66] bg-[#0B1130] text-[#E2DDFF] hover:border-[#A855F7]'
+                          : 'border-amber-500/60 bg-amber-950/40 text-amber-300'
+                      }`}
+                    >
+                      {visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDuplicateLayer(layer.id)}
+                      disabled={atLimit}
+                      title={tr('Duplicate')}
+                      aria-label={tr('Duplicate')}
+                      className="h-8 w-8 rounded-lg border border-[#232E66] bg-[#0B1130] text-[#60A5FA] hover:border-[#60A5FA] disabled:opacity-30 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteLayer(layer.id)}
+                      title={tr('Delete layer {v}', { v: displayName })}
+                      aria-label={tr('Delete layer {v}', { v: displayName })}
+                      className="h-8 w-8 rounded-lg border border-[#232E66] bg-[#0B1130] text-red-400 hover:border-red-500 hover:bg-red-950/40 flex items-center justify-center cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
+
+                {isSelected && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-[#232E66]/70">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onTransformLayer(layer.id, {
+                          scale: Number(Math.max(0.25, layer.scale - 0.1).toFixed(2)),
+                        })
+                      }
+                      className="px-2 min-h-[26px] rounded-md bg-[#060A1F] border border-[#232E66] text-[10.5px] font-semibold text-[#E2DDFF] hover:border-[#60A5FA] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Minus className="w-3 h-3" />
+                      <span>{tr('Smaller')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onTransformLayer(layer.id, {
+                          scale: Number(Math.min(1.65, layer.scale + 0.1).toFixed(2)),
+                        })
+                      }
+                      className="px-2 min-h-[26px] rounded-md bg-[#060A1F] border border-[#232E66] text-[10.5px] font-semibold text-[#E2DDFF] hover:border-[#60A5FA] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>{tr('Larger')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onTransformLayer(layer.id, {
+                          rotation: ((Math.round(layer.rotation) + 15 + 180) % 360) - 180,
+                        })
+                      }
+                      className="px-2 min-h-[26px] rounded-md bg-[#060A1F] border border-[#232E66] text-[10.5px] font-semibold text-[#E2DDFF] hover:border-[#A855F7] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCw className="w-3 h-3" />
+                      <span>+15°</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAdjustLayer(layer)}
+                      className="ml-auto px-2.5 min-h-[26px] rounded-md bg-[#2563EB] hover:bg-[#1D4ED8] text-[10.5px] font-semibold text-white inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Move className="w-3 h-3" />
+                      <span>{tr('Move & Fine-Tune')}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}

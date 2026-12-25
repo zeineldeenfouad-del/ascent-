@@ -1,10 +1,10 @@
 import type { BgRemovalMode, DesignSide, GarmentColor, PlacedDesign, StudioConfig } from '../types/studio.ts';
 
 /**
- * Practical upper limit on layers per garment to keep 4-canvas WebGL texture
- * compositing responsive on desktop and mobile devices.
+ * Practical upper limit on layers per garment (across front, back & sleeves)
+ * to keep 4-canvas WebGL texture compositing responsive on desktop and mobile.
  */
-export const MAX_STUDIO_LAYERS = 20;
+export const MAX_STUDIO_LAYERS = 8;
 
 export const MY_DESIGNS_STORAGE_KEY = 'ascent_my_designs_v1';
 export const STUDIO_DRAFT_STORAGE_KEY = 'ascent_studio_draft_v1';
@@ -229,11 +229,16 @@ export function removeUploadedDesignRecord(
   return records.filter((item) => item.id !== recordId);
 }
 
-export function loadStudioDraft(): StudioDraftRecord | null {
+function getDraftStorageKey(uid?: string): string {
+  const clean = uid ? uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) : '';
+  return clean ? `${STUDIO_DRAFT_STORAGE_KEY}_${clean}` : `${STUDIO_DRAFT_STORAGE_KEY}_guest`;
+}
+
+export function loadStudioDraft(uid?: string): StudioDraftRecord | null {
   const storage = getSafeStorage();
   if (!storage) return null;
   try {
-    const raw = storage.getItem(STUDIO_DRAFT_STORAGE_KEY);
+    const raw = storage.getItem(getDraftStorageKey(uid));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StudioDraftRecord;
     if (!parsed?.config || !Array.isArray(parsed.config.layers)) return null;
@@ -243,7 +248,7 @@ export function loadStudioDraft(): StudioDraftRecord | null {
   }
 }
 
-export function saveStudioDraft(config: StudioConfig): StudioDraftRecord | null {
+export function saveStudioDraft(config: StudioConfig, uid?: string): StudioDraftRecord | null {
   const storage = getSafeStorage();
   if (!storage) return null;
   const draft: StudioDraftRecord = {
@@ -251,18 +256,18 @@ export function saveStudioDraft(config: StudioConfig): StudioDraftRecord | null 
     savedAt: Date.now(),
   };
   try {
-    storage.setItem(STUDIO_DRAFT_STORAGE_KEY, JSON.stringify(draft));
+    storage.setItem(getDraftStorageKey(uid), JSON.stringify(draft));
     return draft;
   } catch {
     return null;
   }
 }
 
-export function clearStudioDraft(): void {
+export function clearStudioDraft(uid?: string): void {
   const storage = getSafeStorage();
   if (!storage) return;
   try {
-    storage.removeItem(STUDIO_DRAFT_STORAGE_KEY);
+    storage.removeItem(getDraftStorageKey(uid));
   } catch {
     // Ignore storage errors
   }

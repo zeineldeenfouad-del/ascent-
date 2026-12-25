@@ -5,21 +5,27 @@ import {
   Box,
   Calendar,
   CheckCircle2,
+  Clock,
   Coins,
   Download,
   Edit3,
   EyeOff,
   Flame,
   HelpCircle,
+  History,
   Languages,
+  Layers,
   LogOut,
+  MapPin,
   Megaphone,
   Menu,
   Package,
   Pause,
   Percent,
+  Phone,
   Play,
   Plus,
+  Printer,
   RefreshCw,
   Rocket,
   RotateCcw,
@@ -32,6 +38,7 @@ import {
   Trash2,
   TrendingUp,
   Upload,
+  User,
   Users,
   X,
 } from 'lucide-react';
@@ -47,6 +54,7 @@ import {
 } from './AdminExtendedSections';
 import { AdminCustomizationPanel } from './AdminCustomizationPanel';
 import { AdminEventsManager } from './AdminEventsManager';
+import { AdminOrder3DViewerModal } from './AdminOrder3DViewerModal';
 import { AdminRoadmapDashboard } from './AdminRoadmapDashboard';
 import { AscentLogo } from './AscentLogo';
 import { OwnerAdminGate } from './OwnerAdminGate';
@@ -64,7 +72,7 @@ import {
   resolveStoreCountry,
   resolveStoreCurrency,
 } from '../../lib/i18n';
-import { ORDER_STATUS_SEQUENCE } from '../../lib/marketplace';
+import { ORDER_STATUS_LABELS, ORDER_STATUS_SEQUENCE } from '../../lib/marketplace';
 import {
   getEffectiveCodRecord,
   isCodOrder,
@@ -72,7 +80,12 @@ import {
   summarizeCourierCodLedger,
 } from '../../lib/codLedger';
 import { IRAQ_GOVERNORATES, sanitizeIraqDeliveryZones } from '../../lib/deliveryZones';
-import { resolveBulkPricingTiers, resolveCustomizationPricing } from '../../lib/pricing';
+import {
+  getPrintSizeCategory,
+  resolveBulkPricingTiers,
+  resolveCustomizationPricing,
+  resolveEffectiveLayerTier,
+} from '../../lib/pricing';
 import { SAMPLE_PRODUCT_IMPORT_CSV } from '../../lib/productImport';
 import {
   applyAdminBulkDiscountApi,
@@ -273,6 +286,16 @@ export function AdminDashboard({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Admin 3D Order Design Viewer & Selected Order Details Panels
+  const [viewerOrderState, setViewerOrderState] = useState<{
+    orderId: string;
+    itemIndex: number;
+    initialTab: '3d' | 'printing';
+  } | null>(null);
+  const [expandedOrderPanel, setExpandedOrderPanel] = useState<
+    Record<string, 'customer' | 'history' | null>
+  >({});
+
   // Prices & Direct Cloth Discounts state
   const [productSearch, setProductSearch] = useState('');
   const [productFilter, setProductFilter] = useState('all');
@@ -453,7 +476,7 @@ export function AdminDashboard({
         fetchAdminProductsApi().catch(() => storefrontProducts),
         fetchAdminCustomersApi().catch(() => []),
         fetchTicketsApi().catch(() => []),
-        hasOwnerPasscodeToken() ? fetchAdminOrdersApi() : Promise.resolve(null),
+        fetchAdminOrdersApi().catch(() => null),
       ]);
       if (ownerOrders) onOwnerOrdersLoadedRef.current?.(ownerOrders.orders, ownerOrders.orderMeta);
       setOverview(ov);
@@ -2391,40 +2414,408 @@ export function AdminDashboard({
                   [o.id]: { ...draft, ...patch },
                 }));
 
+              const snapItems = o.customizationSnapshot?.items ?? [];
+              const hasCustomDesign = snapItems.length > 0;
+              const activeSubPanel = expandedOrderPanel[o.id] ?? null;
+              const statusLabel = meta?.marketplaceStatus
+                ? ORDER_STATUS_LABELS[meta.marketplaceStatus] ?? meta.marketplaceStatus.replace(/_/g, ' ')
+                : o.status.replace(/_/g, ' ');
+
               return (
                 <div
                   key={o.id}
-                  className="space-y-3 rounded-2xl border border-[#E2E8F0] bg-white p-4 dark:border-[#232E66] dark:bg-[#0B1130]"
+                  className="space-y-3.5 rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-sm dark:border-[#232E66] dark:bg-[#0B1130]"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="font-mono-tabular text-[14px] font-extrabold text-[#2563EB] dark:text-[#60A5FA]">
-                        {o.orderNumber}
+                  {/* Order Top Summary Header */}
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono-tabular text-[15px] font-extrabold text-[#2563EB] dark:text-[#60A5FA]">
+                          {o.orderNumber}
+                        </span>
+                        <span className="rounded-md bg-[#2563EB]/15 px-2 py-0.5 text-[11px] font-bold text-[#2563EB] dark:bg-[#2563EB]/25 dark:text-[#93C5FD]">
+                          {statusLabel}
+                        </span>
+                        {hasCustomDesign && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-[#7C3AED]/15 px-2 py-0.5 text-[11px] font-bold text-[#7C3AED] dark:bg-[#7C3AED]/25 dark:text-[#C084FC]">
+                            <Box className="h-3 w-3" />
+                            {snapItems.length} Customized {snapItems.length === 1 ? 'Item' : 'Items'}
+                          </span>
+                        )}
                       </div>
-                      <div className="text-[12.5px] font-medium">
-                        {o.customerName} · {o.customerEmail} · {o.city}
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12.5px] font-semibold text-[#0F172A] dark:text-white">
+                        <span>{o.customerName}</span>
+                        <span className="text-[#64748B] dark:text-[#94A3B8] font-normal">
+                          {new Date(o.createdAt).toLocaleString()}
+                        </span>
+                        <span className="text-[#64748B] dark:text-[#94A3B8] font-normal">
+                          {o.city}
+                        </span>
                       </div>
                       <div className="text-[11.5px] text-[#64748B] dark:text-[#94A3B8]">
                         {o.itemsSummary}
                       </div>
                     </div>
-                    <div className="text-right">
-                      <div className="font-mono-tabular text-[16px] font-extrabold">
-                        {showMoney(o.totalAmount, orderUsdToIqd(o, o.totalAmount, fxOpts))}
-                      </div>
-                      <div className="text-[11px] uppercase text-[#64748B]">
-                        {o.paymentMethod.replace(/_/g, ' ')}
-                        {o.promoCode ? ` · Promo ${o.promoCode}` : ''}
-                      </div>
-                      {o.lockedUsdToIqdRate && (
-                        <div className="mt-0.5 text-[10.5px] font-semibold text-[#2563EB] dark:text-[#60A5FA]">
-                          Locked: 1 USD = {Math.round(o.lockedUsdToIqdRate).toLocaleString()} IQD
-                          {o.totalIqdAtOrder ? ` (${o.totalIqdAtOrder.toLocaleString()} IQD)` : ''}
+
+                    <div className="flex flex-col items-end gap-2">
+                      <div className="text-right">
+                        <div className="font-mono-tabular text-[17px] font-extrabold text-[#0F172A] dark:text-white">
+                          {showMoney(o.totalAmount, orderUsdToIqd(o, o.totalAmount, fxOpts))}
                         </div>
+                        <div className="text-[11px] uppercase text-[#64748B] dark:text-[#94A3B8]">
+                          {o.paymentMethod.replace(/_/g, ' ')}
+                          {o.promoCode ? ` · Promo ${o.promoCode}` : ''}
+                        </div>
+                        {o.lockedUsdToIqdRate && (
+                          <div className="mt-0.5 text-[10.5px] font-semibold text-[#2563EB] dark:text-[#60A5FA]">
+                            Locked: 1 USD = {Math.round(o.lockedUsdToIqdRate).toLocaleString()} IQD
+                            {o.totalIqdAtOrder ? ` (${o.totalIqdAtOrder.toLocaleString()} IQD)` : ''}
+                          </div>
+                        )}
+                      </div>
+
+                      {hasCustomDesign && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setViewerOrderState({
+                              orderId: o.id,
+                              itemIndex: 0,
+                              initialTab: '3d',
+                            })
+                          }
+                          className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#7C3AED] px-4 py-2.5 text-[12.5px] font-extrabold tracking-wide text-white shadow-lg shadow-[#2563EB]/25 hover:opacity-95 transition-opacity"
+                        >
+                          <Box className="h-4 w-4" />
+                          VIEW 3D DESIGN
+                        </button>
                       )}
                     </div>
                   </div>
 
+                  {/* Customized Clothing Items Breakdown (shown separately for multi-item orders) */}
+                  {hasCustomDesign && (
+                    <div className="space-y-2 rounded-xl border border-[#CBD5E1]/80 bg-[#F8FAFC] p-3 dark:border-[#232E66] dark:bg-[#060A1F]">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#2563EB] dark:text-[#60A5FA]">
+                          Customer’s Saved Customized Clothing ({snapItems.length})
+                        </span>
+                        <span className="text-[10.5px] text-[#64748B] dark:text-[#94A3B8]">
+                          Immutable Order Snapshot · Read-Only
+                        </span>
+                      </div>
+                      <div className="grid gap-2.5 md:grid-cols-2">
+                        {snapItems.map((item, itemIdx) => {
+                          const swatchHex =
+                            item.fabricToneHex ||
+                            (item.color === 'white' ? '#F3F2EC' : '#15161A');
+                          const printSizes = Array.from(
+                            new Set(
+                              item.layers.map(
+                                (l) =>
+                                  l.printSizeCategory ??
+                                  getPrintSizeCategory(
+                                    resolveEffectiveLayerTier({
+                                      kind: l.kind,
+                                      sizeTier: l.sizeTier,
+                                      scale: l.scale,
+                                    }),
+                                    l.scale,
+                                  ),
+                              ),
+                            ),
+                          );
+                          const zones = Array.from(new Set(item.layers.map((l) => l.side)));
+                          return (
+                            <div
+                              key={`${o.id}-${item.id}-${itemIdx}`}
+                              className="rounded-xl border border-[#E2E8F0] bg-white p-3 dark:border-[#232E66] dark:bg-[#0B1130] flex flex-col justify-between gap-2.5"
+                            >
+                              <div className="space-y-1.5">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div>
+                                    <div className="text-[13px] font-extrabold text-[#0F172A] dark:text-white">
+                                      {snapItems.length > 1 ? `Item #${itemIdx + 1} · ` : ''}
+                                      {item.productTitle || item.garment.replace(/_/g, ' ')}
+                                    </div>
+                                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11.5px] text-[#475569] dark:text-[#CBD5E1]">
+                                      <span className="inline-flex items-center gap-1.5 font-semibold">
+                                        <span
+                                          className="h-3 w-3 rounded-full border border-slate-400/60"
+                                          style={{ backgroundColor: swatchHex }}
+                                        />
+                                        {item.colorLabel || item.color}
+                                        {item.fabricToneHex ? ` (${item.fabricToneHex})` : ''}
+                                      </span>
+                                      <span>·</span>
+                                      <span className="font-mono-tabular font-bold">
+                                        Size {item.size}
+                                      </span>
+                                      <span>·</span>
+                                      <span className="font-mono-tabular font-bold">
+                                        Qty {item.quantity}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  {typeof item.unitPrice === 'number' && (
+                                    <span className="font-mono-tabular text-[12px] font-extrabold text-[#2563EB] dark:text-[#60A5FA]">
+                                      ${(item.unitPrice * item.quantity).toFixed(2)}
+                                    </span>
+                                  )}
+                                </div>
+
+                                {/* Print Sizes & Layers Summary */}
+                                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                  {printSizes.map((ps) => (
+                                    <span
+                                      key={ps}
+                                      className="rounded-md bg-[#7C3AED]/15 px-1.5 py-0.5 font-mono-tabular text-[10.5px] font-extrabold text-[#7C3AED] dark:bg-[#7C3AED]/25 dark:text-[#C084FC]"
+                                    >
+                                      Print {ps}
+                                    </span>
+                                  ))}
+                                  <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-700 dark:bg-white/10 dark:text-slate-200">
+                                    <Layers className="h-3 w-3" />
+                                    {item.layers.length} {item.layers.length === 1 ? 'layer' : 'layers'} ({zones.map((z) => z.replace('_', ' ')).join(', ')})
+                                  </span>
+                                </div>
+
+                                <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8] line-clamp-2">
+                                  Original design:{' '}
+                                  {item.layers
+                                    .map((l) => `${l.label} (${l.side.replace('_', ' ')})`)
+                                    .join(' · ')}
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setViewerOrderState({
+                                      orderId: o.id,
+                                      itemIndex: itemIdx,
+                                      initialTab: '3d',
+                                    })
+                                  }
+                                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#2563EB] px-3 py-1.5 text-[11.5px] font-extrabold text-white hover:bg-[#1D4ED8] transition-colors"
+                                >
+                                  <Box className="h-3.5 w-3.5" />
+                                  View 3D Design
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setViewerOrderState({
+                                      orderId: o.id,
+                                      itemIndex: itemIdx,
+                                      initialTab: 'printing',
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#7C3AED]/40 bg-[#7C3AED]/15 px-3 py-1.5 text-[11.5px] font-bold text-[#7C3AED] hover:bg-[#7C3AED]/25 dark:text-[#C084FC] transition-colors"
+                                >
+                                  <Printer className="h-3.5 w-3.5" />
+                                  Print Files
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Order Actions Bar */}
+                  <div className="flex flex-wrap items-center gap-2 border-t border-[#E2E8F0] pt-3 dark:border-[#232E66]">
+                    {hasCustomDesign && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setViewerOrderState({
+                              orderId: o.id,
+                              itemIndex: 0,
+                              initialTab: '3d',
+                            })
+                          }
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 text-[11.5px] font-bold text-white hover:bg-[#1D4ED8]"
+                        >
+                          <Box className="h-3.5 w-3.5" />
+                          View 3D Design
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setViewerOrderState({
+                              orderId: o.id,
+                              itemIndex: 0,
+                              initialTab: 'printing',
+                            })
+                          }
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#7C3AED] px-3 text-[11.5px] font-bold text-white hover:bg-[#6D28D9]"
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                          View Printing Details
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setViewerOrderState({
+                              orderId: o.id,
+                              itemIndex: 0,
+                              initialTab: 'printing',
+                            })
+                          }
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 text-[11.5px] font-bold text-[#0F172A] hover:bg-slate-50 dark:border-[#232E66] dark:bg-[#121A44] dark:text-white"
+                        >
+                          <Download className="h-3.5 w-3.5 text-[#60A5FA]" />
+                          Download Design Files
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedOrderPanel((prev) => ({
+                          ...prev,
+                          [o.id]: prev[o.id] === 'customer' ? null : 'customer',
+                        }))
+                      }
+                      className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[11.5px] font-bold transition-colors ${
+                        activeSubPanel === 'customer'
+                          ? 'border-[#2563EB] bg-[#2563EB]/15 text-[#2563EB] dark:text-[#60A5FA]'
+                          : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:bg-slate-50 dark:border-[#232E66] dark:bg-[#121A44] dark:text-white'
+                      }`}
+                    >
+                      <User className="h-3.5 w-3.5" />
+                      View Customer Details
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedOrderPanel((prev) => ({
+                          ...prev,
+                          [o.id]: prev[o.id] === 'history' ? null : 'history',
+                        }))
+                      }
+                      className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[11.5px] font-bold transition-colors ${
+                        activeSubPanel === 'history'
+                          ? 'border-[#7C3AED] bg-[#7C3AED]/15 text-[#7C3AED] dark:text-[#C084FC]'
+                          : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:bg-slate-50 dark:border-[#232E66] dark:bg-[#121A44] dark:text-white'
+                      }`}
+                    >
+                      <History className="h-3.5 w-3.5" />
+                      View Order History
+                    </button>
+                  </div>
+
+                  {/* Inline Customer Details Drawer */}
+                  {activeSubPanel === 'customer' && (
+                    <div className="rounded-xl border border-[#2563EB]/30 bg-[#F8FAFC] p-3.5 text-[12px] grid gap-3 sm:grid-cols-3 dark:bg-[#080E27]">
+                      <div>
+                        <div className="text-[10.5px] font-bold uppercase text-[#64748B] dark:text-[#94A3B8]">
+                          Customer Contact
+                        </div>
+                        <div className="mt-1 font-bold text-[#0F172A] dark:text-white">
+                          {o.customerName}
+                        </div>
+                        <div className="text-[#475569] dark:text-[#CBD5E1] break-all">
+                          {o.customerEmail}
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1.5 text-[#475569] dark:text-[#CBD5E1] font-mono-tabular">
+                          <Phone className="h-3 w-3 text-[#60A5FA]" />
+                          {o.phone || 'Not provided'}
+                          {o.phoneVerified && (
+                            <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400">
+                              Verified
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10.5px] font-bold uppercase text-[#64748B] dark:text-[#94A3B8]">
+                          Shipping Address
+                        </div>
+                        <div className="mt-1 flex items-start gap-1.5 text-[#0F172A] dark:text-white">
+                          <MapPin className="h-3.5 w-3.5 text-[#60A5FA] shrink-0 mt-0.5" />
+                          <div>
+                            <div className="font-semibold">{o.shippingAddress}</div>
+                            <div className="text-[#475569] dark:text-[#CBD5E1]">{o.city}</div>
+                          </div>
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10.5px] font-bold uppercase text-[#64748B] dark:text-[#94A3B8]">
+                          Pricing & Payment
+                        </div>
+                        <div className="mt-1 space-y-0.5 font-mono-tabular text-[#475569] dark:text-[#CBD5E1]">
+                          <div>Method: {o.paymentMethod.replace(/_/g, ' ').toUpperCase()}</div>
+                          {typeof o.basePriceTotal === 'number' && (
+                            <div>Base: ${o.basePriceTotal.toFixed(2)}</div>
+                          )}
+                          {typeof o.customizationTotal === 'number' && o.customizationTotal > 0 && (
+                            <div>Customization: +${o.customizationTotal.toFixed(2)}</div>
+                          )}
+                          {typeof o.shippingUsd === 'number' && (
+                            <div>Shipping: ${o.shippingUsd.toFixed(2)}</div>
+                          )}
+                          <div className="font-extrabold text-[#0F172A] dark:text-white">
+                            Total: ${o.totalAmount.toFixed(2)}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Inline Order History Timeline */}
+                  {activeSubPanel === 'history' && (
+                    <div className="rounded-xl border border-[#7C3AED]/30 bg-[#F8FAFC] p-3.5 text-[12px] space-y-2 dark:bg-[#080E27]">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#7C3AED] dark:text-[#C084FC] flex items-center gap-1.5">
+                          <Clock className="h-3.5 w-3.5" />
+                          Order Timeline & Audit History
+                        </span>
+                        {meta?.trackingNumber && (
+                          <span className="font-mono-tabular text-[11px] text-[#2563EB] dark:text-[#60A5FA]">
+                            {meta.carrier ? `${meta.carrier} · ` : ''}Tracking: {meta.trackingNumber}
+                          </span>
+                        )}
+                      </div>
+                      {meta?.timeline && meta.timeline.length > 0 ? (
+                        <div className="space-y-1.5">
+                          {meta.timeline
+                            .slice()
+                            .sort((a, b) => b.timestamp - a.timestamp)
+                            .map((ev, idx) => (
+                              <div
+                                key={`${o.id}-tl-${idx}`}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 border border-[#E2E8F0] dark:bg-[#0B1130] dark:border-[#232E66]"
+                              >
+                                <div>
+                                  <span className="font-bold text-[#0F172A] dark:text-white">
+                                    {ev.label}
+                                  </span>
+                                  {ev.note && (
+                                    <span className="ml-2 text-[#64748B] dark:text-[#94A3B8]">
+                                      — {ev.note}
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="font-mono-tabular text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                                  {new Date(ev.timestamp).toLocaleString()}
+                                </span>
+                              </div>
+                            ))}
+                        </div>
+                      ) : (
+                        <div className="text-[11.5px] text-[#64748B] dark:text-[#94A3B8]">
+                          Order placed on {new Date(o.createdAt).toLocaleString()}. No further status transitions recorded yet.
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Update Order Status & Fulfillment */}
                   <div className="grid gap-2 border-t border-[#E2E8F0] pt-3 sm:grid-cols-5 dark:border-[#232E66]">
                     <select
                       value={draft.status}
@@ -3945,6 +4336,16 @@ export function AdminDashboard({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Owner-Only Interactive 3D Order Design Viewer & Printing Details Modal */}
+      {viewerOrderState && (
+        <AdminOrder3DViewerModal
+          orderId={viewerOrderState.orderId}
+          initialItemIndex={viewerOrderState.itemIndex}
+          initialTab={viewerOrderState.initialTab}
+          onClose={() => setViewerOrderState(null)}
+        />
       )}
           </div>
         </div>

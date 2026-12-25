@@ -529,6 +529,7 @@ export function hitTestLayerAtUv(
 ): PlacedDesign | null {
   for (let i = layers.length - 1; i >= 0; i--) {
     const placed = layers[i];
+    if (placed.visible === false) continue;
     const centerU = 0.5 + placed.x * 0.28;
     const centerV = 0.5 + placed.y * 0.28;
     const halfSpan = Math.max(0.155, 0.205 * placed.scale);
@@ -1103,7 +1104,7 @@ export class SidePrintCanvas {
         : layers
             .map(
               (l) =>
-                `${l.id}:${l.designId}:${l.x}:${l.y}:${l.scale}:${l.rotation}:${typeof l.opacity === 'number' ? l.opacity.toFixed(2) : '1'}:${l.removeBg !== false ? 1 : 0}:${l.bgMode ?? 'edge'}:${l.bgTolerance ?? 42}`,
+                `${l.id}:${l.designId}:${l.x}:${l.y}:${l.scale}:${l.rotation}:${typeof l.opacity === 'number' ? l.opacity.toFixed(2) : '1'}:${l.removeBg !== false ? 1 : 0}:${l.bgMode ?? 'edge'}:${l.bgTolerance ?? 42}:${l.visible !== false ? 1 : 0}`,
             )
             .join(';'));
 
@@ -1171,10 +1172,13 @@ export class SidePrintCanvas {
       }
     }
 
+    let renderedLayerCount = 0;
     for (let i = 0; i < layers.length; i++) {
       const placed = layers[i];
+      if (placed.visible === false) continue;
       const sprite = this.getOrBuildLayerSprite(clothColor, placed, isDarkSurface);
       if (!sprite) continue;
+      renderedLayerCount += 1;
 
       const cx = w * 0.5 + placed.x * (w * 0.28);
       const cy = h * 0.5 - placed.y * (h * 0.28);
@@ -1243,7 +1247,7 @@ export class SidePrintCanvas {
     }
 
     // Softly conform printed artwork into fabric weave & fold shading without washing out dark-garment inks
-    if (layers.length > 0 && surfaceMode !== 'glass' && surfaceMode !== 'metal') {
+    if (renderedLayerCount > 0 && surfaceMode !== 'glass' && surfaceMode !== 'metal') {
       const weaveBlendScale = technique ? technique.surface.fiberBlendAlpha / 0.24 : 1;
       const weavePattern = this.buildWeavePattern(isDarkSurface, surfaceMode);
       if (weavePattern && weaveBlendScale > 0.05) {

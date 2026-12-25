@@ -37,6 +37,8 @@ export function SavedLooksModal({
   const tr = phrasesFor(locale);
   const [lookName, setLookName] = useState('');
   const [appliedId, setAppliedId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   if (!open) return null;
@@ -54,6 +56,19 @@ export function SavedLooksModal({
       setLookName('');
     } catch (err) {
       setError(err instanceof Error ? err.message : tr('Unable to save look.'));
+    }
+  };
+
+  const handleConfirmDelete = async (lookId: string) => {
+    setDeletingId(lookId);
+    setError(null);
+    try {
+      await onDeleteLook(lookId);
+      setConfirmDeleteId(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : tr('Could not delete saved design.'));
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -136,6 +151,7 @@ export function SavedLooksModal({
                 const gMeta = getGarmentMeta(look.garment);
                 const labelTone = getToneLabel(look.fabricToneHex, look.color);
                 const isApplied = appliedId === look.id;
+                const confirmingDelete = confirmDeleteId === look.id;
                 return (
                   <div
                     key={look.id}
@@ -167,28 +183,51 @@ export function SavedLooksModal({
                         {tr('{n} placed layers', { n: look.layers.length })}
                       </p>
 
-                      <div className="flex items-center gap-1.5 mt-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onLoadLook(look);
-                            setAppliedId(look.id);
-                            window.setTimeout(() => onClose(), 200);
-                          }}
-                          className="px-2.5 py-1 text-[11px] font-semibold bg-[#9333EA] hover:bg-[#A855F7] text-white rounded-lg inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          {isApplied && <Check className="w-3 h-3" />}
-                          <span>{isApplied ? tr('Loaded') : tr('Load in 3D')}</span>
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={tr('Delete saved look {v}', { v: look.name })}
-                          onClick={() => void onDeleteLook(look.id)}
-                          className="p-1.5 text-red-400 hover:bg-red-950/50 rounded-lg cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      {confirmingDelete ? (
+                        <div className="mt-2 flex items-center gap-1.5" data-testid={`confirm-delete-look-${look.id}`}>
+                          <span className="text-[10.5px] text-red-300 font-semibold mr-auto">
+                            {tr('Delete look?')}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="px-2 py-1 text-[10.5px] font-semibold bg-[#121A44] border border-[#232E66] text-[#E2DDFF] rounded-lg cursor-pointer"
+                          >
+                            {tr('Cancel')}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingId === look.id}
+                            onClick={() => void handleConfirmDelete(look.id)}
+                            className="px-2.5 py-1 text-[10.5px] font-semibold bg-red-600 hover:bg-red-500 text-white rounded-lg cursor-pointer disabled:opacity-50"
+                          >
+                            {deletingId === look.id ? '...' : tr('Delete')}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5 mt-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onLoadLook(look);
+                              setAppliedId(look.id);
+                              window.setTimeout(() => onClose(), 180);
+                            }}
+                            className="px-2.5 py-1 text-[11px] font-semibold bg-[#9333EA] hover:bg-[#A855F7] text-white rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            {isApplied && <Check className="w-3 h-3" />}
+                            <span>{isApplied ? tr('Loaded') : tr('Continue Editing')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={tr('Delete saved look {v}', { v: look.name })}
+                            onClick={() => setConfirmDeleteId(look.id)}
+                            className="p-1.5 text-red-400 hover:bg-red-950/50 rounded-lg cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );

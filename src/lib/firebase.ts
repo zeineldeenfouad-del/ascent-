@@ -17,6 +17,7 @@ import {
   getDocFromServer,
   getDocs,
   getFirestore,
+  limit,
   orderBy,
   query,
   serverTimestamp,
@@ -24,6 +25,15 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
+import {
+  MAX_USER_DESIGNS_PER_ACCOUNT,
+  buildStorageKey,
+  clampBgTolerance,
+  normalizeBgMode,
+  sanitizeDesignName,
+  sanitizeOriginalFileName,
+  type UserDesignMetadata,
+} from './userDesigns';
 import { parsePhoneNumberFromString } from 'libphonenumber-js/max';
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
@@ -1246,6 +1256,162 @@ export async function deleteLookFromFirestore(
     await deleteDoc(doc(db, 'users', uid, 'looks', cleanId));
   } catch (error) {
     console.warn('Firestore look delete skipped:', path, error);
+  }
+}
+
+export async function fetchUserDesignsFromFirestore(
+  uid: string,
+): Promise<UserDesignMetadata[]> {
+  const cleanUid = sanitizeId(uid);
+  const path = `users/${cleanUid}/designs`;
+  try {
+    const q = query(
+      collection(db, 'users', cleanUid, 'designs'),
+      where('uid', '==', cleanUid),
+      limit(MAX_USER_DESIGNS_PER_ACCOUNT),
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        const ext = data.ext === 'jpg' || data.ext === 'webp' || data.ext === 'gif' ? data.ext : 'png';
+        const mimeType =
+          ext === 'jpg'
+            ? 'image/jpeg'
+            : ext === 'webp'
+              ? 'image/webp'
+              : ext === 'gif'
+                ? 'image/gif'
+                : 'image/png';
+        const createdMs =
+          data.createdAt && typeof data.createdAt.toMillis === 'function'
+            ? data.createdAt.toMillis()
+            : Date.now();
+        const updatedMs =
+          data.updatedAt && typeof data.updatedAt.toMillis === 'function'
+            ? data.updatedAt.toMillis()
+            : createdMs;
+        return {
+          id: String(data.id || d.id),
+          uid: cleanUid,
+          name: sanitizeDesignName(String(data.name || 'My Custom Design')),
+          originalFileName: sanitizeOriginalFileName(
+            String(data.originalFileName || `design.${ext}`),
+            ext,
+          ),
+          mimeType,
+          ext,
+          fileSizeBytes: Math.max(1, Math.round(Number(data.fileSizeBytes) || 1)),
+          width: Math.max(1, Math.round(Number(data.width) || 512)),
+          height: Math.max(1, Math.round(Number(data.height) || 512)),
+          storageKey: String(data.storageKey || buildStorageKey(d.id, ext)),
+          hasThumb: Boolean(data.hasThumb),
+          removeBg: data.removeBg !== false,
+          bgMode: normalizeBgMode(data.bgMode),
+          bgTolerance: clampBgTolerance(data.bgTolerance, 42),
+          createdAt: createdMs,
+          updatedAt: updatedMs,
+        } satisfies UserDesignMetadata;
+      })
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function createUserDesignInFirestore(
+  uid: string,
+  design: Omit<UserDesignMetadata, 'createdAt' | 'updatedAt'>,
+  profileFallback?: { email?: string; displayName?: string; gender?: Gender },
+): Promise<void> {
+  const cleanUid = sanitizeId(uid);
+  const cleanId = sanitizeId(design.id);
+  const path = `users/${cleanUid}/designs/${cleanId}`;
+  try {
+    // Rules require parent user profile document to exist on create.
+    const userRef = doc(db, 'users', cleanUid);
+    const userSnap = await getDoc(userRef);
+    if (!userSnap.exists()) {
+      const fbEmail =
+        (profileFallback?.email || auth.currentUser?.email || `${cleanUid}@ascent.local`)
+          .trim()
+          .toLowerCase();
+      const fbName =
+        (profileFallback?.displayName || auth.currentUser?.displayName || fbEmail.split('@')[0] || 'Customer')
+          .trim()
+          .slice(0, 80);
+      await saveUserProfile({
+        uid: cleanUid,
+        email: fbEmail,
+        displayName: fbName,
+        gender: profileFallback?.gender ?? 'male',
+      });
+    }
+
+    await setDoc(doc(db, 'users', cleanUid, 'designs', cleanId), {
+      id: cleanId,
+      uid: cleanUid,
+      name: sanitizeDesignName(design.name),
+      originalFileName: sanitizeOriginalFileName(design.originalFileName, design.ext),
+      mimeType: design.mimeType,
+      ext: design.ext,
+      fileSizeBytes: Math.max(1, Math.min(10_485_760, Math.round(design.fileSizeBytes))),
+      width: Math.max(1, Math.min(20_000, Math.round(design.width))),
+      height: Math.max(1, Math.min(20_000, Math.round(design.height))),
+      storageKey: design.storageKey,
+      hasThumb: Boolean(design.hasThumb),
+      removeBg: Boolean(design.removeBg),
+      bgMode: normalizeBgMode(design.bgMode),
+      bgTolerance: clampBgTolerance(design.bgTolerance, 42),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateUserDesignInFirestore(
+  uid: string,
+  designId: string,
+  patch: Partial<Pick<UserDesignMetadata, 'name' | 'removeBg' | 'bgMode' | 'bgTolerance'>>,
+): Promise<void> {
+  const cleanUid = sanitizeId(uid);
+  const cleanId = sanitizeId(designId);
+  const path = `users/${cleanUid}/designs/${cleanId}`;
+  try {
+    const allowedPatch: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    if (patch.name !== undefined) {
+      allowedPatch.name = sanitizeDesignName(patch.name);
+    }
+    if (patch.removeBg !== undefined) {
+      allowedPatch.removeBg = Boolean(patch.removeBg);
+    }
+    if (patch.bgMode !== undefined) {
+      allowedPatch.bgMode = normalizeBgMode(patch.bgMode);
+    }
+    if (patch.bgTolerance !== undefined) {
+      allowedPatch.bgTolerance = clampBgTolerance(patch.bgTolerance, 42);
+    }
+    await updateDoc(doc(db, 'users', cleanUid, 'designs', cleanId), allowedPatch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteUserDesignFromFirestore(
+  uid: string,
+  designId: string,
+): Promise<void> {
+  const cleanUid = sanitizeId(uid);
+  const cleanId = sanitizeId(designId);
+  const path = `users/${cleanUid}/designs/${cleanId}`;
+  try {
+    await deleteDoc(doc(db, 'users', cleanUid, 'designs', cleanId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 

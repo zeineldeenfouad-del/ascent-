@@ -179,6 +179,18 @@ export const NAME_TIER_LABELS: Record<NameSizeTier, string> = {
   large: 'Large',
 };
 
+export function getPrintSizeCategory(
+  sizeTier?: LayerSizeTier,
+  scale?: number,
+): 'S' | 'M' | 'L' | 'XL' | '2XL' {
+  const s = typeof scale === 'number' && Number.isFinite(scale) ? scale : 0.85;
+  if (s >= 1.62) return '2XL';
+  if (sizeTier === 'xlarge' || s >= 1.32) return 'XL';
+  if (sizeTier === 'large' || s >= 1.0) return 'L';
+  if (sizeTier === 'small' || s < 0.65) return 'S';
+  return 'M';
+}
+
 export const GARMENT_BASE_PRICE_MAP: Record<GarmentType, number> = GARMENT_CATALOG.reduce(
   (acc, item) => {
     acc[item.id] = item.price;

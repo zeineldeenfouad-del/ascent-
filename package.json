@@ -16,13 +16,11 @@
     "test:e2e": "playwright test tests/e2e/customization.spec.ts"
   },
   "dependencies": {
-    "@google/genai": "^2.4.0",
     "express": "^4.21.2",
-    "pdf-lib": "^1.17.1",
-    "qrcode": "^1.5.4",
     "sharp": "^0.35.6"
   },
   "devDependencies": {
+    "@google/genai": "^2.4.0",
     "@google/model-viewer": "^4.4.0",
     "@mediapipe/tasks-vision": "^1.2.3",
     "@react-three/drei": "^10.7.9",
@@ -40,6 +38,8 @@
     "libphonenumber-js": "^1.13.17",
     "lucide-react": "^0.546.0",
     "meshoptimizer": "~1.1.1",
+    "pdf-lib": "^1.17.1",
+    "qrcode": "^1.5.4",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "tailwindcss": "^4.3.3",

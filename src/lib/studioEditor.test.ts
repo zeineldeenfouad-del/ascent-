@@ -4,19 +4,22 @@ import {
   MAX_STUDIO_LAYERS,
   addLayerToList,
   canAddMoreLayers,
+  clearStudioDraft,
   deleteLayerById,
   duplicateLayerById,
   filterVisibleLayers,
   getNextSelectedLayerId,
   isLayerVisible,
+  loadStudioDraft,
   moveLayerOrder,
   removeUploadedDesignRecord,
   reorderLayerToIndex,
   replaceLayerDesign,
+  saveStudioDraft,
   toggleLayerVisibility,
   type UploadedDesignRecord,
 } from './studioEditor.ts';
-import type { PlacedDesign } from '../types/studio.ts';
+import type { PlacedDesign, StudioConfig } from '../types/studio.ts';
 
 function makeLayer(id: string, overrides: Partial<PlacedDesign> = {}): PlacedDesign {
   return {
@@ -75,9 +78,10 @@ test('toggleLayerVisibility hides and shows without removing the layer', () => {
 });
 
 test('duplicateLayerById clones next to source with offset and respects cap', () => {
-  const initial = [makeLayer('a', { x: 0.1, y: 0.2 }), makeLayer('b')];
+  const initial = [makeLayer('a', { x: 0.1, y: 0.2, visible: false }), makeLayer('b')];
   const res = duplicateLayerById(initial, 'a', 'a_copy');
   assert.equal(res.duplicated?.id, 'a_copy');
+  assert.equal(res.duplicated?.visible, true);
   assert.equal(res.layers.length, 3);
   assert.deepEqual(
     res.layers.map((l) => l.id),
@@ -167,4 +171,51 @@ test('removeUploadedDesignRecord preserves other uploads and leaves originals un
   const remaining = removeUploadedDesignRecord(records, 'u1');
   assert.equal(remaining.length, 1);
   assert.equal(remaining[0].originalDataUrl, 'data:image/png;base64,BBB');
+});
+
+test('studio draft autosave isolates drafts per account UID and guest cleanly', () => {
+  const store = new Map<string, string>();
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    },
+  };
+  try {
+    const cfgA: StudioConfig = {
+      garment: 'hoodie',
+      color: 'black',
+      size: 'L',
+      activeSide: 'front',
+      layers: [makeLayer('uidA_layer')],
+      selectedLayerId: 'uidA_layer',
+    };
+    const cfgB: StudioConfig = {
+      garment: 'tshirt',
+      color: 'white',
+      size: 'M',
+      activeSide: 'back',
+      layers: [makeLayer('uidB_layer', { side: 'back' })],
+      selectedLayerId: 'uidB_layer',
+    };
+
+    saveStudioDraft(cfgA, 'user_A');
+    saveStudioDraft(cfgB, 'user_B');
+
+    assert.equal(loadStudioDraft('user_A')?.config.garment, 'hoodie');
+    assert.equal(loadStudioDraft('user_B')?.config.garment, 'tshirt');
+    assert.equal(loadStudioDraft(undefined), null);
+
+    clearStudioDraft('user_A');
+    assert.equal(loadStudioDraft('user_A'), null);
+    assert.equal(loadStudioDraft('user_B')?.config.layers[0].id, 'uidB_layer');
+  } finally {
+    (globalThis as { window?: unknown }).window = prevWindow;
+  }
 });

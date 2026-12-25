@@ -347,6 +347,117 @@ export function registerCustomGalleryDesign(params: {
   return params.activeColor === 'black' ? blackEntry : whiteEntry;
 }
 
+/**
+ * Registers or updates a permanent account My Designs item in GRAPHIC_DESIGNS under
+ * deterministic IDs (`my-design-<id>-black` / `-white`) so saved layers and cross-device hydration
+ * map directly to the 3D print canvas.
+ */
+export function upsertUserDesignGalleryEntries(params: {
+  designId: string;
+  blackDesignId: string;
+  whiteDesignId: string;
+  name: string;
+  imageUrl: string;
+  styleTitle?: string;
+}): { blackEntry: GraphicDesign; whiteEntry: GraphicDesign } {
+  getOrLoadCustomImage(params.imageUrl);
+  const cleanName = params.name.trim().slice(0, 60) || 'My Custom Design';
+  const styleTitle = params.styleTitle || 'My Designs Library';
+
+  const buildEntry = (
+    id: string,
+    pairedId: string,
+    edition: GarmentColor,
+  ): GraphicDesign => ({
+    id,
+    index: -2000,
+    name: cleanName,
+    styleTitle,
+    category: 'featured',
+    edition,
+    pairedDesignId: pairedId,
+    finish: 'satin',
+    imageSrc: params.imageUrl,
+    isCustomUpload: true,
+    render: (ctx, s, cloth) => drawCustomImagePrint(ctx, s, params.imageUrl, cloth),
+  });
+
+  const blackEntry = buildEntry(params.blackDesignId, params.whiteDesignId, 'black');
+  const whiteEntry = buildEntry(params.whiteDesignId, params.blackDesignId, 'white');
+
+  for (const entry of [whiteEntry, blackEntry]) {
+    const existingIdx = GRAPHIC_DESIGNS.findIndex((d) => d.id === entry.id);
+    if (existingIdx !== -1) {
+      GRAPHIC_DESIGNS[existingIdx] = entry;
+    } else {
+      GRAPHIC_DESIGNS.unshift(entry);
+    }
+  }
+  previewCache.clear();
+  return { blackEntry, whiteEntry };
+}
+
+export function removeUserDesignGalleryEntries(designIds: string[]): void {
+  const idSet = new Set(designIds);
+  for (let i = GRAPHIC_DESIGNS.length - 1; i >= 0; i--) {
+    if (idSet.has(GRAPHIC_DESIGNS[i].id)) {
+      GRAPHIC_DESIGNS.splice(i, 1);
+    }
+  }
+  previewCache.clear();
+}
+
+export function clearPrivateUploadedGalleryEntries(): void {
+  for (let i = GRAPHIC_DESIGNS.length - 1; i >= 0; i--) {
+    const entry = GRAPHIC_DESIGNS[i];
+    if (entry.id.startsWith('my-design-')) {
+      GRAPHIC_DESIGNS.splice(i, 1);
+    }
+  }
+  previewCache.clear();
+}
+
+/**
+ * Registers a temporary read-only design entry exclusively for the Admin 3D Order Viewer
+ * so immutable order artwork renders identically on the 3D garment without altering My Designs.
+ */
+export function upsertReadOnlyOrderDesignEntry(params: {
+  id: string;
+  name: string;
+  imageUrl: string;
+  edition: GarmentColor;
+}): GraphicDesign {
+  getOrLoadCustomImage(params.imageUrl);
+  const entry: GraphicDesign = {
+    id: params.id,
+    index: -5000,
+    name: params.name.trim().slice(0, 64) || 'Order Design Asset',
+    styleTitle: 'Immutable Order Snapshot',
+    category: 'featured',
+    edition: params.edition,
+    pairedDesignId: params.id,
+    finish: 'satin',
+    imageSrc: params.imageUrl,
+    isCustomUpload: true,
+    render: (ctx, s, cloth) => drawCustomImagePrint(ctx, s, params.imageUrl, cloth),
+  };
+  const idx = GRAPHIC_DESIGNS.findIndex((d) => d.id === params.id);
+  if (idx !== -1) {
+    GRAPHIC_DESIGNS[idx] = entry;
+  } else {
+    GRAPHIC_DESIGNS.push(entry);
+  }
+  return entry;
+}
+
+export function removeReadOnlyOrderDesignEntries(prefix: string): void {
+  for (let i = GRAPHIC_DESIGNS.length - 1; i >= 0; i--) {
+    if (GRAPHIC_DESIGNS[i].id.startsWith(prefix)) {
+      GRAPHIC_DESIGNS.splice(i, 1);
+    }
+  }
+}
+
 export function getDesignsForColor(color: GarmentColor): GraphicDesign[] {
   return GRAPHIC_DESIGNS.filter((d) => d.edition === color).sort((a, b) => a.index - b.index);
 }

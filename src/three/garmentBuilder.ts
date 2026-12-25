@@ -1712,6 +1712,10 @@ export function buildGarmentModel(
       garment === 'zip_hoodie' ||
       garment === 'longsleeve' ||
       garment === 'jacket' ||
+      garment === 'varsity_jacket' ||
+      garment === 'denim_jacket' ||
+      garment === 'leather_jacket' ||
+      garment === 'blazer' ||
       garment === 'bomber_jacket' ||
       garment === 'windbreaker' ||
       garment === 'puffer_jacket' ||

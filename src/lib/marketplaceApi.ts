@@ -1,4 +1,12 @@
-import type { OrderRecord } from '../types/studio';
+import type {
+  DesignSide,
+  OrderCustomizationSnapshot,
+  OrderDesignAssetRecord,
+  OrderRecord,
+  OrderSnapshotItem,
+  OrderSnapshotLayer,
+  PrintSizeCategory,
+} from '../types/studio';
 import { auth, getCurrentIdToken } from './firebase';
 import type {
   AdminBroadcastLog,
@@ -1427,3 +1435,165 @@ export async function saveAdminRoadmapApi(roadmap: RoadmapState): Promise<Roadma
   }
   return data.roadmap;
 }
+
+// ---------------------------------------------------------------------------
+// Admin 3D Order Design Viewer & Printing Details API (Strictly Owner-Only)
+// ---------------------------------------------------------------------------
+
+export interface AdminOrderLayerPrintMetrics {
+  zoneLabel: string;
+  zoneWidthMm: number;
+  zoneHeightMm: number;
+  centerXmm: number;
+  centerYmm: number;
+  widthMm: number;
+  heightMm: number;
+  widthCm: number;
+  heightCm: number;
+  pixelWidthAt300Dpi: number;
+  pixelHeightAt300Dpi: number;
+  rotationDeg: number;
+  withinSafeBounds: boolean;
+  withinBleedBounds: boolean;
+}
+
+export interface AdminOrderLayerDetail extends OrderSnapshotLayer {
+  printSizeCategory: PrintSizeCategory;
+  metrics: AdminOrderLayerPrintMetrics;
+  asset: OrderDesignAssetRecord | null;
+}
+
+export interface AdminOrderProductionArtifact {
+  id: string;
+  kind: 'png_300dpi' | 'tiff_cmyk_icc' | 'svg_sanitized' | 'pdf_sheet';
+  filename: string;
+  mimeType: string;
+  byteLength: number;
+  widthPx?: number;
+  heightPx?: number;
+  dpi?: number;
+  colorSpace: 'sRGB' | 'CMYK' | 'vector';
+  createdAt: number;
+}
+
+export interface AdminOrderProductionJobSummary {
+  id: string;
+  zoneSide: DesignSide;
+  status: 'queued' | 'processing' | 'completed' | 'failed';
+  technique: string;
+  dpiWarnings: string[];
+  artifacts: AdminOrderProductionArtifact[];
+}
+
+export interface AdminOrderItemDetail {
+  itemIndex: number;
+  item: OrderSnapshotItem;
+  printSizeCategories: PrintSizeCategory[];
+  layers: AdminOrderLayerDetail[];
+  productionJobs: AdminOrderProductionJobSummary[];
+}
+
+export interface AdminOrderDesignBundleResponse {
+  ok: boolean;
+  readOnly: boolean;
+  order: OrderRecord;
+  orderMeta: MarketplaceOrderMeta | null;
+  snapshot: OrderCustomizationSnapshot | null;
+  itemDetails: AdminOrderItemDetail[];
+  originalAssets: OrderDesignAssetRecord[];
+}
+
+export async function fetchAdminOrderDesignBundleApi(
+  orderId: string,
+): Promise<AdminOrderDesignBundleResponse> {
+  const res = await fetch(
+    `/api/admin/orders/${encodeURIComponent(orderId)}/design-bundle`,
+    { headers: await getHeaders(false) },
+  );
+  const data = (await res.json().catch(() => ({}))) as Partial<AdminOrderDesignBundleResponse> & {
+    error?: string;
+  };
+  if (!res.ok || !data.order) {
+    throw new Error(data.error || 'Could not load 3D order design bundle.');
+  }
+  return data as AdminOrderDesignBundleResponse;
+}
+
+export async function fetchAdminOrderAssetBlobUrl(
+  orderId: string,
+  assetId: string,
+): Promise<string> {
+  const res = await fetch(
+    `/api/admin/orders/${encodeURIComponent(orderId)}/assets/${encodeURIComponent(assetId)}`,
+    { headers: await getHeaders(false) },
+  );
+  if (!res.ok) {
+    throw new Error('Could not load protected order design asset.');
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
+export async function downloadAdminOrderAssetFile(
+  orderId: string,
+  assetId: string,
+  fallbackFilename: string,
+): Promise<void> {
+  const res = await fetch(
+    `/api/admin/orders/${encodeURIComponent(orderId)}/assets/${encodeURIComponent(assetId)}?download=1`,
+    { headers: await getHeaders(false) },
+  );
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || 'Could not download original uploaded file.');
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fallbackFilename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+export async function fetchAdminOrderArtifactBlobUrl(
+  orderId: string,
+  artifactId: string,
+): Promise<string> {
+  const res = await fetch(
+    `/api/admin/orders/${encodeURIComponent(orderId)}/artifacts/${encodeURIComponent(artifactId)}`,
+    { headers: await getHeaders(false) },
+  );
+  if (!res.ok) {
+    throw new Error('Could not load print-ready artwork preview.');
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
+export async function downloadAdminOrderArtifactFile(
+  orderId: string,
+  artifactId: string,
+  fallbackFilename: string,
+): Promise<void> {
+  const res = await fetch(
+    `/api/admin/orders/${encodeURIComponent(orderId)}/artifacts/${encodeURIComponent(artifactId)}?download=1`,
+    { headers: await getHeaders(false) },
+  );
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || 'Could not download production print file.');
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fallbackFilename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+

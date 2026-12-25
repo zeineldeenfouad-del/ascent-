@@ -13,6 +13,7 @@ import {
   ArrowRight,
   ArrowUp,
   Bookmark,
+  BookmarkPlus,
   BookOpen,
   Box,
   CheckCircle2,
@@ -27,9 +28,12 @@ import {
   Eye,
   EyeOff,
   FlipHorizontal2,
+  FolderHeart,
   Grid2x2,
   Info,
+  Layers,
   LayoutGrid,
+  Library,
   Magnet,
   Maximize2,
   MessageCircle,
@@ -65,12 +69,15 @@ import {
 } from 'lucide-react';
 import {
   GRAPHIC_DESIGNS,
+  clearPrivateUploadedGalleryEntries,
   formatDesignLabel,
   getDesignsForColor,
   padDesignNumber,
   registerCustomGalleryDesign,
+  removeUserDesignGalleryEntries,
   resolveDesignForColor,
   subscribeDesignImagesReady,
+  upsertUserDesignGalleryEntries,
   type DesignCategory,
   type DesignCollection,
 } from '../data/designs';
@@ -104,7 +111,40 @@ import {
   renderJerseyNameDataUrl,
   renderJerseyNumberDataUrl,
 } from '../lib/jerseyKit';
-import { validatePhoneNumber } from '../lib/firebase';
+import {
+  createUserDesignInFirestore,
+  deleteUserDesignFromFirestore,
+  fetchUserDesignsFromFirestore,
+  getCurrentIdToken,
+  updateUserDesignInFirestore,
+  validatePhoneNumber,
+} from '../lib/firebase';
+import {
+  MAX_STUDIO_LAYERS,
+  clearStudioDraft,
+  duplicateLayerById,
+  loadStudioDraft,
+  moveLayerOrder,
+  saveStudioDraft,
+  toggleLayerVisibility,
+  type StudioDraftRecord,
+  type UploadedDesignRecord,
+} from '../lib/studioEditor';
+import {
+  MAX_USER_DESIGNS_PER_ACCOUNT,
+  buildDesignGalleryIds,
+  createClientDesignId,
+  deriveDesignNameFromFilename,
+  sanitizeDesignName,
+  validateUserDesignFile,
+} from '../lib/userDesigns';
+import {
+  clearPrivateDesignCache,
+  deletePrivateDesignFile,
+  fetchPrivateDesignDataUrl,
+  fetchPrivateDesignObjectUrl,
+  uploadPrivateDesignWithProgress,
+} from '../lib/userDesignsApi';
 import {
   COD_COUNTRIES,
   formatMoney,
@@ -170,7 +210,9 @@ import { StandardArModal } from './StandardArModal';
 import { LiveBodyArBeta } from './LiveBodyArBeta';
 import { VirtualTryOnModal } from './VirtualTryOnModal';
 import { PrintProofModal } from './PrintProofModal';
-import { StudioDesignPicker } from './StudioDesignPicker';
+import { StudioDesignPicker, type DesignPickerTab } from './StudioDesignPicker';
+import { StudioAddDesignModal } from './StudioAddDesignModal';
+import { StudioLayersPanel } from './StudioLayersPanel';
 import { clampPrintableCoord, DESIGN_ZONE_PRESETS } from '../lib/productAssets';
 import { PRINT_TECHNIQUES, getPrintTechnique, type PrintTechniqueId } from '../lib/printTechniques';
 import { defaultPrintZonesForGarment } from '../lib/garmentManifest';
@@ -223,12 +265,13 @@ interface StudioViewProps {
   onOpenLooksModal: (thumbnailDataUrl: string) => void;
   onOpenSizeGuide: () => void;
   onOpenAccountModal: (tab?: 'inbox' | 'orders' | 'owner' | 'profile' | 'track') => void;
+  onOpenSignIn?: () => void;
   onBackToWelcome: () => void;
   unifiedCartCount?: number;
   onOpenUnifiedCart?: () => void;
 }
 
-type ActiveSheet = 'designs' | 'cloth' | 'adjust' | null;
+type ActiveSheet = 'designs' | 'layers' | 'cloth' | 'adjust' | null;
 
 const CLOTH_FILTER_TABS: { id: GarmentCategory; label: string }[] = [
   { id: 'all', label: 'All (45)' },
@@ -268,6 +311,7 @@ export function StudioView({
   onOpenLooksModal,
   onOpenSizeGuide,
   onOpenAccountModal,
+  onOpenSignIn,
   onBackToWelcome,
   unifiedCartCount,
   onOpenUnifiedCart,
@@ -327,8 +371,20 @@ export function StudioView({
 
   const [aiCatalogBump, setAiCatalogBump] = useState(0);
 
-  // User gallery upload, custom design name & live background removal state
+  const [designPickerTab, setDesignPickerTab] = useState<DesignPickerTab>('library');
+  const [addDesignModalOpen, setAddDesignModalOpen] = useState(false);
+  const [addDesignModalTab, setAddDesignModalTab] = useState<DesignPickerTab>('library');
+  const [studioNotice, setStudioNotice] = useState<string | null>(null);
+  const [resumableDraft, setResumableDraft] = useState<StudioDraftRecord | null>(null);
+  const hasEditedDraftRef = useRef(false);
+  const latestLayersRef = useRef<PlacedDesign[]>(config.layers);
+  latestLayersRef.current = config.layers;
+
+  // User gallery upload, permanent My Designs library & live background removal state
+  const isCloudSignedIn = Boolean(account && !account.isLocalFallback);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadedDesigns, setUploadedDesigns] = useState<UploadedDesignRecord[]>([]);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadPanelOpen, setUploadPanelOpen] = useState(false);
   const [customDesignName, setCustomDesignName] = useState('');
   const [nameSizeTier, setNameSizeTier] = useState<NameSizeTier>('medium');
@@ -390,6 +446,147 @@ export function StudioView({
       }
     }
   }, [account, customerName, customerEmail, phone]);
+
+  // Clear inline studio notice automatically
+  useEffect(() => {
+    if (!studioNotice) return;
+    const t = window.setTimeout(() => setStudioNotice(null), 3400);
+    return () => window.clearTimeout(t);
+  }, [studioNotice]);
+
+  const showLayerLimitNotice = useCallback(() => {
+    setStudioNotice(
+      tr('Maximum {n} layers reached on this clothing item. Delete a layer first.', {
+        n: MAX_STUDIO_LAYERS,
+      }),
+    );
+  }, [tr]);
+
+  // Check if a UID-scoped studio draft can be offered when studio opens blank
+  useEffect(() => {
+    const savedDraft = loadStudioDraft(account?.uid);
+    if (savedDraft && savedDraft.config.layers.length > 0 && latestLayersRef.current.length === 0) {
+      setResumableDraft(savedDraft);
+    } else {
+      setResumableDraft(null);
+    }
+  }, [account?.uid]);
+
+  // Debounced UID-scoped draft autosave once user edits layers
+  useEffect(() => {
+    if (config.layers.length > 0) {
+      hasEditedDraftRef.current = true;
+      setResumableDraft(null);
+    } else if (!hasEditedDraftRef.current) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (config.layers.length > 0) {
+        saveStudioDraft(config, account?.uid);
+      } else {
+        clearStudioDraft(account?.uid);
+      }
+    }, 1100);
+    return () => window.clearTimeout(timer);
+  }, [config, account?.uid]);
+
+  // Hydrate private My Designs library exclusively for the signed-in Firebase account
+  useEffect(() => {
+    let active = true;
+    clearPrivateDesignCache();
+    clearPrivateUploadedGalleryEntries();
+    if (!isCloudSignedIn || !account?.uid) {
+      setUploadedDesigns([]);
+      return;
+    }
+    const uid = account.uid;
+    void (async () => {
+      try {
+        const [metaList, idToken] = await Promise.all([
+          fetchUserDesignsFromFirestore(uid),
+          getCurrentIdToken(),
+        ]);
+        if (!active) return;
+        if (metaList.length === 0 || !idToken) {
+          setUploadedDesigns([]);
+          return;
+        }
+        const hydrated = await Promise.all(
+          metaList.map(async (meta): Promise<UploadedDesignRecord | null> => {
+            const ids = buildDesignGalleryIds(meta.id);
+            let thumbUrl = '';
+            let fullDataUrl = '';
+            try {
+              if (meta.hasThumb) {
+                thumbUrl = await fetchPrivateDesignObjectUrl({
+                  uid,
+                  designId: meta.id,
+                  ext: meta.ext,
+                  kind: 'thumb',
+                  idToken,
+                });
+              }
+            } catch {
+              thumbUrl = '';
+            }
+            try {
+              fullDataUrl = await fetchPrivateDesignDataUrl({
+                uid,
+                designId: meta.id,
+                ext: meta.ext,
+                idToken,
+              });
+            } catch {
+              fullDataUrl = thumbUrl;
+            }
+            if (!fullDataUrl && !thumbUrl) return null;
+            const renderUrl = fullDataUrl || thumbUrl;
+            upsertUserDesignGalleryEntries({
+              designId: meta.id,
+              blackDesignId: ids.blackDesignId,
+              whiteDesignId: ids.whiteDesignId,
+              name: meta.name,
+              imageUrl: renderUrl,
+            });
+            return {
+              id: meta.id,
+              blackDesignId: ids.blackDesignId,
+              whiteDesignId: ids.whiteDesignId,
+              name: meta.name,
+              originalDataUrl: renderUrl,
+              previewDataUrl: thumbUrl || renderUrl,
+              removeBg: meta.removeBg,
+              bgMode: meta.bgMode,
+              bgTolerance: meta.bgTolerance,
+              createdAt: meta.createdAt,
+              updatedAt: meta.updatedAt,
+              isCloud: true,
+              ownerUid: uid,
+              storageKey: meta.storageKey,
+              originalFileName: meta.originalFileName,
+              mimeType: meta.mimeType,
+              ext: meta.ext,
+              fileSizeBytes: meta.fileSizeBytes,
+              width: meta.width,
+              height: meta.height,
+              hasThumb: meta.hasThumb,
+            };
+          }),
+        );
+        if (!active) return;
+        const valid = hydrated.filter((item): item is UploadedDesignRecord => item !== null);
+        setUploadedDesigns(valid);
+        setAiCatalogBump((n) => n + 1);
+      } catch {
+        if (active) {
+          setUploadedDesigns([]);
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [account?.uid, isCloudSignedIn]);
 
   const printableSides = useMemo(
     () => getPrintableSidesForGarment(config.garment),
@@ -585,21 +782,23 @@ export function StudioView({
   const handleSelectProduct = (productId: StudioConfig['garment']) => {
     const validSides = getPrintableSidesForGarment(productId);
     onChangeConfig((prev) => {
-      const sanitizedLayers = sanitizeLayersForGarment(productId, prev.layers);
-      const nextSelected =
-        prev.selectedLayerId && sanitizedLayers.some((l) => l.id === prev.selectedLayerId)
-          ? prev.selectedLayerId
-          : sanitizedLayers[sanitizedLayers.length - 1]?.id ?? null;
+      if (prev.garment === productId) {
+        return prev;
+      }
+      // Switching to a different clothing product starts clean/blank while keeping saved My Designs safe.
+      hasEditedDraftRef.current = false;
       return {
         ...prev,
         garment: productId,
         size: getValidSizeForGarment(productId, prev.size),
         activeSide: validSides.includes(prev.activeSide) ? prev.activeSide : 'front',
-        layers: sanitizedLayers,
-        selectedLayerId: nextSelected,
+        layers: [],
+        selectedLayerId: null,
       };
     });
-    setClothInfoOpen(true);
+    setUndoStack([]);
+    setRedoStack([]);
+    setClothInfoOpen(false);
   };
 
   const handleApplyPhotoPackDesigns = (
@@ -671,9 +870,13 @@ export function StudioView({
     handleSelectSide(nextSide);
   };
 
-  const getDefaultPlacementForGarment = (garment: StudioConfig['garment'], countOnSide: number) => {
+  const getDefaultPlacementForGarment = (
+    garment: StudioConfig['garment'],
+    countOnSide: number,
+    targetSide: DesignSide = config.activeSide,
+  ) => {
     const isSleeve =
-      config.activeSide === 'left_sleeve' || config.activeSide === 'right_sleeve';
+      targetSide === 'left_sleeve' || targetSide === 'right_sleeve';
     const baseY =
       isSleeve
         ? 0.05
@@ -692,25 +895,47 @@ export function StudioView({
     return { x: staggerX, y: staggerY, scale: baseScale };
   };
 
+  const pushUndoSnapshot = useCallback((layersSnapshot: PlacedDesign[]) => {
+    setUndoStack((prev) => [...prev.slice(-24), layersSnapshot]);
+    setRedoStack([]);
+  }, []);
+
   const handleSelectDesign = useCallback(
-    (designId: string) => {
+    (designId: string, overrideSide?: DesignSide, forceAdd?: boolean) => {
       const designMeta = GRAPHIC_DESIGNS.find((d) => d.id === designId);
       const designLabel = formatDesignLabel(designMeta);
+      const currentLayers = latestLayersRef.current;
+      const targetSide = overrideSide ?? config.activeSide;
+      const onSide = currentLayers.filter((l) => l.side === targetSide);
+      const existingTarget =
+        !forceAdd && stackMode === 'replace'
+          ? (currentLayers.find(
+              (l) => l.id === config.selectedLayerId && l.side === targetSide,
+            ) ?? onSide[onSide.length - 1])
+          : undefined;
+
+      if (!existingTarget && currentLayers.length >= MAX_STUDIO_LAYERS) {
+        showLayerLimitNotice();
+        return;
+      }
+
+      pushUndoSnapshot(currentLayers);
       onChangeConfig((prev) => {
-        const curSide = prev.activeSide;
-        const onSide = prev.layers.filter((l) => l.side === curSide);
-        const existingTarget =
-          stackMode === 'replace'
+        const curSide = overrideSide ?? prev.activeSide;
+        const sideItems = prev.layers.filter((l) => l.side === curSide);
+        const replaceTarget =
+          !forceAdd && stackMode === 'replace'
             ? (prev.layers.find(
                 (l) => l.id === prev.selectedLayerId && l.side === curSide,
-              ) ?? onSide[onSide.length - 1])
+              ) ?? sideItems[sideItems.length - 1])
             : undefined;
 
-        if (existingTarget) {
+        if (replaceTarget) {
           return {
             ...prev,
+            activeSide: curSide,
             layers: prev.layers.map((l) =>
-              l.id === existingTarget.id
+              l.id === replaceTarget.id
                 ? {
                     ...l,
                     designId,
@@ -719,14 +944,16 @@ export function StudioView({
                     sizeTier:
                       l.sizeTier ?? scaleToSizeTier(l.scale, 'design'),
                     removeBg: l.removeBg !== false,
+                    visible: true,
                   }
                 : l,
             ),
-            selectedLayerId: existingTarget.id,
+            selectedLayerId: replaceTarget.id,
           };
         }
 
-        const def = getDefaultPlacementForGarment(prev.garment, onSide.length);
+        if (prev.layers.length >= MAX_STUDIO_LAYERS) return prev;
+        const def = getDefaultPlacementForGarment(prev.garment, sideItems.length, curSide);
         const created: PlacedDesign = {
           id: createLayerId(),
           designId,
@@ -738,20 +965,33 @@ export function StudioView({
           y: def.y,
           scale: def.scale,
           rotation: 0,
+          visible: true,
           removeBg: true,
           bgMode: 'edge',
           bgTolerance: 42,
         };
         return {
           ...prev,
+          activeSide: curSide,
           layers: [...prev.layers, created],
           selectedLayerId: created.id,
         };
       });
       if (stackMode === 'add') setStackMode('replace');
+      if (overrideSide) {
+        viewportRef.current?.focusSide(overrideSide);
+      }
       clothPhysics.triggerShake(0.42);
     },
-    [clothPhysics, onChangeConfig, stackMode, config.activeSide],
+    [
+      clothPhysics,
+      config.activeSide,
+      config.selectedLayerId,
+      onChangeConfig,
+      pushUndoSnapshot,
+      showLayerLimitNotice,
+      stackMode,
+    ],
   );
 
   const handleMoveLayer = useCallback(
@@ -790,17 +1030,40 @@ export function StudioView({
 
   const handleDeleteLayer = useCallback(
     (layerId: string) => {
+      pushUndoSnapshot(latestLayersRef.current);
       onChangeConfig((prev) => {
         const nextLayers = prev.layers.filter((l) => l.id !== layerId);
         const remainingOnSide = nextLayers.filter((l) => l.side === prev.activeSide);
         return {
           ...prev,
           layers: nextLayers,
-          selectedLayerId: remainingOnSide[remainingOnSide.length - 1]?.id ?? null,
+          selectedLayerId: remainingOnSide[remainingOnSide.length - 1]?.id ?? nextLayers[nextLayers.length - 1]?.id ?? null,
         };
       });
     },
-    [onChangeConfig],
+    [onChangeConfig, pushUndoSnapshot],
+  );
+
+  const handleToggleLayerVisibility = useCallback(
+    (layerId: string) => {
+      pushUndoSnapshot(latestLayersRef.current);
+      onChangeConfig((prev) => ({
+        ...prev,
+        layers: toggleLayerVisibility(prev.layers, layerId),
+      }));
+    },
+    [onChangeConfig, pushUndoSnapshot],
+  );
+
+  const handleMoveLayerOrder = useCallback(
+    (layerId: string, direction: 'up' | 'down') => {
+      pushUndoSnapshot(latestLayersRef.current);
+      onChangeConfig((prev) => ({
+        ...prev,
+        layers: moveLayerOrder(prev.layers, layerId, direction),
+      }));
+    },
+    [onChangeConfig, pushUndoSnapshot],
   );
 
   const updateSelectedLayer = useCallback(
@@ -810,11 +1073,6 @@ export function StudioView({
     },
     [handleTransformLayer, selectedLayer],
   );
-
-  const pushUndoSnapshot = useCallback((layersSnapshot: PlacedDesign[]) => {
-    setUndoStack((prev) => [...prev.slice(-24), layersSnapshot]);
-    setRedoStack([]);
-  }, []);
 
   const handleUndo = useCallback(() => {
     setUndoStack((prev) => {
@@ -866,21 +1124,30 @@ export function StudioView({
     }
   }, []);
 
-  const handleDuplicateLayer = useCallback(() => {
-    if (!selectedLayer) return;
-    pushUndoSnapshot(config.layers);
-    const cloned: PlacedDesign = {
-      ...selectedLayer,
-      id: createLayerId(),
-      x: clampPrintableCoord(selectedLayer.x + 0.08),
-      y: clampPrintableCoord(selectedLayer.y - 0.08),
-    };
-    onChangeConfig((prev) => ({
-      ...prev,
-      layers: [...prev.layers, cloned],
-      selectedLayerId: cloned.id,
-    }));
-  }, [config.layers, onChangeConfig, pushUndoSnapshot, selectedLayer]);
+  const handleDuplicateLayer = useCallback(
+    (targetLayerId?: string) => {
+      const idToDuplicate = targetLayerId ?? selectedLayer?.id;
+      if (!idToDuplicate) return;
+      const result = duplicateLayerById(
+        latestLayersRef.current,
+        idToDuplicate,
+        createLayerId(),
+        { maxLayers: MAX_STUDIO_LAYERS },
+      );
+      if (result.reason === 'limit_reached') {
+        showLayerLimitNotice();
+        return;
+      }
+      if (!result.duplicated) return;
+      pushUndoSnapshot(latestLayersRef.current);
+      onChangeConfig((prev) => ({
+        ...prev,
+        layers: result.layers,
+        selectedLayerId: result.duplicated?.id ?? prev.selectedLayerId,
+      }));
+    },
+    [onChangeConfig, pushUndoSnapshot, selectedLayer?.id, showLayerLimitNotice],
+  );
 
   const handleNudgeLayer = useCallback(
     (dx: number, dy: number) => {
@@ -917,7 +1184,11 @@ export function StudioView({
 
   const handleMirrorToOppositeSide = () => {
     if (!selectedLayer) return;
-    pushUndoSnapshot(config.layers);
+    if (latestLayersRef.current.length >= MAX_STUDIO_LAYERS) {
+      showLayerLimitNotice();
+      return;
+    }
+    pushUndoSnapshot(latestLayersRef.current);
     const dstSide: DesignSide =
       config.activeSide === 'front'
         ? 'back'
@@ -930,10 +1201,12 @@ export function StudioView({
       ...selectedLayer,
       id: createLayerId(),
       side: dstSide,
+      visible: true,
     };
     onChangeConfig((prev) => ({
       ...prev,
       layers: [...prev.layers, cloned],
+      selectedLayerId: cloned.id,
     }));
   };
 
@@ -979,6 +1252,19 @@ export function StudioView({
     e.target.value = '';
     if (!file) return;
     setUploadError(null);
+    if (!isCloudSignedIn || !account?.uid) {
+      setUploadError(tr('Sign in required for private My Designs'));
+      return;
+    }
+    if (uploadedDesigns.length >= MAX_USER_DESIGNS_PER_ACCOUNT) {
+      setUploadError(tr('Your My Designs library has reached the account limit. Delete an unused design first.'));
+      return;
+    }
+    const validation = validateUserDesignFile(file);
+    if (!validation.ok) {
+      setUploadError(validation.error);
+      return;
+    }
     setUploadBusy(true);
     try {
       const [rawUrl, previewUrl] = await Promise.all([
@@ -992,16 +1278,20 @@ export function StudioView({
       setPendingUploadFile(file);
       setRawUploadPreview(rawUrl);
       setPendingUploadPreview(previewUrl);
-      if (!customDesignName.trim()) {
-        const base = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
-        setCustomDesignName(base.slice(0, 36) || tr('My Custom Upload'));
-      }
+      setCustomDesignName(deriveDesignNameFromFilename(file.name, tr('My Custom Upload')));
       setUploadPanelOpen(true);
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : tr('Could not load image.'));
     } finally {
       setUploadBusy(false);
     }
+  };
+
+  const handleClearPendingUpload = () => {
+    setPendingUploadFile(null);
+    setRawUploadPreview(null);
+    setPendingUploadPreview(null);
+    setUploadError(null);
   };
 
   const handleToggleRemoveUploadBg = (checked: boolean) => {
@@ -1042,26 +1332,36 @@ export function StudioView({
       customText?: string;
       sizeTier?: LayerSizeTier;
       scale?: number;
+      side?: DesignSide;
+      overrideDesignId?: string;
     },
   ) => {
-    const created = registerCustomGalleryDesign({
-      name,
-      dataUrl,
-      activeColor: config.color,
-      finish: 'satin',
-      styleTitle,
-    });
+    if (latestLayersRef.current.length >= MAX_STUDIO_LAYERS) {
+      showLayerLimitNotice();
+      return;
+    }
+    pushUndoSnapshot(latestLayersRef.current);
+    const designId =
+      options?.overrideDesignId ??
+      registerCustomGalleryDesign({
+        name,
+        dataUrl,
+        activeColor: config.color,
+        finish: 'satin',
+        styleTitle,
+      }).id;
     setAiCatalogBump((n) => n + 1);
     onChangeConfig((prev) => {
-      const curSide = prev.activeSide;
+      if (prev.layers.length >= MAX_STUDIO_LAYERS) return prev;
+      const curSide = options?.side ?? prev.activeSide;
       const onSide = prev.layers.filter((l) => l.side === curSide);
-      const def = getDefaultPlacementForGarment(prev.garment, onSide.length);
+      const def = getDefaultPlacementForGarment(prev.garment, onSide.length, curSide);
       const kind = options?.kind ?? 'design';
       const scale = options?.scale ?? def.scale;
       const sizeTier = options?.sizeTier ?? scaleToSizeTier(scale, kind);
       const layer: PlacedDesign = {
         id: createLayerId(),
-        designId: created.id,
+        designId,
         side: curSide,
         kind,
         sizeTier,
@@ -1071,46 +1371,214 @@ export function StudioView({
         y: def.y,
         scale,
         rotation: 0,
+        visible: true,
         removeBg: options ? options.removeBg : true,
         bgMode: options?.bgMode ?? 'edge',
         bgTolerance: options?.bgTolerance ?? 42,
       };
       return {
         ...prev,
+        activeSide: curSide,
         layers: [...prev.layers, layer],
         selectedLayerId: layer.id,
       };
     });
+    if (options?.side) {
+      viewportRef.current?.focusSide(options.side);
+    }
     clothPhysics.triggerShake(0.85);
   };
 
-  const handleApplyGalleryUpload = () => {
+  const savePendingUploadToAccount = async (): Promise<UploadedDesignRecord | null> => {
     setUploadError(null);
-    const trimmedName = customDesignName.trim();
-    if (!trimmedName) {
-      setUploadError(tr('Please enter your custom design name.'));
-      return;
+    if (!isCloudSignedIn || !account?.uid) {
+      setUploadError(tr('Sign in required for private My Designs'));
+      return null;
     }
-    if (!rawUploadPreview && !pendingUploadPreview) {
+    if (!pendingUploadFile || (!rawUploadPreview && !pendingUploadPreview)) {
       setUploadError(tr('Choose a photo from your gallery or click Add Name Layer.'));
-      return;
+      return null;
     }
-    appendCustomDataUrlLayer(
-      rawUploadPreview || pendingUploadPreview || '',
-      trimmedName,
-      'Custom Gallery Upload',
-      {
+    const cleanName = sanitizeDesignName(customDesignName, tr('My Custom Upload'));
+    const designId = createClientDesignId();
+    const ids = buildDesignGalleryIds(designId);
+
+    setUploadBusy(true);
+    setUploadProgress(5);
+    try {
+      const idToken = await getCurrentIdToken(true);
+      if (!idToken) {
+        throw new Error(tr('Could not save to your account. Please sign in and try again.'));
+      }
+      const serverRes = await uploadPrivateDesignWithProgress({
+        file: pendingUploadFile,
+        designId,
+        idToken,
+        onProgress: (pct) => setUploadProgress(pct),
+      });
+
+      await createUserDesignInFirestore(
+        account.uid,
+        {
+          id: designId,
+          uid: account.uid,
+          name: cleanName,
+          originalFileName: serverRes.originalFileName,
+          mimeType: serverRes.mimeType,
+          ext: serverRes.ext,
+          fileSizeBytes: serverRes.fileSizeBytes,
+          width: serverRes.width,
+          height: serverRes.height,
+          storageKey: serverRes.storageKey,
+          hasThumb: serverRes.hasThumb,
+          removeBg: removeUploadBg,
+          bgMode: uploadBgMode,
+          bgTolerance: uploadBgTolerance,
+        },
+        {
+          email: account.email,
+          displayName: account.displayName,
+          gender: account.gender,
+        },
+      );
+
+      const originalUrl = rawUploadPreview || pendingUploadPreview || '';
+      const previewUrl = pendingUploadPreview || originalUrl;
+      upsertUserDesignGalleryEntries({
+        designId,
+        blackDesignId: ids.blackDesignId,
+        whiteDesignId: ids.whiteDesignId,
+        name: cleanName,
+        imageUrl: originalUrl,
+      });
+
+      const savedRecord: UploadedDesignRecord = {
+        id: designId,
+        blackDesignId: ids.blackDesignId,
+        whiteDesignId: ids.whiteDesignId,
+        name: cleanName,
+        originalDataUrl: originalUrl,
+        previewDataUrl: previewUrl,
         removeBg: removeUploadBg,
         bgMode: uploadBgMode,
         bgTolerance: uploadBgTolerance,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        isCloud: true,
+        ownerUid: account.uid,
+        storageKey: serverRes.storageKey,
+        originalFileName: serverRes.originalFileName,
+        mimeType: serverRes.mimeType,
+        ext: serverRes.ext,
+        fileSizeBytes: serverRes.fileSizeBytes,
+        width: serverRes.width,
+        height: serverRes.height,
+        hasThumb: serverRes.hasThumb,
+      };
+      setUploadedDesigns((prev) => [savedRecord, ...prev]);
+      setAiCatalogBump((n) => n + 1);
+      handleClearPendingUpload();
+      setCustomDesignName('');
+      setUploadPanelOpen(false);
+      return savedRecord;
+    } catch (err) {
+      setUploadError(
+        err instanceof Error
+          ? err.message
+          : tr('Could not save to your account. Please sign in and try again.'),
+      );
+      return null;
+    } finally {
+      setUploadBusy(false);
+      setUploadProgress(null);
+    }
+  };
+
+  const handleSelectUploadedDesign = (
+    record: UploadedDesignRecord,
+    targetSide: DesignSide = config.activeSide,
+  ) => {
+    const designId = config.color === 'black' ? record.blackDesignId : record.whiteDesignId;
+    upsertUserDesignGalleryEntries({
+      designId: record.id,
+      blackDesignId: record.blackDesignId,
+      whiteDesignId: record.whiteDesignId,
+      name: record.name,
+      imageUrl: record.originalDataUrl || record.previewDataUrl || '',
+    });
+    appendCustomDataUrlLayer(
+      record.originalDataUrl || record.previewDataUrl || '',
+      record.name,
+      'My Designs Library',
+      {
+        removeBg: record.removeBg,
+        bgMode: record.bgMode,
+        bgTolerance: record.bgTolerance,
         kind: 'design',
+        side: targetSide,
+        overrideDesignId: designId,
       },
     );
-    setPendingUploadFile(null);
-    setRawUploadPreview(null);
-    setPendingUploadPreview(null);
-    setCustomDesignName('');
-    setUploadPanelOpen(false);
+  };
+
+  const handleRenameUploadedDesign = async (recordId: string, nextName: string) => {
+    if (!isCloudSignedIn || !account?.uid) return;
+    const clean = sanitizeDesignName(nextName);
+    setUploadError(null);
+    try {
+      await updateUserDesignInFirestore(account.uid, recordId, { name: clean });
+      setUploadedDesigns((prev) =>
+        prev.map((rec) => {
+          if (rec.id !== recordId) return rec;
+          upsertUserDesignGalleryEntries({
+            designId: rec.id,
+            blackDesignId: rec.blackDesignId,
+            whiteDesignId: rec.whiteDesignId,
+            name: clean,
+            imageUrl: rec.originalDataUrl || rec.previewDataUrl || '',
+          });
+          return { ...rec, name: clean, updatedAt: Date.now() };
+        }),
+      );
+      setAiCatalogBump((n) => n + 1);
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : tr('Could not rename saved design.'),
+      );
+    }
+  };
+
+  const handleDeleteUploadedDesign = async (recordId: string) => {
+    if (!isCloudSignedIn || !account?.uid) return;
+    setUploadError(null);
+    try {
+      const idToken = await getCurrentIdToken();
+      if (idToken) {
+        await deletePrivateDesignFile({ uid: account.uid, designId: recordId, idToken }).catch(
+          () => {},
+        );
+      }
+      await deleteUserDesignFromFirestore(account.uid, recordId);
+      const ids = buildDesignGalleryIds(recordId);
+      removeUserDesignGalleryEntries([ids.blackDesignId, ids.whiteDesignId]);
+      setUploadedDesigns((prev) => prev.filter((rec) => rec.id !== recordId));
+      setAiCatalogBump((n) => n + 1);
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : tr('Could not delete from your account.'),
+      );
+    }
+  };
+
+  const handleApplyGalleryUpload = async (side: DesignSide = config.activeSide): Promise<boolean> => {
+    if (!customDesignName.trim()) {
+      setUploadError(tr('Please enter your custom design name.'));
+      return false;
+    }
+    const saved = await savePendingUploadToAccount();
+    if (!saved) return false;
+    handleSelectUploadedDesign(saved, side);
+    return true;
   };
 
   const handleApplyNamePrintOnly = () => {
@@ -1131,9 +1599,7 @@ export function StudioView({
       sizeTier: nameSizeTier,
       scale: nameScale,
     });
-    setPendingUploadFile(null);
-    setRawUploadPreview(null);
-    setPendingUploadPreview(null);
+    handleClearPendingUpload();
     setCustomDesignName('');
     setUploadPanelOpen(false);
   };
@@ -1857,8 +2323,14 @@ export function StudioView({
                 [
                   { id: 'front', label: 'Front' },
                   { id: 'back', label: 'Back' },
-                  { id: 'left_sleeve', label: 'L Side' },
-                  { id: 'right_sleeve', label: 'R Side' },
+                  {
+                    id: 'left_sleeve',
+                    label: printableSides.includes('left_sleeve') ? 'L Sleeve' : 'L Side',
+                  },
+                  {
+                    id: 'right_sleeve',
+                    label: printableSides.includes('right_sleeve') ? 'R Sleeve' : 'R Side',
+                  },
                 ] as const
               ).map((view) => {
                 const isActive = config.activeSide === view.id;
@@ -1942,6 +2414,36 @@ export function StudioView({
             >
               <Info className={`w-3 h-3 ${clothInfoOpen ? 'text-white' : 'text-[#C084FC]'}`} />
               <span className="hidden sm:inline">{tr('Cloth Info')}</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="top-garment-picker"
+              onClick={() => toggleSheet('cloth')}
+              title={tr('Change clothing product, fabric color, or size')}
+              className={`px-2.5 min-h-[34px] text-[11px] font-semibold border rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-md whitespace-nowrap ${
+                activeSheet === 'cloth'
+                  ? 'bg-[#9333EA] text-white border-[#A855F7]'
+                  : 'bg-[#0B1130] text-[#F3F1FF] border-[#232E66] hover:border-[#A855F7]'
+              }`}
+            >
+              <GarmentSilhouetteIcon garment={config.garment} className="w-3.5 h-3.5 text-[#60A5FA]" />
+              <span>{tr('Garment')}</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="top-adjust-picker"
+              onClick={() => toggleSheet('adjust')}
+              title={tr('Fine-tune size, rotation, print technique, and guides')}
+              className={`px-2.5 min-h-[34px] text-[11px] font-semibold border rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-md whitespace-nowrap ${
+                activeSheet === 'adjust'
+                  ? 'bg-[#2563EB] text-white border-[#60A5FA]'
+                  : 'bg-[#0B1130] text-[#F3F1FF] border-[#232E66] hover:border-[#60A5FA]'
+              }`}
+            >
+              <SlidersHorizontal className="w-3 h-3 text-[#60A5FA]" />
+              <span className="hidden sm:inline">{tr('Fine-Tune')}</span>
             </button>
 
             <button
@@ -2130,12 +2632,52 @@ export function StudioView({
           </aside>
         )}
 
-        {/* COMPACT TAP-TO-EXPAND DRAWER SHEET */}
+        {/* Inline Studio Feedback & Optional Draft Restore Pill */}
+        {(studioNotice || (resumableDraft && config.layers.length === 0)) && !stripHidden && (
+          <div className="pointer-events-none absolute top-[104px] sm:top-[92px] inset-x-3 z-20 flex flex-col items-center gap-1.5">
+            {studioNotice && (
+              <div
+                role="status"
+                className="pointer-events-auto px-3.5 py-2 rounded-xl bg-amber-950/95 border border-amber-500/60 text-amber-200 text-xs font-semibold shadow-xl"
+              >
+                {studioNotice}
+              </div>
+            )}
+            {resumableDraft && config.layers.length === 0 && (
+              <div className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#0B1130]/95 border border-[#60A5FA]/60 shadow-xl">
+                <button
+                  type="button"
+                  data-testid="resume-draft-btn"
+                  onClick={() => {
+                    onChangeConfig(() => resumableDraft.config);
+                    setResumableDraft(null);
+                  }}
+                  className="text-xs font-semibold text-[#93C5FD] hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>
+                    {tr('Resume Draft ({n})', { n: resumableDraft.config.layers.length })}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setResumableDraft(null)}
+                  aria-label={tr('Dismiss draft prompt')}
+                  className="p-0.5 text-[#A7B0D6] hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* COMPACT TAP-TO-EXPAND DRAWER SHEET ANCHORED CLEANLY ABOVE BOTTOM TOOLBAR */}
         {!stripHidden && activeSheet !== null && (
           <div
             role="dialog"
             aria-label={tr('Studio controls')}
-            className="ascent-sheet-in fixed md:absolute left-2 right-2 md:left-1/2 md:right-auto md:-translate-x-1/2 md:w-[min(800px,94vw)] bottom-[78px] sm:bottom-[86px] z-20 bg-[#0B1130] border border-[#232E66] rounded-2xl shadow-2xl overflow-hidden text-[#F3F1FF]"
+            className="ascent-sheet-in fixed md:absolute left-2 right-2 md:left-1/2 md:right-auto md:-translate-x-1/2 md:w-[min(840px,94vw)] bottom-[136px] lg:bottom-[86px] z-20 bg-[#0B1130] border border-[#232E66] rounded-2xl shadow-2xl overflow-hidden text-[#F3F1FF]"
           >
             <div className="px-3.5 py-2 border-b border-[#232E66] flex items-center justify-between gap-2 bg-[#060A1F]">
               <div className="flex items-center gap-2 min-w-0">
@@ -2143,10 +2685,14 @@ export function StudioView({
                   {activeSheet === 'designs'
                     ? isJerseyKitOnly
                       ? tr('Jersey Kit · Name, Number & Club/Country Only')
-                      : tr('Artwork Library · Direct Press')
-                    : activeSheet === 'cloth'
-                      ? tr('Clothing Catalog · Description · Dye · Size')
-                      : tr('Placement · Zones · Export')}
+                      : designPickerTab === 'my_designs'
+                        ? tr('My Designs')
+                        : tr('Design Library')
+                    : activeSheet === 'layers'
+                      ? tr('Layers & Placement')
+                      : activeSheet === 'cloth'
+                        ? tr('Clothing Catalog · Description · Dye · Size')
+                        : tr('Placement · Zones · Export')}
                 </span>
                 {activeSheet === 'designs' && !isJerseyKitOnly && activeDesignMeta && (
                   <span className="hidden sm:inline text-[11px] text-[#A7B0D6] truncate">
@@ -2168,10 +2714,47 @@ export function StudioView({
               className={`p-3 overflow-y-auto space-y-2.5 ${
                 activeSheet === 'designs' && isJerseyKitOnly
                   ? 'max-h-[45dvh]'
-                  : 'max-h-[38dvh]'
+                  : 'max-h-[40dvh]'
               }`}
             >
-              {/* SHEET 1: DESIGNS OR JERSEY KIT ONLY */}
+              {/* SHEET: LAYERS PANEL */}
+              {activeSheet === 'layers' && (
+                <StudioLayersPanel
+                  locale={locale}
+                  color={config.color}
+                  layers={config.layers}
+                  selectedLayerId={selectedLayer?.id ?? null}
+                  activeSide={config.activeSide}
+                  onSelectLayer={(layer) => {
+                    onChangeConfig((prev) => ({
+                      ...prev,
+                      activeSide: layer.side,
+                      selectedLayerId: layer.id,
+                    }));
+                    viewportRef.current?.focusSide(layer.side);
+                  }}
+                  onAdjustLayer={(layer) => {
+                    onChangeConfig((prev) => ({
+                      ...prev,
+                      activeSide: layer.side,
+                      selectedLayerId: layer.id,
+                    }));
+                    viewportRef.current?.focusSide(layer.side);
+                    setActiveSheet('adjust');
+                  }}
+                  onTransformLayer={(layerId, patch) => handleTransformLayer(layerId, patch)}
+                  onDuplicateLayer={(layerId) => handleDuplicateLayer(layerId)}
+                  onToggleVisibility={handleToggleLayerVisibility}
+                  onMoveOrder={handleMoveLayerOrder}
+                  onDeleteLayer={handleDeleteLayer}
+                  onOpenAddDesign={() => {
+                    setAddDesignModalTab('library');
+                    setAddDesignModalOpen(true);
+                  }}
+                />
+              )}
+
+              {/* SHEET 1: DESIGNS (TWO TABS: DESIGN LIBRARY | MY DESIGNS) OR JERSEY KIT */}
               {activeSheet === 'designs' &&
                 (isJerseyKitOnly ? (
                   <JerseyKitCustomizer
@@ -2217,10 +2800,14 @@ export function StudioView({
                 ) : (
                   <StudioDesignPicker
                     locale={locale}
+                    activeTab={designPickerTab}
+                    onChangeTab={setDesignPickerTab}
                     money={money}
                     garment={config.garment}
                     color={config.color}
                     activeSide={config.activeSide}
+                    printableSides={printableSides}
+                    onSelectSide={handleSelectSide}
                     customizationPricing={resolvedCustomPricing}
                     sideLayers={sideLayers}
                     selectedLayer={selectedLayer}
@@ -2231,6 +2818,9 @@ export function StudioView({
                     collectionFilter={collectionFilter}
                     category={category}
                     expandDesigns={expandDesigns}
+                    uploadedDesigns={uploadedDesigns}
+                    isCloudSignedIn={isCloudSignedIn}
+                    uploadProgress={uploadProgress}
                     uploadPanelOpen={uploadPanelOpen}
                     uploadBusy={uploadBusy}
                     uploadError={uploadError}
@@ -2252,8 +2842,12 @@ export function StudioView({
                     onDeleteLayer={handleDeleteLayer}
                     onToggleUploadPanel={() => setUploadPanelOpen((v) => !v)}
                     onOpenCatalog={onOpenCatalog}
+                    onOpenSignIn={onOpenSignIn ?? (() => onOpenAccountModal('profile'))}
                     onToggleExpand={() => setExpandDesigns((v) => !v)}
-                    onSelectDesign={handleSelectDesign}
+                    onSelectDesign={(id) => handleSelectDesign(id)}
+                    onSelectUploadedDesign={(rec) => handleSelectUploadedDesign(rec)}
+                    onRenameUploadedDesign={handleRenameUploadedDesign}
+                    onDeleteUploadedDesign={handleDeleteUploadedDesign}
                     onPickGalleryFile={handlePickGalleryFile}
                     onChangeCustomName={setCustomDesignName}
                     onChangeNameSizeTier={setNameSizeTier}
@@ -2261,7 +2855,7 @@ export function StudioView({
                     onChangeUploadBgMode={handleChangeUploadBgMode}
                     onChangeUploadBgTolerance={handleChangeUploadBgTolerance}
                     onApplyNamePrintOnly={handleApplyNamePrintOnly}
-                    onApplyGalleryUpload={handleApplyGalleryUpload}
+                    onApplyGalleryUpload={() => void handleApplyGalleryUpload()}
                     onToggleActiveRemoveBg={() =>
                       selectedLayer &&
                       updateSelectedLayer({
@@ -2918,8 +3512,9 @@ export function StudioView({
                           </button>
                           <button
                             type="button"
-                            onClick={handleDuplicateLayer}
-                            className="px-3 min-h-[38px] text-xs font-semibold bg-[#060A1F] border border-[#232E66] rounded-lg inline-flex items-center gap-1.5 cursor-pointer hover:border-[#60A5FA]"
+                            onClick={() => handleDuplicateLayer()}
+                            disabled={config.layers.length >= MAX_STUDIO_LAYERS}
+                            className="px-3 min-h-[38px] text-xs font-semibold bg-[#060A1F] border border-[#232E66] rounded-lg inline-flex items-center gap-1.5 cursor-pointer hover:border-[#60A5FA] disabled:opacity-40"
                           >
                             <Copy className="w-3.5 h-3.5 text-[#60A5FA]" />
                             {tr('Duplicate')}
@@ -3105,7 +3700,7 @@ export function StudioView({
 
         {/* Optional Compact Popular Items Quick-Switch Shelf */}
         {!stripHidden && popularShelfOpen && (
-          <div className="fixed md:absolute left-2 right-2 bottom-[78px] sm:bottom-[86px] z-20 rounded-2xl border border-[#232E66] bg-[#080F2B]/96 p-2.5 shadow-2xl">
+          <div className="fixed md:absolute left-2 right-2 bottom-[136px] lg:bottom-[86px] z-20 rounded-2xl border border-[#232E66] bg-[#080F2B]/96 p-2.5 shadow-2xl">
             <div className="flex items-center justify-between mb-2 px-1">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#93C5FD]">
                 {tr('Popular 3D Items — Quick Switch')}
@@ -3148,115 +3743,226 @@ export function StudioView({
           </div>
         )}
 
-        {/* CLEAN BOTTOM STUDIO DOCK */}
+        {/* UNIFIED 9-ACTION BOTTOM TOOLBAR */}
         {!stripHidden ? (
-          <div className="fixed md:absolute left-2 right-2 md:left-1/2 md:-translate-x-1/2 md:w-auto bottom-3 z-20 flex justify-center pointer-events-none">
-            <div className="pointer-events-auto w-full md:w-auto bg-[#060A1F] border border-[#232E66] rounded-2xl shadow-2xl p-1.5 flex items-center justify-between md:justify-center gap-1.5">
+          <nav
+            aria-label={tr('Studio dock')}
+            data-testid="studio-unified-toolbar"
+            className="fixed md:absolute left-2 right-2 lg:left-1/2 lg:right-auto lg:-translate-x-1/2 lg:w-auto bottom-2.5 z-20 flex justify-center pointer-events-none"
+          >
+            <div className="pointer-events-auto w-full lg:w-auto bg-[#060A1F]/96 border border-[#232E66] rounded-2xl shadow-2xl p-1.5 grid grid-cols-5 lg:flex lg:items-center gap-1 sm:gap-1.5">
+              {/* 1. Add Design (primary, bigger) */}
               <button
                 type="button"
-                data-testid="dock-designs-or-kit"
+                data-testid="dock-add-design"
                 onClick={() => {
                   setPopularShelfOpen(false);
-                  toggleSheet('designs');
+                  setActiveSheet(null);
+                  setAddDesignModalTab('library');
+                  setAddDesignModalOpen(true);
                 }}
-                className={`flex-1 md:flex-initial px-3 sm:px-6 min-h-[52px] sm:min-h-[56px] text-xs sm:text-sm font-bold rounded-xl inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-all ${
-                  activeSheet === 'designs'
-                    ? 'bg-[#2563EB] text-white shadow-[0_0_24px_rgba(37,99,235,0.5)]'
-                    : 'bg-[#121A44] text-[#F3F1FF] border border-[#3B82F6]/50 hover:bg-[#1E2B6B]'
-                }`}
+                className="col-span-2 lg:col-span-1 px-3 sm:px-4 min-h-[48px] sm:min-h-[52px] text-xs font-bold rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer shadow-[0_0_22px_rgba(37,99,235,0.45)] transition-all"
               >
-                <Palette
-                  className={`w-4 h-4 sm:w-5 sm:h-5 shrink-0 ${
-                    activeSheet === 'designs' ? 'text-white' : 'text-[#60A5FA]'
-                  }`}
-                />
-                <span>{isJerseyKitOnly ? t.studioTabJersey : t.studioTabDesigns}</span>
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>{tr('Add Design')}</span>
               </button>
 
+              {/* 2. My Designs */}
               <button
                 type="button"
-                data-testid="dock-cloth"
+                data-testid="dock-my-designs"
                 onClick={() => {
                   setPopularShelfOpen(false);
-                  toggleSheet('cloth');
+                  if (activeSheet === 'designs' && designPickerTab === 'my_designs') {
+                    setActiveSheet(null);
+                  } else {
+                    setDesignPickerTab('my_designs');
+                    setActiveSheet('designs');
+                  }
                 }}
-                className={`flex-1 md:flex-initial px-2.5 sm:px-5 min-h-[50px] sm:min-h-[54px] text-xs sm:text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap cursor-pointer transition-colors ${
-                  activeSheet === 'cloth'
-                    ? 'bg-[#2563EB] text-white shadow-[0_0_20px_rgba(37,99,235,0.4)]'
-                    : 'text-[#F3F1FF] hover:bg-[#121A44]'
+                className={`col-span-1 px-1.5 sm:px-3.5 min-h-[48px] sm:min-h-[50px] text-[10px] sm:text-xs font-semibold rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 leading-tight whitespace-nowrap cursor-pointer transition-colors ${
+                  activeSheet === 'designs' && designPickerTab === 'my_designs'
+                    ? 'bg-[#9333EA] text-white shadow-[0_0_18px_rgba(147,51,234,0.4)]'
+                    : 'bg-[#10183D] text-[#F3F1FF] border border-[#232E66] hover:border-[#A855F7]'
                 }`}
               >
-                <GarmentSilhouetteIcon
-                  garment={config.garment}
-                  className="w-4 h-4 sm:w-5 sm:h-5 shrink-0"
-                />
-                <span className="truncate max-w-[78px] sm:max-w-none">
-                  {localizeGarmentLabel(config.garment, locale, activeGarmentMeta.label)}
+                <FolderHeart className="w-4 h-4 text-[#C084FC] shrink-0" />
+                <span className="truncate max-w-full">{tr('My Designs')}</span>
+              </button>
+
+              {/* 3. Design Library */}
+              <button
+                type="button"
+                data-testid="dock-design-library"
+                onClick={() => {
+                  setPopularShelfOpen(false);
+                  if (activeSheet === 'designs' && designPickerTab === 'library') {
+                    setActiveSheet(null);
+                  } else {
+                    setDesignPickerTab('library');
+                    setActiveSheet('designs');
+                  }
+                }}
+                className={`col-span-1 px-1.5 sm:px-3.5 min-h-[48px] sm:min-h-[50px] text-[10px] sm:text-xs font-semibold rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 leading-tight whitespace-nowrap cursor-pointer transition-colors ${
+                  activeSheet === 'designs' && designPickerTab === 'library'
+                    ? 'bg-[#2563EB] text-white'
+                    : 'bg-[#10183D] text-[#F3F1FF] border border-[#232E66] hover:border-[#60A5FA]'
+                }`}
+              >
+                <Library className="w-4 h-4 text-[#60A5FA] shrink-0" />
+                <span className="truncate max-w-full">
+                  {isJerseyKitOnly ? t.studioTabJersey : tr('Design Library')}
                 </span>
               </button>
 
+              {/* 4. Layers */}
               <button
                 type="button"
-                onClick={handleCycleSide}
-                title={t.studioPrintSide}
-                className="flex-1 md:flex-initial px-2.5 sm:px-5 min-h-[50px] sm:min-h-[54px] text-xs sm:text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap cursor-pointer text-[#F3F1FF] hover:bg-[#121A44] transition-colors"
-              >
-                <FlipHorizontal2 className="w-4 h-4 sm:w-5 sm:h-5 text-[#C084FC] shrink-0" />
-                <span className="truncate max-w-[72px] sm:max-w-none">
-                  {localizeSideLabel(config.activeSide, locale)}
-                </span>
-              </button>
-
-              <button
-                type="button"
+                data-testid="dock-layers"
                 onClick={() => {
                   setPopularShelfOpen(false);
-                  toggleSheet('adjust');
+                  toggleSheet('layers');
                 }}
-                className={`flex-1 md:flex-initial px-2.5 sm:px-5 min-h-[50px] sm:min-h-[54px] text-xs sm:text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap cursor-pointer transition-colors ${
-                  activeSheet === 'adjust'
-                    ? 'bg-[#2563EB] text-white shadow-[0_0_20px_rgba(37,99,235,0.4)]'
-                    : 'text-[#F3F1FF] hover:bg-[#121A44]'
+                className={`col-span-1 px-1.5 sm:px-3.5 min-h-[48px] sm:min-h-[50px] text-[10px] sm:text-xs font-semibold rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 leading-tight whitespace-nowrap cursor-pointer transition-colors ${
+                  activeSheet === 'layers'
+                    ? 'bg-[#2563EB] text-white'
+                    : 'bg-[#10183D] text-[#F3F1FF] border border-[#232E66] hover:border-[#60A5FA]'
                 }`}
               >
-                <SlidersHorizontal
-                  className={`w-4 h-4 sm:w-5 sm:h-5 shrink-0 ${
-                    activeSheet === 'adjust' ? 'text-white' : 'text-[#60A5FA]'
-                  }`}
-                />
-                <span>{t.studioTabAdjust}</span>
+                <div className="inline-flex items-center gap-1">
+                  <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#93C5FD] shrink-0" />
+                  <span className="font-mono-tabular text-[9.5px] sm:text-[10px] px-1 rounded bg-[#060A1F] text-[#C084FC]">
+                    {config.layers.length}/{MAX_STUDIO_LAYERS}
+                  </span>
+                </div>
+                <span className="sm:order-first">{tr('Layers')}</span>
               </button>
 
+              {/* 5. Undo */}
               <button
                 type="button"
-                data-testid="dock-popular-shelf"
+                data-testid="dock-undo"
+                disabled={undoStack.length === 0}
+                onClick={handleUndo}
+                className="col-span-1 px-1.5 sm:px-3 min-h-[46px] sm:min-h-[48px] text-[10px] sm:text-xs font-semibold rounded-xl bg-[#0B1130] border border-[#232E66] text-[#F3F1FF] hover:border-[#60A5FA] disabled:opacity-35 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 leading-tight whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+              >
+                <Undo2 className="w-4 h-4 shrink-0" />
+                <span>{tr('Undo')}</span>
+              </button>
+
+              {/* 6. Redo */}
+              <button
+                type="button"
+                data-testid="dock-redo"
+                disabled={redoStack.length === 0}
+                onClick={handleRedo}
+                className="col-span-1 px-1.5 sm:px-3 min-h-[46px] sm:min-h-[48px] text-[10px] sm:text-xs font-semibold rounded-xl bg-[#0B1130] border border-[#232E66] text-[#F3F1FF] hover:border-[#60A5FA] disabled:opacity-35 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 leading-tight whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+              >
+                <Redo2 className="w-4 h-4 shrink-0" />
+                <span>{tr('Redo')}</span>
+              </button>
+
+              {/* 7. Delete Selected */}
+              <button
+                type="button"
+                data-testid="dock-delete-selected"
+                disabled={!selectedLayer}
+                onClick={() => selectedLayer && handleDeleteLayer(selectedLayer.id)}
+                className="col-span-1 px-1.5 sm:px-3 min-h-[46px] sm:min-h-[48px] text-[10px] sm:text-xs font-semibold rounded-xl bg-[#0B1130] border border-[#232E66] text-red-300 hover:border-red-500 disabled:opacity-35 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 leading-tight whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+              >
+                <Trash2 className="w-4 h-4 shrink-0" />
+                <span className="hidden xl:inline">{tr('Delete Selected')}</span>
+                <span className="xl:hidden">{tr('Delete')}</span>
+              </button>
+
+              {/* 8. Save Design */}
+              <button
+                type="button"
+                data-testid="dock-save-design"
                 onClick={() => {
                   setActiveSheet(null);
-                  setPopularShelfOpen((v) => !v);
+                  onOpenLooksModal(viewportRef.current?.captureSnapshot() || '');
                 }}
-                title={tr('Toggle Popular Items shelf')}
-                className={`hidden sm:inline-flex px-4 min-h-[54px] text-xs sm:text-sm font-semibold rounded-xl items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors ${
-                  popularShelfOpen
-                    ? 'bg-[#7C3AED] text-white shadow-[0_0_20px_rgba(124,58,237,0.4)]'
-                    : 'text-[#F3F1FF] hover:bg-[#121A44]'
-                }`}
+                className="col-span-1 px-2 sm:px-4 min-h-[46px] sm:min-h-[50px] text-[10px] sm:text-xs font-bold rounded-xl bg-[#7C3AED] hover:bg-[#9333EA] text-white flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 leading-tight whitespace-nowrap cursor-pointer shadow-[0_0_16px_rgba(124,58,237,0.35)]"
               >
-                <Grid2x2 className={`w-4 h-4 sm:w-5 sm:h-5 ${popularShelfOpen ? 'text-white' : 'text-[#C084FC]'}`} />
-                <span>{tr('Popular')}</span>
+                <BookmarkPlus className="w-4 h-4 shrink-0" />
+                <span className="truncate max-w-full">{tr('Save Design')}</span>
+              </button>
+
+              {/* 9. Preview */}
+              <button
+                type="button"
+                data-testid="dock-preview"
+                onClick={() => {
+                  setActiveSheet(null);
+                  setPopularShelfOpen(false);
+                  setShowHandles(false);
+                  setStripHidden(true);
+                }}
+                className="col-span-1 px-1.5 sm:px-3.5 min-h-[46px] sm:min-h-[50px] text-[10px] sm:text-xs font-semibold rounded-xl bg-[#10183D] border border-[#232E66] hover:border-[#60A5FA] text-[#F3F1FF] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 leading-tight whitespace-nowrap cursor-pointer"
+              >
+                <Eye className="w-4 h-4 text-[#60A5FA] shrink-0" />
+                <span>{tr('Preview')}</span>
               </button>
             </div>
-          </div>
+          </nav>
         ) : (
           <button
             type="button"
-            onClick={() => setStripHidden(false)}
+            data-testid="exit-preview-btn"
+            onClick={() => {
+              setStripHidden(false);
+              setShowHandles(true);
+            }}
             className="fixed md:absolute left-1/2 -translate-x-1/2 bottom-3 z-20 px-5 min-h-[48px] bg-[#0B1130] border border-[#3B82F6]/60 hover:bg-[#121A44] rounded-xl text-sm font-bold text-[#F3F1FF] shadow-xl inline-flex items-center gap-2 cursor-pointer"
           >
-            <Eye className="w-4 h-4 text-[#60A5FA]" />
-            <span>{tr('Show Controls')}</span>
+            <EyeOff className="w-4 h-4 text-[#60A5FA]" />
+            <span>{tr('Exit Preview')}</span>
           </button>
         )}
       </div>
+
+      {/* Guided Add Design Selection + Preview Modal */}
+      {addDesignModalOpen && (
+        <StudioAddDesignModal
+          open={addDesignModalOpen}
+          initialTab={addDesignModalTab}
+          locale={locale}
+          color={config.color}
+          activeSide={config.activeSide}
+          printableSides={printableSides}
+          currentLayerCount={config.layers.length}
+          libraryDesigns={colorEditionDesigns}
+          uploadedDesigns={uploadedDesigns}
+          isCloudSignedIn={isCloudSignedIn}
+          uploadProgress={uploadProgress}
+          uploadBusy={uploadBusy}
+          uploadError={uploadError}
+          pendingUploadPreview={pendingUploadPreview}
+          rawUploadPreview={rawUploadPreview}
+          customDesignName={customDesignName}
+          removeUploadBg={removeUploadBg}
+          uploadBgMode={uploadBgMode}
+          uploadBgTolerance={uploadBgTolerance}
+          onClose={() => setAddDesignModalOpen(false)}
+          onOpenSignIn={onOpenSignIn ?? (() => onOpenAccountModal('profile'))}
+          onPickGalleryFile={handlePickGalleryFile}
+          onClearPendingUpload={handleClearPendingUpload}
+          onChangeCustomName={setCustomDesignName}
+          onToggleRemoveUploadBg={handleToggleRemoveUploadBg}
+          onChangeUploadBgMode={handleChangeUploadBgMode}
+          onChangeUploadBgTolerance={handleChangeUploadBgTolerance}
+          onConfirmAddLibrary={(designId, side) => {
+            handleSelectDesign(designId, side, true);
+          }}
+          onConfirmAddUploaded={(rec, side) => {
+            handleSelectUploadedDesign(rec, side);
+          }}
+          onConfirmAddNewUpload={(side) => handleApplyGalleryUpload(side)}
+          onRenameUploaded={handleRenameUploadedDesign}
+          onDeleteUploaded={handleDeleteUploadedDesign}
+        />
+      )}
 
       {/* 360-Degree Quick Look Modal */}
       <QuickLookModal

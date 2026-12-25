@@ -117,7 +117,7 @@ const CONTRAST_TRIM: readonly GarmentType[] = [
 ];
 
 /** Sleeved items the catalogue only prints front and back. */
-const PLAIN_SLEEVES: readonly GarmentType[] = ['sports_tracksuit'];
+const PLAIN_SLEEVES: readonly GarmentType[] = [];
 
 // every cut has these; sleeves, ribbing, stripes and hardware depend on the garment
 const REQUIRED_PARTS = ['front', 'back', 'stitch', 'lining'] as const;

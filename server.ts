@@ -3,12 +3,14 @@ import crypto from 'crypto';
 import express, { type Request, type Response } from 'express';
 import fs from 'fs';
 import path from 'path';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI } from './server/vendor/genai.mjs';
 import {
   applyPromoDiscount,
   calculateGarmentCustomizationPrice,
+  getPrintSizeCategory,
   MAX_ITEM_QUANTITY,
   PROMO_CODES,
+  resolveEffectiveLayerTier,
   validateAndRecomputeCartOrder,
   type RecomputedOrderValidation,
 } from './src/lib/pricing.ts';
@@ -18,14 +20,20 @@ import {
   APPAREL_SIZES,
   GARMENT_CATALOG,
   GARMENT_COLOR_PRESETS,
+  getToneLabel,
   isJerseyOnlyGarment,
   sanitizeLayersForGarment,
   SIZE_MEASUREMENTS,
   VALID_GARMENT_TYPES,
+  type BgRemovalMode,
   type GarmentColor,
   type GarmentSize,
   type GarmentType,
+  type LayerKind,
+  type OrderDesignAssetRecord,
   type OrderRecord,
+  type OrderSnapshotItem,
+  type OrderSnapshotLayer,
   type OrderStatus,
   type OwnerMessage,
   type PlacedDesign,
@@ -38,8 +46,14 @@ import {
 } from './server/marketplaceStore.ts';
 import { createAiLimiter } from './server/aiLimits.ts';
 import { createRateLimiter, interactionText, registerMarketplaceRoutes } from './server/marketplaceRoutes.ts';
+import { registerUserDesignRoutes } from './server/userDesignRoutes.ts';
 import { computeFxSnapshot, fetchLiveUsdToIqdRate } from './server/fxService.ts';
 import { enqueueOrderProductionJobs, startProductionJobs, type TransientLayerArtwork } from './server/productionQueue.ts';
+import {
+  snapshotOrderAssetFromDataUrl,
+  snapshotOrderAssetFromSvg,
+  snapshotOrderAssetFromUserDesign,
+} from './server/orderDesignAssets.ts';
 import {
   CloudStore,
   configureCloudFiles,
@@ -369,7 +383,7 @@ async function startServer() {
     next();
   });
   app.use(createCompressionMiddleware());
-  app.use(express.json({ limit: '14mb' }));
+  app.use(express.json({ limit: '24mb' }));
 
   app.use('/api', waitForSaves);
 
@@ -692,52 +706,275 @@ async function startServer() {
       order.totalIqdAtOrder = totalIqdAtOrder;
       order.rateSource = fxSnap.source;
 
-      // Freeze immutable customization snapshot & auto-queue production bundles for customized items
+      // Freeze immutable 3D customization snapshot, original design assets & auto-queue production bundles
       if (Array.isArray(raw.cartItems) && raw.cartItems.length > 0) {
+        const authUser = await verifyFirebaseBearerToken(req).catch(() => null);
         const transientArtworkByLayerId: Record<string, TransientLayerArtwork> = {};
-        const snapItems = raw.cartItems
-          .map((ci, idx) => {
-            const cfg = ci.config ?? {};
-            const gType: GarmentType = cfg.garment ?? 'tshirt'; // lines without a design are filtered out below
-            const manifest =
-              store.garmentManifests.find((m) => m.garmentType === gType && m.status === 'published') ??
-              store.garmentManifests.find((m) => m.garmentType === gType);
-            const layers = (Array.isArray(cfg.layers) ? cfg.layers : []).slice(0, 12).map((l) => {
-              const layerId = String(l.id || `layer_${idx}_${Math.random().toString(36).slice(2, 6)}`);
-              const rawLayer = l as unknown as Record<string, unknown>;
-              transientArtworkByLayerId[layerId] = {
-                ...(typeof rawLayer.dataUrl === 'string' ? { dataUrl: rawLayer.dataUrl } : {}),
-                ...(typeof rawLayer.svgText === 'string' ? { svgText: rawLayer.svgText } : {}),
-                ...(typeof rawLayer.mirrored === 'boolean' ? { mirrored: rawLayer.mirrored } : {}),
-                ...(typeof rawLayer.customText === 'string' ? { customText: rawLayer.customText } : {}),
-                ...(typeof rawLayer.textColor === 'string' ? { textColor: rawLayer.textColor } : {}),
-              };
-              return {
-                id: layerId,
-                side: l.side,
-                label: String(l.label || l.customText || l.designId || 'Artwork').slice(0, 80),
-                kind: l.kind ?? 'design',
-                x: Number(l.x) || 0,
-                y: Number(l.y) || 0,
-                scale: Number(l.scale) || 0.85,
-                rotation: Number(l.rotation) || 0,
-                opacity: typeof l.opacity === 'number' ? Math.max(0.1, Math.min(1, l.opacity)) : 1,
-              };
+        const orderAssets: OrderDesignAssetRecord[] = [];
+        const assetByUserDesignId = new Map<string, { asset: OrderDesignAssetRecord; dataUrl: string }>();
+        const assetBySha256 = new Map<string, OrderDesignAssetRecord>();
+
+        const snapItems: OrderSnapshotItem[] = [];
+        let customIdx = 0;
+
+        for (let idx = 0; idx < raw.cartItems.length; idx++) {
+          const ci = raw.cartItems[idx] as OrderLineInput & {
+            productTitle?: string;
+            model3dUrl?: string;
+          };
+          const cfg = ci.config ?? {};
+          const rawLayers = Array.isArray(cfg.layers) ? cfg.layers.slice(0, 12) : [];
+          if (!ci.config || rawLayers.length === 0) continue;
+
+          const gType: GarmentType = cfg.garment ?? 'tshirt';
+          const manifest =
+            store.garmentManifests.find((m) => m.garmentType === gType && m.status === 'published') ??
+            store.garmentManifests.find((m) => m.garmentType === gType);
+          const matchedProduct =
+            (ci.productId ? store.products.find((p) => p.id === ci.productId) : undefined) ??
+            store.products.find((p) => p.garmentType === gType);
+          const quotedStudioItem = quote.items[customIdx];
+          customIdx += 1;
+
+          const garmentColor: GarmentColor = cfg.color === 'white' ? 'white' : 'black';
+          const fabricToneHex =
+            typeof cfg.fabricToneHex === 'string' && /^#[0-9a-fA-F]{6}$/.test(cfg.fabricToneHex.trim())
+              ? cfg.fabricToneHex.trim().toUpperCase()
+              : undefined;
+          const colorLabel = getToneLabel(fabricToneHex, garmentColor);
+
+          const layers: OrderSnapshotLayer[] = [];
+          for (let layerIdx = 0; layerIdx < rawLayers.length; layerIdx++) {
+            const l = rawLayers[layerIdx];
+            const layerId = String(l.id || `layer_${idx}_${layerIdx}_${crypto.randomBytes(2).toString('hex')}`);
+            const rawLayer = l as unknown as Record<string, unknown>;
+            const side =
+              l.side === 'back' || l.side === 'left_sleeve' || l.side === 'right_sleeve'
+                ? l.side
+                : 'front';
+            const kind: LayerKind =
+              l.kind === 'custom_name' ||
+              l.kind === 'jersey_number' ||
+              l.kind === 'jersey_club_country'
+                ? l.kind
+                : 'design';
+            const scaleNum = Number(l.scale);
+            const safeScale = Number.isFinite(scaleNum)
+              ? Math.round(Math.min(2.0, Math.max(0.2, scaleNum)) * 1000) / 1000
+              : 0.85;
+            const resolvedTier = resolveEffectiveLayerTier({
+              kind,
+              sizeTier: l.sizeTier,
+              scale: safeScale,
             });
-            return {
-              id: String(ci.id || `item_${idx + 1}`),
-              garment: gType,
-              size: (cfg.size ?? 'M') as GarmentSize,
-              color: (cfg.color === 'white' ? 'white' : 'black') as GarmentColor,
-              ...(cfg.fabricToneHex ? { fabricToneHex: String(cfg.fabricToneHex).slice(0, 12) } : {}),
-              printTechnique: String(cfg.printTechnique || 'dtg').slice(0, 32),
-              manifestId: String(cfg.manifestId || manifest?.id || `manifest_${gType}_v1`).slice(0, 64),
-              manifestVersion: String(cfg.manifestVersion || manifest?.version || '1.0.0').slice(0, 24),
-              quantity: Math.max(1, Math.min(MAX_ITEM_QUANTITY, Math.round(Number(ci.quantity) || 1))),
-              layers,
+            const printSizeCategory = getPrintSizeCategory(resolvedTier, safeScale);
+
+            const rawDataUrl = typeof rawLayer.dataUrl === 'string' ? rawLayer.dataUrl : undefined;
+            const rawSvgText = typeof rawLayer.svgText === 'string' ? rawLayer.svgText : undefined;
+            const rawUserDesignId =
+              typeof rawLayer.userDesignId === 'string' && /^[a-zA-Z0-9_-]{3,80}$/.test(rawLayer.userDesignId)
+                ? rawLayer.userDesignId
+                : typeof l.designId === 'string' && l.designId.startsWith('my-design-')
+                  ? l.designId.replace(/^my-design-/, '').replace(/-(black|white)$/, '')
+                  : undefined;
+            const rawOriginalFileName =
+              typeof rawLayer.originalFileName === 'string'
+                ? rawLayer.originalFileName.slice(0, 140)
+                : undefined;
+            const rawSourceType =
+              rawLayer.artworkSourceType === 'uploaded' ||
+              rawLayer.artworkSourceType === 'ai_svg' ||
+              rawLayer.artworkSourceType === 'custom_text' ||
+              rawLayer.artworkSourceType === 'jersey_kit' ||
+              rawLayer.artworkSourceType === 'library'
+                ? rawLayer.artworkSourceType
+                : rawUserDesignId
+                  ? 'uploaded'
+                  : kind === 'jersey_number' || kind === 'jersey_club_country'
+                    ? 'jersey_kit'
+                    : kind === 'custom_name'
+                      ? 'custom_text'
+                      : rawSvgText
+                        ? 'ai_svg'
+                        : 'library';
+
+            let savedAsset: OrderDesignAssetRecord | undefined;
+            let productionDataUrl = rawDataUrl;
+            let productionSvgText = rawSvgText;
+
+            // 1. If layer comes from customer's private My Designs, copy exact untouched bytes immutably
+            if (rawUserDesignId && authUser?.uid) {
+              const cached = assetByUserDesignId.get(rawUserDesignId);
+              if (cached) {
+                savedAsset = cached.asset;
+                productionDataUrl = cached.dataUrl;
+              } else {
+                const snapRes = await snapshotOrderAssetFromUserDesign({
+                  orderId: order.id,
+                  uid: authUser.uid,
+                  userDesignId: rawUserDesignId,
+                  originalFileName: rawOriginalFileName,
+                });
+                if (snapRes) {
+                  savedAsset = snapRes.asset;
+                  productionDataUrl = snapRes.dataUrl;
+                  assetByUserDesignId.set(rawUserDesignId, snapRes);
+                  assetBySha256.set(snapRes.asset.sha256, snapRes.asset);
+                  orderAssets.push(snapRes.asset);
+                }
+              }
+            }
+
+            // 2. Persist immutable copy of uploaded image, AI SVG, or custom artwork if not already stored
+            if (!savedAsset && rawSvgText && (rawSourceType === 'ai_svg' || rawSourceType === 'uploaded')) {
+              const svgSnap = snapshotOrderAssetFromSvg({
+                orderId: order.id,
+                svgText: rawSvgText,
+                sourceType: rawSourceType === 'uploaded' ? 'uploaded' : 'ai_svg',
+                originalFileName: rawOriginalFileName || `${String(l.label || 'design').slice(0, 48)}.svg`,
+                userDesignId: rawUserDesignId,
+              });
+              if (svgSnap) {
+                const existing = assetBySha256.get(svgSnap.asset.sha256);
+                savedAsset = existing ?? svgSnap.asset;
+                if (!existing) {
+                  assetBySha256.set(svgSnap.asset.sha256, svgSnap.asset);
+                  orderAssets.push(svgSnap.asset);
+                }
+                productionSvgText = svgSnap.svgText;
+                productionDataUrl = svgSnap.dataUrl;
+              }
+            } else if (
+              !savedAsset &&
+              rawDataUrl &&
+              (rawSourceType === 'uploaded' ||
+                rawSourceType === 'ai_svg' ||
+                rawSourceType === 'custom_text' ||
+                rawSourceType === 'jersey_kit')
+            ) {
+              const dataSnap = await snapshotOrderAssetFromDataUrl({
+                orderId: order.id,
+                dataUrl: rawDataUrl,
+                sourceType:
+                  rawSourceType === 'uploaded'
+                    ? 'uploaded'
+                    : rawSourceType === 'ai_svg'
+                      ? 'ai_svg'
+                      : 'custom_text',
+                originalFileName:
+                  rawOriginalFileName ||
+                  `${String(l.label || l.customText || 'design').slice(0, 48)}.png`,
+                userDesignId: rawUserDesignId,
+              });
+              if (dataSnap) {
+                const existing = assetBySha256.get(dataSnap.asset.sha256);
+                savedAsset = existing ?? dataSnap.asset;
+                if (!existing) {
+                  assetBySha256.set(dataSnap.asset.sha256, dataSnap.asset);
+                  orderAssets.push(dataSnap.asset);
+                }
+                productionDataUrl = dataSnap.dataUrl;
+                if (dataSnap.svgText) productionSvgText = dataSnap.svgText;
+              }
+            }
+
+            transientArtworkByLayerId[layerId] = {
+              ...(productionDataUrl ? { dataUrl: productionDataUrl } : {}),
+              ...(productionSvgText ? { svgText: productionSvgText } : {}),
+              ...(typeof rawLayer.mirrored === 'boolean' ? { mirrored: rawLayer.mirrored } : {}),
+              ...(typeof l.customText === 'string' ? { customText: l.customText.slice(0, 120) } : {}),
+              ...(typeof rawLayer.textColor === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(rawLayer.textColor)
+                ? { textColor: rawLayer.textColor }
+                : {}),
             };
-          })
-          .filter((si) => si.layers.length > 0);
+
+            const bgMode: BgRemovalMode | undefined =
+              l.bgMode === 'edge' || l.bgMode === 'white' || l.bgMode === 'dark'
+                ? l.bgMode
+                : undefined;
+
+            layers.push({
+              id: layerId,
+              ...(typeof l.designId === 'string' && l.designId.trim()
+                ? { designId: l.designId.trim().slice(0, 120) }
+                : {}),
+              side,
+              label: String(l.label || l.customText || l.designId || 'Artwork').slice(0, 80),
+              kind,
+              sizeTier: resolvedTier,
+              printSizeCategory,
+              ...(typeof l.customText === 'string' && l.customText.trim()
+                ? { customText: l.customText.trim().slice(0, 120) }
+                : {}),
+              ...(typeof rawLayer.textColor === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(rawLayer.textColor)
+                ? { textColor: rawLayer.textColor }
+                : {}),
+              x: Number.isFinite(Number(l.x)) ? Math.round(Number(l.x) * 1000) / 1000 : 0,
+              y: Number.isFinite(Number(l.y)) ? Math.round(Number(l.y) * 1000) / 1000 : 0,
+              scale: safeScale,
+              rotation: Number.isFinite(Number(l.rotation))
+                ? Math.round(Number(l.rotation) * 100) / 100
+                : 0,
+              opacity:
+                typeof l.opacity === 'number' && Number.isFinite(l.opacity)
+                  ? Math.max(0.1, Math.min(1, l.opacity))
+                  : 1,
+              visible: l.visible !== false,
+              removeBg: typeof l.removeBg === 'boolean' ? l.removeBg : true,
+              ...(bgMode ? { bgMode } : {}),
+              ...(typeof l.bgTolerance === 'number' && Number.isFinite(l.bgTolerance)
+                ? { bgTolerance: Math.max(10, Math.min(95, Math.round(l.bgTolerance))) }
+                : {}),
+              artworkSourceType: rawSourceType,
+              ...(savedAsset ? { assetId: savedAsset.assetId } : {}),
+              ...(savedAsset?.originalFileName
+                ? { originalFileName: savedAsset.originalFileName }
+                : rawOriginalFileName
+                  ? { originalFileName: rawOriginalFileName }
+                  : {}),
+              ...(rawUserDesignId ? { userDesignId: rawUserDesignId } : {}),
+              layerOrder: layerIdx,
+            });
+          }
+
+          snapItems.push({
+            id: String(ci.id || `item_${idx + 1}`),
+            ...(matchedProduct?.id || ci.productId
+              ? { productId: String(ci.productId || matchedProduct?.id).slice(0, 80) }
+              : {}),
+            productTitle: String(
+              ci.productTitle ||
+                matchedProduct?.title ||
+                quotedStudioItem?.garmentLabel ||
+                GARMENT_CATALOG.find((g) => g.id === gType)?.label ||
+                gType,
+            ).slice(0, 120),
+            garment: gType,
+            ...(ci.model3dUrl || matchedProduct?.model3dUrl || manifest?.glbUrl
+              ? {
+                  model3dUrl: String(
+                    ci.model3dUrl || matchedProduct?.model3dUrl || manifest?.glbUrl,
+                  ).slice(0, 260),
+                }
+              : {}),
+            size: (cfg.size ?? 'M') as GarmentSize,
+            color: garmentColor,
+            ...(fabricToneHex ? { fabricToneHex } : {}),
+            colorLabel,
+            printTechnique: String(cfg.printTechnique || 'dtg').slice(0, 32),
+            manifestId: String(cfg.manifestId || manifest?.id || `manifest_${gType}_v1`).slice(0, 64),
+            manifestVersion: String(cfg.manifestVersion || manifest?.version || '1.0.0').slice(0, 24),
+            quantity: Math.max(1, Math.min(MAX_ITEM_QUANTITY, Math.round(Number(ci.quantity) || 1))),
+            ...(quotedStudioItem
+              ? {
+                  unitPrice: quotedStudioItem.unitPrice,
+                  basePrice: quotedStudioItem.basePrice,
+                  customizationTotal: quotedStudioItem.customizationTotal,
+                }
+              : {}),
+            layers,
+          });
+        }
 
         if (snapItems.length > 0) {
           order.customizationSnapshot = {
@@ -746,6 +983,7 @@ async function startServer() {
             itemCountWithCustomPrint: snapItems.length,
             capturedAt: Date.now(),
             items: snapItems,
+            ...(orderAssets.length > 0 ? { assets: orderAssets } : {}),
           };
           const jobIds = enqueueOrderProductionJobs(order, store, transientArtworkByLayerId);
           // An order whose artwork wasn't saved can't be printed, so it isn't accepted.
@@ -1321,6 +1559,13 @@ ${designCatalogText}`,
     verifyBearer: verifyFirebaseBearerToken,
     createGeminiClient,
     extractErrorDetails,
+  });
+
+  // Private per-account My Designs image storage & thumbnail routes (401 when signed out)
+  registerUserDesignRoutes({
+    app,
+    verifyBearer: verifyFirebaseBearerToken,
+    uploadLimiter: createRateLimiter(30, 60_000),
   });
 
   const staticCacheHeaders = (res: Response, filePath: string) => {

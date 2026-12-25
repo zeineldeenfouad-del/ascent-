@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb } from './vendor/pdf-lib.mjs';
 import sharp, { type OverlayOptions } from 'sharp';
 import {
   auditArtworkDpi,

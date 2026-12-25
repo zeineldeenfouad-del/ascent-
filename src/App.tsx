@@ -65,11 +65,13 @@ const WelcomeAuthScreen = lazy(() =>
 );
 import {
   GRAPHIC_DESIGNS,
+  clearPrivateUploadedGalleryEntries,
   formatDesignLabel,
   padDesignNumber,
   resolveDesignForColor,
   type UnifiedCatalogSpec,
 } from './data/designs';
+import { clearPrivateDesignCache } from './lib/userDesignsApi';
 import {
   deleteSavedLookApi,
   fetchOrdersFromBackend,
@@ -78,6 +80,7 @@ import {
   saveLookToBackendApi,
 } from './lib/backendApi';
 import { deliveryCharges, type OrderLineInput } from './lib/orderPricing';
+import { prepareOrderLinesWithArtwork, type EnrichedOrderLineInput } from './lib/orderSnapshotPrep';
 import { resolveSelectedSize } from './lib/cartSelection';
 import {
   countUnifiedCartItems,
@@ -917,10 +920,24 @@ export default function App() {
     }
   }, []);
 
+  const lastAuthUidRef = useRef<string | null>(null);
+
   // Firebase Auth listener
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
-      if (!fbUser) return;
+      if (!fbUser) {
+        if (lastAuthUidRef.current) {
+          clearPrivateDesignCache();
+          clearPrivateUploadedGalleryEntries();
+          lastAuthUidRef.current = null;
+        }
+        return;
+      }
+      if (lastAuthUidRef.current && lastAuthUidRef.current !== fbUser.uid) {
+        clearPrivateDesignCache();
+        clearPrivateUploadedGalleryEntries();
+      }
+      lastAuthUidRef.current = fbUser.uid;
       let fbProfile: Awaited<ReturnType<typeof fetchUserProfile>> = null;
       try {
         fbProfile = await fetchUserProfile(fbUser.uid);
@@ -1253,14 +1270,17 @@ export default function App() {
     const validSides = getPrintableSidesForGarment(targetGarment);
 
     setStudioConfig((prev) => {
-      const sanitizedLayers = sanitizeLayersForGarment(
-        targetGarment,
-        prev.layers.map((layer) => ({
-          ...layer,
-          designId: resolveDesignForColor(layer.designId, targetColor),
-          removeBg: layer.removeBg !== false,
-        })),
-      );
+      const switchedGarment = prev.garment !== targetGarment;
+      const sanitizedLayers = switchedGarment
+        ? []
+        : sanitizeLayersForGarment(
+            targetGarment,
+            prev.layers.map((layer) => ({
+              ...layer,
+              designId: resolveDesignForColor(layer.designId, targetColor),
+              removeBg: layer.removeBg !== false,
+            })),
+          );
       return {
         ...prev,
         garment: targetGarment,
@@ -1269,8 +1289,9 @@ export default function App() {
         size: getValidSizeForGarment(targetGarment, prev.size),
         activeSide: validSides.includes(prev.activeSide) ? prev.activeSide : 'front',
         layers: sanitizedLayers,
-        selectedLayerId:
-          sanitizedLayers.some((l) => l.id === prev.selectedLayerId)
+        selectedLayerId: switchedGarment
+          ? null
+          : sanitizedLayers.some((l) => l.id === prev.selectedLayerId)
             ? prev.selectedLayerId
             : sanitizedLayers[0]?.id ?? null,
       };
@@ -1492,6 +1513,8 @@ export default function App() {
     } catch {
       // Ignore sign-out errors
     }
+    clearPrivateDesignCache();
+    clearPrivateUploadedGalleryEntries();
     setAccount(null);
     setOrders([]);
     setWishlistCollections([]);
@@ -1746,7 +1769,7 @@ export default function App() {
   }): Promise<OrderRecord> => {
     const now = Date.now();
     const orderNumber = `ASC-${Math.floor(100000 + Math.random() * 900000)}`;
-    const lines: OrderLineInput[] = marketplaceCart.map((it) => {
+    const rawLines: EnrichedOrderLineInput[] = marketplaceCart.map((it) => {
       if (it.customizationMeta && !it.studioConfig) {
         const localizedTitle = localizeProductTitle(
           {
@@ -1762,15 +1785,19 @@ export default function App() {
           }),
         );
       }
+      const catalogProduct = products.find((p) => p.id === it.productId);
       return {
         id: it.id,
         productId: it.productId,
+        productTitle: it.title,
+        ...(catalogProduct?.model3dUrl ? { model3dUrl: catalogProduct.model3dUrl } : {}),
         quantity: it.quantity,
         size: it.selectedSize,
         color: it.selectedColor,
         ...(it.studioConfig ? { config: it.studioConfig } : {}),
       };
     });
+    const lines = await prepareOrderLinesWithArtwork(rawLines);
     const orderedIds = new Set(lines.map((l) => l.id));
 
     const cleanPhone = sanitizePhoneForFirestore(payload.phone);
@@ -1998,6 +2025,7 @@ export default function App() {
               setActiveTab('account');
               setSecondaryView('none');
             }}
+            onOpenSignIn={() => setSecondaryView('welcome_auth')}
             onBackToWelcome={() => setSecondaryView('none')}
           />
 
@@ -2023,15 +2051,19 @@ export default function App() {
               priceOverrides={garmentPriceOverrides}
               onClose={() => setCatalog3DOpen(false)}
               onSelectForStudio={({ garment, color, fabricToneHex, size, side }) => {
-                setStudioConfig((prev) => ({
-                  ...prev,
-                  garment,
-                  color,
-                  fabricToneHex,
-                  size,
-                  activeSide: side,
-                  selectedLayerId: null,
-                }));
+                setStudioConfig((prev) => {
+                  const switchedGarment = prev.garment !== garment;
+                  return {
+                    ...prev,
+                    garment,
+                    color,
+                    fabricToneHex,
+                    size,
+                    activeSide: side,
+                    layers: switchedGarment ? [] : prev.layers,
+                    selectedLayerId: switchedGarment ? null : prev.selectedLayerId,
+                  };
+                });
               }}
             />
           )}
@@ -2488,15 +2520,19 @@ export default function App() {
             priceOverrides={garmentPriceOverrides}
             onClose={() => setCatalog3DOpen(false)}
             onSelectForStudio={({ garment, color, fabricToneHex, size, side }) => {
-              setStudioConfig((prev) => ({
-                ...prev,
-                garment,
-                color,
-                fabricToneHex,
-                size,
-                activeSide: side,
-                selectedLayerId: null,
-              }));
+              setStudioConfig((prev) => {
+                const switchedGarment = prev.garment !== garment;
+                return {
+                  ...prev,
+                  garment,
+                  color,
+                  fabricToneHex,
+                  size,
+                  activeSide: side,
+                  layers: switchedGarment ? [] : prev.layers,
+                  selectedLayerId: switchedGarment ? null : prev.selectedLayerId,
+                };
+              });
               setSecondaryView('studio');
             }}
           />

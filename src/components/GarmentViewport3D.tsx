@@ -73,6 +73,8 @@ export interface GarmentViewportHandle {
   focusSide: (side: DesignSide) => void;
   focusPreset: (preset: GarmentCameraPreset) => void;
   resetCamera: () => void;
+  zoomIn: () => void;
+  zoomOut: () => void;
   triggerShake: (strength?: number) => void;
   captureSnapshot: () => string | null;
   captureDualViews: () => { front: string | null; back: string | null };
@@ -116,6 +118,8 @@ interface SceneApi {
   focusSide: (side: DesignSide) => void;
   focusPreset: (preset: GarmentCameraPreset) => void;
   resetCamera: () => void;
+  zoomIn: () => void;
+  zoomOut: () => void;
   triggerShake: (strength?: number) => void;
   captureSnapshot: () => string | null;
   captureDualViews: () => { front: string | null; back: string | null };
@@ -1174,10 +1178,10 @@ function GarmentStageScene({
     // Dynamically modulate PBR physical surface response per print technique without mesh rebuilds
     const tech = getPrintTechnique(printTechnique);
     const zonePairs: Array<[THREE.MeshPhysicalMaterial, boolean]> = [
-      [stageResources.frontMaterial, frontLayers.length > 0],
-      [stageResources.backMaterial, backLayers.length > 0],
-      [stageResources.leftSleeveMaterial, leftLayers.length > 0],
-      [stageResources.rightSleeveMaterial, rightLayers.length > 0],
+      [stageResources.frontMaterial, frontLayers.some((l) => l.visible !== false)],
+      [stageResources.backMaterial, backLayers.some((l) => l.visible !== false)],
+      [stageResources.leftSleeveMaterial, leftLayers.some((l) => l.visible !== false)],
+      [stageResources.rightSleeveMaterial, rightLayers.some((l) => l.visible !== false)],
     ];
     for (const [mat, hasLayers] of zonePairs) {
       if (hasLayers && printTechnique && printTechnique !== 'dtg') {
@@ -1192,10 +1196,11 @@ function GarmentStageScene({
     }
     invalidate();
 
-    const selected =
+    const rawSelected =
       (selectedLayerId ? layers.find((l) => l.id === selectedLayerId) : null) ??
-      layers.find((l) => l.side === activeSide) ??
+      layers.find((l) => l.side === activeSide && l.visible !== false) ??
       null;
+    const selected = rawSelected && rawSelected.visible !== false ? rawSelected : null;
     const cache = selected ? uvCacheRef.current[selected.side] : null;
     if (!selected || !cache) {
       anchorsRef.current = null;
@@ -1357,6 +1362,32 @@ function GarmentStageScene({
           targetY: getOrbitTargetY(),
         };
         activePhysicsRef.current.triggerShake(0.7, 1);
+      },
+      zoomIn: () => {
+        const target = controlsRef.current?.target ?? new THREE.Vector3(0, getOrbitTargetY(), 0);
+        const offset = camera.position.clone().sub(target);
+        const spherical = new THREE.Spherical().setFromVector3(offset);
+        const baseRadius = camAnimRef.current.active ? camAnimRef.current.targetRadius : spherical.radius;
+        camAnimRef.current = {
+          active: true,
+          targetAzimuth: camAnimRef.current.active ? camAnimRef.current.targetAzimuth : spherical.theta,
+          targetPolar: camAnimRef.current.active ? camAnimRef.current.targetPolar : spherical.phi,
+          targetRadius: Math.max(1.45, Math.min(5.8, baseRadius - 0.55)),
+          targetY: target.y,
+        };
+      },
+      zoomOut: () => {
+        const target = controlsRef.current?.target ?? new THREE.Vector3(0, getOrbitTargetY(), 0);
+        const offset = camera.position.clone().sub(target);
+        const spherical = new THREE.Spherical().setFromVector3(offset);
+        const baseRadius = camAnimRef.current.active ? camAnimRef.current.targetRadius : spherical.radius;
+        camAnimRef.current = {
+          active: true,
+          targetAzimuth: camAnimRef.current.active ? camAnimRef.current.targetAzimuth : spherical.theta,
+          targetPolar: camAnimRef.current.active ? camAnimRef.current.targetPolar : spherical.phi,
+          targetRadius: Math.max(1.45, Math.min(5.8, baseRadius + 0.55)),
+          targetY: target.y,
+        };
       },
       triggerShake: (strength = 1.2) => {
         activePhysicsRef.current.triggerShake(strength, 1);
@@ -1541,7 +1572,7 @@ function GarmentStageScene({
 
       const hitSide = (hit.object.userData.printableSide as DesignSide) || 'front';
       const p = propsRef.current;
-      const sideLayers = p.layers.filter((l) => l.side === hitSide);
+      const sideLayers = p.layers.filter((l) => l.side === hitSide && l.visible !== false);
       const directHitLayer = hitTestLayerAtUv(sideLayers, hit.uv.x, hit.uv.y);
 
       const isMoveMode = p.interactionMode === 'move';
@@ -2231,15 +2262,15 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
     const [contextLost, setContextLost] = useState(false);
     const [modelStatus, setModelStatus] = useState<'idle' | 'loading' | 'loaded' | 'error'>('idle');
 
-    const selectedLayer = useMemo(
-      () =>
+    const selectedLayer = useMemo(() => {
+      const candidate =
         (props.selectedLayerId
           ? props.layers.find((l) => l.id === props.selectedLayerId)
           : null) ??
-        props.layers.find((l) => l.side === props.activeSide) ??
-        null,
-      [props.selectedLayerId, props.layers, props.activeSide],
-    );
+        props.layers.find((l) => l.side === props.activeSide && l.visible !== false) ??
+        null;
+      return candidate && candidate.visible !== false ? candidate : null;
+    }, [props.selectedLayerId, props.layers, props.activeSide]);
 
     const startCornerDrag = useCallback(
       (kind: 'scale' | 'rotate', e: ReactPointerEvent<HTMLButtonElement>) => {
@@ -2368,6 +2399,8 @@ export const GarmentViewport3D = forwardRef<GarmentViewportHandle, GarmentViewpo
         focusSide: (side) => sceneApiRef.current?.focusSide(side),
         focusPreset: (preset) => sceneApiRef.current?.focusPreset(preset),
         resetCamera: () => sceneApiRef.current?.resetCamera(),
+        zoomIn: () => sceneApiRef.current?.zoomIn(),
+        zoomOut: () => sceneApiRef.current?.zoomOut(),
         triggerShake: (strength) => sceneApiRef.current?.triggerShake(strength),
         captureSnapshot: () => sceneApiRef.current?.captureSnapshot() ?? null,
         captureDualViews: () =>

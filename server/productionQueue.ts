@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { getPrintZoneForGarment } from '../src/lib/garmentManifest.ts';
 import type { PrintTechniqueId } from '../src/lib/printTechniques.ts';
@@ -9,7 +10,7 @@ import { fetchFile, keepFile } from './cloudStore.ts';
 import { readActiveIccProfile } from './iccProfiles.ts';
 import { generateProductionBundle, type ProductionLayerInput } from './productionEngine.ts';
 
-export const PRODUCTION_ARTIFACT_DIR = path.resolve(process.cwd(), '.data', 'production-artifacts');
+export const PRODUCTION_ARTIFACT_DIR = path.join(os.tmpdir(), 'ascent-production-artifacts');
 export const PRODUCTION_SOURCE_DIR = path.resolve(process.cwd(), '.data', 'production-sources');
 
 export interface TransientLayerArtwork {
@@ -199,17 +200,20 @@ export function enqueueOrderProductionJobs(
     const item = snap.items[idx];
     if (!item.layers || item.layers.length === 0) continue;
 
-    // Group layers by side so each print zone produces its own printer-ready sheet
-    const sides = Array.from(new Set(item.layers.map((l) => l.side)));
+    // Group visible layers by side so each print zone produces its own printer-ready sheet
+    const visibleLayers = item.layers.filter((l) => l.visible !== false);
+    const sides = Array.from(new Set(visibleLayers.map((l) => l.side)));
     for (const side of sides) {
-      const zoneLayers = item.layers.filter((l) => l.side === side);
+      const zoneLayers = visibleLayers.filter((l) => l.side === side);
       const jobId = `prod_${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
       const record: ProductionJobRecord = {
         id: jobId,
         orderId: order.id,
         orderItemIndex: idx,
         garmentType: item.garment as GarmentType,
-        garmentLabel: `${item.garment.replace(/_/g, ' ')}`.replace(/\b\w/g, (c) => c.toUpperCase()),
+        garmentLabel:
+          item.productTitle ||
+          `${item.garment.replace(/_/g, ' ')}`.replace(/\b\w/g, (c) => c.toUpperCase()),
         garmentColorHex:
           item.fabricToneHex && /^#[0-9a-fA-F]{6}$/.test(item.fabricToneHex)
             ? item.fabricToneHex

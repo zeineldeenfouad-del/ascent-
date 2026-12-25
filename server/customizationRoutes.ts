@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Express, Request, RequestHandler, Response } from 'express';
-import QRCode from 'qrcode';
+import QRCode from './vendor/qrcode.mjs';
 import sharp from 'sharp';
 import {
   getPrintZoneForGarment,
@@ -12,10 +12,16 @@ import {
 import { buildGarmentPriceOverrides } from '../src/lib/adminPricing.ts';
 import { applyEventDiscountToProduct, resolveActiveStoreEvent } from '../src/lib/events.ts';
 import {
+  getPrintSizeCategory,
   MAX_ITEM_QUANTITY,
+  resolveEffectiveLayerTier,
   validateAndRecomputeCartOrder,
 } from '../src/lib/pricing.ts';
-import { normalizedToPhysicalPlacement } from '../src/lib/printCoordinates.ts';
+import {
+  mmToPixelsAtDpi,
+  normalizedToPhysicalPlacement,
+  scaleZoneForSize,
+} from '../src/lib/printCoordinates.ts';
 import {
   PRINT_TECHNIQUES,
   getPrintTechnique,
@@ -50,7 +56,14 @@ import {
   verifyIccProfileWithSharp,
 } from './iccProfiles.ts';
 import { keepFile } from './cloudStore.ts';
-import { remakeMissingPrintFiles, runProductionJob, saveSourceArtwork, trimProductionJobs } from './productionQueue.ts';
+import { readOrderDesignAssetFile } from './orderDesignAssets.ts';
+import {
+  PRODUCTION_ARTIFACT_DIR,
+  remakeMissingPrintFiles,
+  runProductionJob,
+  saveSourceArtwork,
+  trimProductionJobs,
+} from './productionQueue.ts';
 
 interface VerifiedUser {
   uid: string;
@@ -67,7 +80,7 @@ interface RegisterCustomizationDeps {
   writeLimiter: RequestHandler;
 }
 
-const ARTIFACT_DIR = path.resolve(process.cwd(), '.data', 'production-artifacts');
+const ARTIFACT_DIR = PRODUCTION_ARTIFACT_DIR;
 const PRIVATE_TRYON_DIR = path.resolve(process.cwd(), '.data', 'private-tryon');
 const PRODUCT_MODELS_DIR = path.resolve(process.cwd(), '.data', 'product-models');
 
@@ -917,5 +930,269 @@ export function registerCustomizationRoutes({
       arSupport: { standardWebAr: true, mediapipeLiveBeta: true },
       printFormats: ['png_300dpi', 'pdf_sheet', 'svg_sanitized', 'tiff_cmyk_icc'],
     });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Admin-Only Read-Only 3D Order Design Viewer, Original Assets & Print Files
+  // ---------------------------------------------------------------------------
+
+  app.get('/api/admin/orders/:orderId/design-bundle', async (req: Request, res: Response) => {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+
+    const rawId = String(req.params.orderId ?? '').trim();
+    if (!rawId || rawId.length > 120) {
+      res.status(400).json({ error: 'Invalid order identifier.' });
+      return;
+    }
+
+    let store = readStore();
+    const order = store.orders.find(
+      (o) => o.id === rawId || o.orderNumber.toUpperCase() === rawId.toUpperCase(),
+    );
+    if (!order) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+
+    // Read-only guarantee: never mutate order.customizationSnapshot.
+    // Ensure queued/missing print artifacts on disk are ready for admin inspection/download.
+    const linkedJobs = jobsForOrder(order, store.productionJobs);
+    for (const job of linkedJobs) {
+      const missingArtifactOnDisk =
+        job.status === 'completed' &&
+        job.artifacts.some((a) => {
+          const safePath = resolveSafeFile(ARTIFACT_DIR, a.filename);
+          return !safePath || !fs.existsSync(safePath);
+        });
+      if (job.status === 'queued' || missingArtifactOnDisk) {
+        await remakeMissingPrintFiles(job, readStore, writeStore).catch(() => null);
+      }
+    }
+
+    store = readStore();
+    const freshOrder =
+      store.orders.find((o) => o.id === order.id) ?? order;
+    const freshJobs = jobsForOrder(freshOrder, store.productionJobs);
+    const orderMeta = store.orderMeta[freshOrder.id] ?? null;
+    const snapshot = freshOrder.customizationSnapshot ?? null;
+    const assetsById = new Map(
+      (snapshot?.assets ?? []).map((a) => [a.assetId, a]),
+    );
+
+    const itemDetails = (snapshot?.items ?? []).map((item, itemIndex) => {
+      const itemJobs = freshJobs.filter(
+        (j) =>
+          j.orderItemIndex === itemIndex ||
+          (j.orderItemIndex === undefined && j.garmentType === item.garment),
+      );
+      const layersWithMetrics = item.layers.map((layer, layerIdx) => {
+        const zone = getPrintZoneForGarment(store.garmentManifests, item.garment, layer.side);
+        const sizedZone = scaleZoneForSize(zone, item.size);
+        const asset = layer.assetId ? assetsById.get(layer.assetId) : undefined;
+        const aspectRatio =
+          asset?.width && asset?.height && asset.height > 0
+            ? asset.width / asset.height
+            : 1;
+        const phys = normalizedToPhysicalPlacement(
+          zone,
+          {
+            x: layer.x,
+            y: layer.y,
+            scale: layer.scale,
+            rotation: layer.rotation,
+          },
+          item.size,
+          aspectRatio,
+        );
+        const resolvedTier = resolveEffectiveLayerTier({
+          kind: layer.kind,
+          sizeTier: layer.sizeTier,
+          scale: layer.scale,
+        });
+        const printSizeCategory =
+          layer.printSizeCategory ?? getPrintSizeCategory(resolvedTier, layer.scale);
+
+        return {
+          ...layer,
+          layerOrder: typeof layer.layerOrder === 'number' ? layer.layerOrder : layerIdx,
+          sizeTier: resolvedTier,
+          printSizeCategory,
+          metrics: {
+            zoneLabel: sizedZone.label,
+            zoneWidthMm: sizedZone.widthMm,
+            zoneHeightMm: sizedZone.heightMm,
+            centerXmm: phys.centerXmm,
+            centerYmm: phys.centerYmm,
+            widthMm: phys.widthMm,
+            heightMm: phys.heightMm,
+            widthCm: Math.round((phys.widthMm / 10) * 100) / 100,
+            heightCm: Math.round((phys.heightMm / 10) * 100) / 100,
+            pixelWidthAt300Dpi: mmToPixelsAtDpi(phys.widthMm, 300),
+            pixelHeightAt300Dpi: mmToPixelsAtDpi(phys.heightMm, 300),
+            rotationDeg: phys.rotationDeg,
+            withinSafeBounds: phys.withinSafeBounds,
+            withinBleedBounds: phys.withinBleedBounds,
+          },
+          asset: asset ?? null,
+        };
+      });
+
+      const printSizeCategories = Array.from(
+        new Set(layersWithMetrics.map((l) => l.printSizeCategory)),
+      );
+
+      return {
+        itemIndex,
+        item,
+        printSizeCategories,
+        layers: layersWithMetrics,
+        productionJobs: itemJobs.map((j) => ({
+          id: j.id,
+          zoneSide: j.zoneSide,
+          status: j.status,
+          technique: j.technique,
+          dpiWarnings: j.dpiWarnings,
+          artifacts: j.artifacts.map((a) => ({
+            id: a.id,
+            kind: a.format,
+            filename: a.filename,
+            mimeType: a.mimeType,
+            byteLength: a.byteLength,
+            widthPx: a.widthPx,
+            heightPx: a.heightPx,
+            dpi: a.dpi,
+            colorSpace: a.colorSpace,
+            createdAt: a.createdAt,
+          })),
+        })),
+      };
+    });
+
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.json({
+      ok: true,
+      readOnly: true,
+      order: freshOrder,
+      orderMeta,
+      snapshot,
+      itemDetails,
+      originalAssets: snapshot?.assets ?? [],
+    });
+  });
+
+  // Strictly admin-only immutable original uploaded image / SVG download or inline preview
+  app.get('/api/admin/orders/:orderId/assets/:assetId', async (req: Request, res: Response) => {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+
+    const rawOrderId = String(req.params.orderId ?? '').trim();
+    const rawAssetId = String(req.params.assetId ?? '').trim();
+    if (!rawOrderId || !/^[a-zA-Z0-9_-]{4,80}$/.test(rawAssetId)) {
+      res.status(400).json({ error: 'Invalid asset request.' });
+      return;
+    }
+
+    const store = readStore();
+    const order = store.orders.find(
+      (o) => o.id === rawOrderId || o.orderNumber.toUpperCase() === rawOrderId.toUpperCase(),
+    );
+    if (!order) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+
+    const asset = order.customizationSnapshot?.assets?.find((a) => a.assetId === rawAssetId);
+    if (!asset) {
+      res.status(404).json({ error: 'Order design asset not found.' });
+      return;
+    }
+
+    const loaded = await readOrderDesignAssetFile(order.id, asset.fileName);
+    if (!loaded) {
+      res.status(404).json({ error: 'Stored order design asset file is unavailable.' });
+      return;
+    }
+
+    const isDownload = req.query.download === '1' || req.query.download === 'true';
+    const safeDownloadName = path
+      .basename(asset.originalFileName || asset.fileName)
+      .replace(/[^a-zA-Z0-9._-]/g, '_');
+
+    res.setHeader('Content-Type', asset.mimeType || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader(
+      'Content-Disposition',
+      isDownload
+        ? `attachment; filename="${safeDownloadName}"`
+        : `inline; filename="${safeDownloadName}"`,
+    );
+    res.send(loaded.buffer);
+  });
+
+  // Strictly admin-only order-scoped print-ready production artifact download / preview (PNG/PDF/SVG/TIFF)
+  app.get('/api/admin/orders/:orderId/artifacts/:artifactId', async (req: Request, res: Response) => {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+
+    const rawOrderId = String(req.params.orderId ?? '').trim();
+    const rawArtifactId = String(req.params.artifactId ?? '').trim();
+    if (!rawOrderId || !rawArtifactId || rawArtifactId.length > 160) {
+      res.status(400).json({ error: 'Invalid artifact request.' });
+      return;
+    }
+
+    let store = readStore();
+    const order = store.orders.find(
+      (o) => o.id === rawOrderId || o.orderNumber.toUpperCase() === rawOrderId.toUpperCase(),
+    );
+    if (!order) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+
+    const orderJobs = jobsForOrder(order, store.productionJobs);
+    let matchedJob = orderJobs.find((j) => j.artifacts.some((a) => a.id === rawArtifactId));
+    let matchedArtifact = matchedJob?.artifacts.find((a) => a.id === rawArtifactId);
+
+    if (!matchedJob || !matchedArtifact) {
+      res.status(404).json({ error: 'Production artifact not found for this order.' });
+      return;
+    }
+
+    let safePath = resolveSafeFile(ARTIFACT_DIR, matchedArtifact.filename);
+    if (!safePath || !fs.existsSync(safePath)) {
+      const remade = await remakeMissingPrintFiles(matchedJob, readStore, writeStore).catch(() => null);
+      if (remade) {
+        matchedJob = remade;
+        matchedArtifact =
+          remade.artifacts.find((a) => a.id === rawArtifactId) ??
+          remade.artifacts.find((a) => a.format === matchedArtifact!.format);
+        safePath = matchedArtifact ? resolveSafeFile(ARTIFACT_DIR, matchedArtifact.filename) : null;
+      }
+    }
+
+    if (!safePath || !matchedArtifact || !fs.existsSync(safePath)) {
+      res.status(404).json({ error: 'Print file is currently unavailable on disk.' });
+      return;
+    }
+
+    const isDownload = req.query.download === '1' || req.query.download === 'true';
+    const safeName = path.basename(matchedArtifact.filename).replace(/[^a-zA-Z0-9._-]/g, '_');
+
+    res.setHeader('Content-Type', matchedArtifact.mimeType || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader(
+      'Content-Disposition',
+      isDownload ? `attachment; filename="${safeName}"` : `inline; filename="${safeName}"`,
+    );
+    res.sendFile(safePath);
   });
 }

@@ -244,6 +244,8 @@ export interface PlacedDesign {
   bgMode?: BgRemovalMode;
   /** Layer opacity (0.1 to 1.0, default 1.0) */
   opacity?: number;
+  /** Whether the layer renders on the 3D garment (default true) */
+  visible?: boolean;
 }
 
 export interface GarmentDyePreset {
@@ -385,6 +387,77 @@ export interface EmailLookupResult {
 
 export type OrderStatus = 'confirmed' | 'in_production' | 'shipped';
 
+export type PrintSizeCategory = 'S' | 'M' | 'L' | 'XL' | '2XL';
+
+export interface OrderDesignAssetRecord {
+  assetId: string;
+  fileName: string;
+  originalFileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  width?: number;
+  height?: number;
+  sha256: string;
+  sourceType: 'uploaded' | 'ai_svg' | 'library_render' | 'custom_text';
+  userDesignId?: string;
+  createdAt: number;
+}
+
+export interface OrderSnapshotLayer {
+  id: string;
+  designId?: string;
+  side: DesignSide;
+  label: string;
+  kind: LayerKind;
+  sizeTier?: LayerSizeTier;
+  printSizeCategory?: PrintSizeCategory;
+  customText?: string;
+  textColor?: string;
+  x: number;
+  y: number;
+  scale: number;
+  rotation: number;
+  opacity: number;
+  visible?: boolean;
+  removeBg?: boolean;
+  bgMode?: BgRemovalMode;
+  bgTolerance?: number;
+  artworkSourceType?: 'library' | 'uploaded' | 'ai_svg' | 'custom_text' | 'jersey_kit';
+  assetId?: string;
+  originalFileName?: string;
+  userDesignId?: string;
+  layerOrder?: number;
+}
+
+export interface OrderSnapshotItem {
+  id: string;
+  productId?: string;
+  productTitle?: string;
+  garment: GarmentType;
+  model3dUrl?: string;
+  size: GarmentSize;
+  color: GarmentColor;
+  fabricToneHex?: string;
+  colorLabel?: string;
+  printTechnique: string;
+  manifestId: string;
+  manifestVersion: string;
+  quantity: number;
+  unitPrice?: number;
+  basePrice?: number;
+  customizationTotal?: number;
+  layers: OrderSnapshotLayer[];
+}
+
+export interface OrderCustomizationSnapshot {
+  manifestIds: string[];
+  printTechniques: string[];
+  itemCountWithCustomPrint: number;
+  capturedAt: number;
+  items: OrderSnapshotItem[];
+  assets?: OrderDesignAssetRecord[];
+}
+
 export interface OrderRecord {
   id: string;
   orderNumber: string;
@@ -421,34 +494,7 @@ export interface OrderRecord {
   productionJobIds?: string[];
   /** Product quantities deducted when the order was placed, used to restore stock on cancel */
   stockAllocations?: Array<{ productId: string; quantity: number }>;
-  customizationSnapshot?: {
-    manifestIds: string[];
-    printTechniques: string[];
-    itemCountWithCustomPrint: number;
-    capturedAt: number;
-    items: Array<{
-      id: string;
-      garment: GarmentType;
-      size: GarmentSize;
-      color: GarmentColor;
-      fabricToneHex?: string;
-      printTechnique: string;
-      manifestId: string;
-      manifestVersion: string;
-      quantity: number;
-      layers: Array<{
-        id: string;
-        side: DesignSide;
-        label: string;
-        kind: LayerKind;
-        x: number;
-        y: number;
-        scale: number;
-        rotation: number;
-        opacity: number;
-      }>;
-    }>;
-  };
+  customizationSnapshot?: OrderCustomizationSnapshot;
   status: OrderStatus;
   createdAt: number;
 }

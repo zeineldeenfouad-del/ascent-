@@ -61,7 +61,7 @@ export const EXTENDED_GARMENT_CATALOG: GarmentMeta[] = [
     category: 'tops',
     availableSizes: APPAREL_SIZES,
     supportsHumanBody: true,
-    printableSides: ['front', 'back'],
+    printableSides: ['front', 'back', 'left_sleeve', 'right_sleeve'],
     badge: 'Cropped Cut',
   },
   {
@@ -168,7 +168,7 @@ export const EXTENDED_GARMENT_CATALOG: GarmentMeta[] = [
     category: 'outerwear',
     availableSizes: APPAREL_SIZES,
     supportsHumanBody: true,
-    printableSides: ['front', 'back'],
+    printableSides: ['front', 'back', 'left_sleeve', 'right_sleeve'],
     badge: 'Tailored',
   },
   {
@@ -307,7 +307,7 @@ export const EXTENDED_GARMENT_CATALOG: GarmentMeta[] = [
     category: 'sportswear',
     availableSizes: APPAREL_SIZES,
     supportsHumanBody: true,
-    printableSides: ['front', 'back'],
+    printableSides: ['front', 'back', 'left_sleeve', 'right_sleeve'],
     badge: '2-Piece Set',
   },
   {
@@ -322,7 +322,7 @@ export const EXTENDED_GARMENT_CATALOG: GarmentMeta[] = [
     category: 'sportswear',
     availableSizes: APPAREL_SIZES,
     supportsHumanBody: true,
-    printableSides: ['front', 'back'],
+    printableSides: ['front', 'back', 'left_sleeve', 'right_sleeve'],
     badge: 'Base Layer',
   },
   {
